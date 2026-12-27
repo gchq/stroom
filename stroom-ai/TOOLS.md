@@ -4764,12 +4764,11 @@ the approval form list `index_changes` (`index <name> (group <g>, feed <f>): ...
 forward only, or an index recorded or replaced by a new version); once approved, the registry records each group's
 index (`indexes`, by index name: `index`, `backend`, `index_doc`, `fields`, `added_by`, `groups`, `output_feeds`,
 `replaces`; a group leaving an index for a new version or a shared one is taken off it, and an index left with no
-group dropped) and the feed's shared backend and naming where none were recorded. A production Lucene index doc is
-never given fields: a new version of the group's indexing pipeline writes to a new Index doc of its own, made with the
-plan's fields (`copy_pipeline`), and the registry records it as the group's index (a plan drafted under the group's
-index name is taken for it too). A plan that would add fields to a production Lucene index otherwise (another group's
-shared index, say) holds the promotion: `Not promoted: production index <name> lacks <fields>, which group '<g>''s
-index plan writes. Promotion never changes a production Lucene index: ...`. An Elasticsearch index's fields
+group dropped) and the feed's shared backend and naming where none were recorded, and a Lucene index doc beside the
+feed gains the fields it lacks (`IndexFields.addPromotedLuceneFields`; a group joining another group's shared index,
+say). Where the build has a new version of the group's indexing pipeline, it writes to a new Index doc of its own,
+made with the plan's fields (`copy_pipeline`), and the registry records that as the group's index (a plan drafted
+under the group's index name is taken for it too); the old doc is left as it is. An Elasticsearch index's fields
 come from its template, the cluster admin's to commit. Nothing is reindexed. A registry recorded the older way (indexes by
 output feed) is read by each entry's `index` and `groups`, and rewritten by index name.
 
@@ -5185,11 +5184,17 @@ everything twice); the build's own filters never count as covering (`build_filte
   it holds yet, beside what it holds. No button. A new version's own Lucene Index doc (`copy_pipeline`) is empty
   when moved (the build indexed into a test index standing in for it): nothing comes before enabling its filter.
 
-**A new version's Lucene Index doc.** It is moved beside the old Index doc, which promotion never changes: a production
-Lucene index lacking fields a build's plan writes holds the promotion (`Not promoted: production index <name> lacks
-<fields>, which the build's index plan writes. Promotion never changes a production Lucene index: make a new version
-of the production indexing pipeline writing to it (copy_pipeline) ...`), and the new doc gains the plan's fields it
-lacks (`BuildTestIndexes.promotionAdditions`). The table's What to do next gives the cut-over as the user's steps,
+**Lucene index fields at promotion** (`BuildTestIndexes.promotionAdditions`). A production Lucene index a build's
+pipeline writes to (a group joining another group's index, no new version) gains the plan's fields it lacks, forward
+only, said in `index_changes`. A new version's Lucene Index doc gains them too. A production index a new version of
+its indexing pipeline writes to (pointed back at the old doc) never does: that holds the promotion (`Not promoted:
+production index <name> lacks <fields>, which the index plan of a new version of its indexing pipeline writes. A new
+version of a Lucene indexing pipeline writes to a new Index doc of its own ...`).
+
+**A new version's Lucene Index doc.** It is moved beside the old Index doc, which promotion never changes. The review
+says it in a line (`new_index_docs`: a new Index doc goes beside the old, the dashboards the user's to update once
+it has processed every stream), and the result that the pipeline indexes into its new production Index doc. The
+table's What to do next gives the cut-over as the user's steps,
 changing nothing (`LuceneIndexVersions.cutOver`): once the indexing filter has processed every stream into the new
 doc, update each dashboard that uses the old doc to use the new one (each found through Stroom's dependencies and
 linked; or that none does); when satisfied, disable the processor filters indexing into the old doc (its pipelines

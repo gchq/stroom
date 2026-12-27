@@ -99,6 +99,7 @@ class FeedIndexDecisions {
     private final WriteGuard guard;
     private final DocumentAccess documentAccess;
     private final Consent consent;
+    private final IndexFields indexFields;
     private final Provider<BuildPlan> buildPlan;
     // Finds the pipelines writing to an index; none in tests that make this themselves.
     private Provider<IndexSurveys> indexSurveys;
@@ -111,6 +112,7 @@ class FeedIndexDecisions {
                        final WriteGuard guard,
                        final DocumentAccess documentAccess,
                        final Consent consent,
+                       final IndexFields indexFields,
                        final Provider<BuildPlan> buildPlan) {
         this.groups = groups;
         this.registries = registries;
@@ -119,6 +121,7 @@ class FeedIndexDecisions {
         this.guard = guard;
         this.documentAccess = documentAccess;
         this.consent = consent;
+        this.indexFields = indexFields;
         this.buildPlan = buildPlan;
     }
 
@@ -847,9 +850,7 @@ class FeedIndexDecisions {
     /// @param docs  Its documents, as the plan lists them.
     /// @return The changes; none for a build of no aggregated feed, or one whose registry isn't in it.
     /// @throws ToolRefusal while a plan has a field the index has otherwise (promotion is held until the user
-    ///                     chooses), names another group's index the user didn't ask to share, or adds fields to a
-    ///                     production Lucene index (never changed: a new version of its indexing pipeline writes to
-    ///                     a new Index doc instead).
+    ///                     chooses), or names another group's index the user didn't ask to share.
     List<IndexChange> changes(final String build, final List<Map<String, Object>> docs) {
         final Optional<SourceTypeGroups.Registry> found = registry(build).filter(r -> !r.found().promoted());
         if (found.isEmpty()) {
@@ -861,7 +862,6 @@ class FeedIndexDecisions {
         final Map<String, IndexChange> byIndex = new LinkedHashMap<>();
         final List<String> held = new ArrayList<>();
         final List<String> notShared = new ArrayList<>();
-        final List<String> lacking = new ArrayList<>();
         for (final FieldPlan plan : keptPlans(docs)) {
             final Map<String, Object> remembered = JsonValues.mapOrEmpty(recorded.get(plan.indexName()));
             final String group = NullSafe.nonBlankStringElse(JsonValues.text(remembered.get(GROUP)), scoped);
@@ -886,11 +886,6 @@ class FeedIndexDecisions {
             // A new version's own Index doc is a new index, whatever name the plan gives.
             final boolean newVersion = indexDoc != null && newVersionOf(build, JsonValues.text(JsonValues.mapOrEmpty(
                     entry.get("index_doc")).get("uuid"))).filter(indexDoc::equals).isPresent();
-            if (!added.isEmpty() && indexDoc != null && LuceneIndexDoc.TYPE.equals(indexDoc.getType())
-                && guard.buildOf(indexDoc).isEmpty()) {
-                lacking.add("production index " + plan.indexName() + " lacks " + String.join(", ", added)
-                            + ", which group '" + group + "''s index plan writes");
-            }
             byIndex.put(plan.indexName(), new IndexChange(found.get().feed(), group, outputFeed, plan, added,
                     indexDoc, newVersion || !FeedIndexes.sameIndex(plan, entry), JsonValues.text(entry.get(INDEX))));
         }
@@ -909,19 +904,14 @@ class FeedIndexDecisions {
                                   + "index version; for another meaning, one field read from both or a field of "
                                   + "another name), then save_xslt index_plan= the plan it gives, then promote_build.");
         }
-        if (!lacking.isEmpty()) {
-            throw new ToolRefusal("Not promoted: " + String.join("; ", lacking) + ". Promotion never changes a "
-                                  + "production Lucene index: make a new version of the production indexing "
-                                  + "pipeline writing to it (copy_pipeline), which writes to a new Index doc made "
-                                  + "with the plan's fields, then promote_build again.");
-        }
         return List.copyOf(byIndex.values());
     }
 
     /// Applies a promotion's index changes, once the user approved it and before the build's documents are moved:
-    /// the registry records each group's index and its fields. A production Lucene index doc is never given fields
-    /// (a new version of the group's indexing pipeline writes to a new Index doc made with them, [LuceneIndexVersions];
-    /// an Elasticsearch index's come from its template, the cluster admin's to commit).
+    /// the registry records each group's index and its fields; a Lucene index doc beside the feed gains the fields
+    /// it lacks (a group's index shared with another group, say: a new version of the group's indexing pipeline
+    /// writes to a new Index doc of its own instead, made with them, [LuceneIndexVersions]; an Elasticsearch index's
+    /// fields come from its template, the cluster admin's to commit).
     ///
     /// @param context The call's context.
     /// @param build   The build.
@@ -942,6 +932,12 @@ class FeedIndexDecisions {
                     ? null
                     : Map.of("type", doc.getType(), "uuid", doc.getUuid(), "name", NullSafe.string(doc.getName())),
                     decided(build));
+            if (doc != null && LuceneIndexDoc.TYPE.equals(doc.getType()) && !change.added().isEmpty()
+                && guard.buildOf(doc).isEmpty()) {
+                final Map<String, Object> result = indexFields.addPromotedLuceneFields(doc, change.plan());
+                done.add("index doc " + result.get(INDEX) + " gained fields "
+                         + String.join(", ", JsonValues.strings(result.get("added"))));
+            }
             done.add(change.said());
         }
         write(context, build, registry, state);

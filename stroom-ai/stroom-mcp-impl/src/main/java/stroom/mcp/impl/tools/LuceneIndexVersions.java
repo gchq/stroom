@@ -181,6 +181,24 @@ class LuceneIndexVersions {
         return out;
     }
 
+    /// Each new version's Index doc the promotion moves, said briefly for the review before approval: made beside the
+    /// old one, which is unchanged, the dashboards the user's to update once its indexing has processed everything
+    /// (the promotion's next steps name them).
+    ///
+    /// @param plan The promotion's steps.
+    /// @return A line for each new Index doc; none where the promotion moves none.
+    List<String> reviewSaid(final List<PromotionLayout.Step> plan) {
+        final List<String> out = new ArrayList<>();
+        newVersions(plan).forEach((fresh, oldUuid) -> {
+            final String freshName = nameOf(new DocRef(LuceneIndexDoc.TYPE, fresh), null);
+            final String oldName = nameOf(new DocRef(LuceneIndexDoc.TYPE, oldUuid), null);
+            out.add("A new Index doc '" + freshName + "' goes to production beside '" + oldName + "', which is "
+                    + "unchanged: once its indexing has processed every stream, you update the dashboards that use '"
+                    + oldName + "' to use it (named in the next steps once promoted).");
+        });
+        return out;
+    }
+
     /// The cut-over from each old Index doc to its new version's, as the user's steps once the new version's filters
     /// are enabled: let the indexing finish, update each dashboard that uses the old doc to use the new one (each
     /// linked, from Stroom's dependencies), then disable the old indexing and delete the old doc and its shards. Said

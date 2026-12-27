@@ -2545,12 +2545,19 @@ class TestPromoteBuildTool {
         Mockito.when(versions.cutOver(any(), any())).thenReturn(List.of("Once the indexing filter has processed "
                                                                         + "every stream into 'ACME-INDEX V1.1', "
                                                                         + "update each dashboard that uses it."));
+        Mockito.when(versions.reviewSaid(any())).thenReturn(List.of("A new Index doc 'ACME-INDEX V1.1' goes to "
+                                                                    + "production beside 'ACME-INDEX V1.0'."));
         tool.setLuceneVersions(() -> versions);
         final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme", "Index", "/Feeds/Acme/Index");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
+        // Said briefly in the review before approval too.
+        final Map<String, Object> review = call(destinations, null);
+        assertThat(review).containsEntry("new_index_docs", List.of("A new Index doc 'ACME-INDEX V1.1' goes to "
+                                                                   + "production beside 'ACME-INDEX V1.0'."));
+        assertThat(String.valueOf(review.get("hint"))).contains("Say the new_index_docs too");
         final Map<String, Object> promoted = docs.call(tool, user.context(), DocumentationWorld.args(args(
-                destinations, call(destinations, null).get("review_id"))));
+                destinations, review.get("review_id"))));
 
         assertThat(promoted).containsKey("promoted");
         assertThat(world.documentAccess.path(fresh)).startsWith("/Feeds/Acme/Index");
@@ -2567,23 +2574,49 @@ class TestPromoteBuildTool {
     }
 
     @Test
-    void aProductionLuceneIndexLackingThePlansFieldsHoldsThePromotion() {
-        // Promotion never changes a production index: the plan's fields it lacks are said, and the way on is a new
-        // version of the indexing pipeline, writing to a new Index doc.
+    void aProductionLuceneIndexLackingTheFieldsOfANewVersionOfItsIndexingPipelineHoldsThePromotion() {
+        // A new version of a Lucene indexing pipeline writes to a new Index doc of its own: pointed back at the
+        // production index, the plan's fields that index lacks are said and never added.
         world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Indexing", "ip");
         listed(doc(PipelineDoc.TYPE, "ip", "ACME-Indexing", null));
         final BuildTestIndexes testIndexes = Mockito.mock(BuildTestIndexes.class);
-        Mockito.when(testIndexes.promotionAdditions(any(), any())).thenReturn(List.of(
-                new BuildTestIndexes.FieldAddition("prod-ix", "ACME-INDEX", List.of("FileName"), List.of(), false)));
+        Mockito.when(testIndexes.promotionAdditions(any(), any(), any())).thenReturn(List.of(
+                new BuildTestIndexes.FieldAddition("prod-ix", "ACME-INDEX", List.of("FileName"), List.of(),
+                        BuildTestIndexes.Target.PRODUCTION_FROM_NEW_VERSION)));
         tool.setTestIndexes(() -> testIndexes);
 
         final String refused = docs.refusal(tool, BuildToolCalls.context(), DocumentationWorld.args(args(Map.of(
                 "Pipeline", "/Feeds/Acme"), null)));
 
-        assertThat(refused).contains("Not promoted: production index ACME-INDEX lacks FileName, which the "
-                                            + "build's index plan writes", "Promotion never changes a production "
-                                                                            + "Lucene index", "copy_pipeline");
+        assertThat(refused).contains("Not promoted: production index ACME-INDEX lacks FileName, which the index "
+                                     + "plan of a new version of its indexing pipeline writes", "a new Index doc of "
+                                                                                                + "its own",
+                "copy_pipeline");
         Mockito.verify(testIndexes, Mockito.never()).apply(any());
+    }
+
+    @Test
+    void aProductionLuceneIndexTheBuildsPipelineWritesToGainsThePlansFieldsItLacks() {
+        // A group joining another group's index (no new version of its indexing pipeline): the shared production
+        // index gains the plan's fields at promotion, said in the review.
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Indexing", "ip");
+        listed(doc(PipelineDoc.TYPE, "ip", "ACME-Indexing", null));
+        final BuildTestIndexes testIndexes = Mockito.mock(BuildTestIndexes.class);
+        final BuildTestIndexes.FieldAddition addition = new BuildTestIndexes.FieldAddition("prod-ix", "ACME-INDEX",
+                List.of("FileName"), List.of(), BuildTestIndexes.Target.PRODUCTION);
+        Mockito.when(testIndexes.promotionAdditions(any(), any(), any())).thenReturn(List.of(addition));
+        Mockito.when(testIndexes.apply(any())).thenReturn(List.of("index doc ACME-INDEX gained fields FileName"));
+        tool.setTestIndexes(() -> testIndexes);
+        final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme");
+
+        final Map<String, Object> review = call(destinations, null);
+        assertThat(review).containsEntry("index_changes", List.of("index ACME-INDEX: adds FileName (forward only: "
+                                                                  + "documents indexed before don't have them)"));
+        final Map<String, Object> promoted = docs.call(tool, BuildToolCalls.user(Map.of("value", true)).context(),
+                DocumentationWorld.args(args(destinations, review.get("review_id"))));
+
+        assertThat(promoted).containsKey("promoted");
+        Mockito.verify(testIndexes).apply(List.of(addition));
     }
 
     @Test

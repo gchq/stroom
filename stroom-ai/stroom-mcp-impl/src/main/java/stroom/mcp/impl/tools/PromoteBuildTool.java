@@ -634,14 +634,19 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<FeedIndexDecisions.IndexChange> indexChanges = feedIndexesProvider == null
                 ? List.of()
                 : feedIndexesProvider.get().changes(build, docs);
-        // Any build's indexing pipelines: a new version's Index doc gains the fields its plan adds; a production Lucene
-        // index lacking them holds the promotion, as promotion never changes one.
+        // Any build's indexing pipelines: the Lucene indexes they write to once promoted gain the fields their plans
+        // add (an aggregated feed's groups' indexes are the changes above), except a production index a new version
+        // of its indexing pipeline writes to, which holds the promotion: the new version has an Index doc of its own.
+        final Set<String> handled = new LinkedHashSet<>();
+        indexChanges.stream()
+                .filter(change -> change.indexDoc() != null)
+                .forEach(change -> handled.add(change.indexDoc().getUuid()));
         final List<BuildTestIndexes.FieldAddition> lacking = testIndexesProvider == null
                 ? List.of()
-                : testIndexesProvider.get().promotionAdditions(build, docs);
+                : testIndexesProvider.get().promotionAdditions(build, docs, handled);
         refuseProductionIndexChanges(lacking);
         final List<BuildTestIndexes.FieldAddition> fieldAdditions = lacking.stream()
-                .filter(BuildTestIndexes.FieldAddition::newVersion)
+                .filter(BuildTestIndexes.FieldAddition::given)
                 .toList();
         final List<String> indexSaid = new ArrayList<>(indexChanges.stream()
                 .map(FeedIndexDecisions.IndexChange::said)
@@ -732,6 +737,14 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                + "own, unless the user chose to share one) and the fields this build adds to it "
                                + "(forward only).");
         }
+        final List<String> newIndexDocs = luceneVersionsProvider == null
+                ? List.of()
+                : luceneVersionsProvider.get().reviewSaid(plan);
+        if (!newIndexDocs.isEmpty()) {
+            review.put("new_index_docs", newIndexDocs);
+            review.put("hint", review.get("hint") + " Say the new_index_docs too: the cut-over to each is the "
+                               + "user's, its steps given once promoted.");
+        }
         if (!changedSaid.isEmpty()) {
             review.put("changed_in_production", changedSaid);
             review.put("hint", review.get("hint") + " Say the changed_in_production too: each is overwritten "
@@ -821,6 +834,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
         if (!indexSaid.isEmpty()) {
             shortForm.put("index changes", new Consent.Listed(indexSaid));
+        }
+        if (!newIndexDocs.isEmpty()) {
+            shortForm.put("new index docs", new Consent.Listed(newIndexDocs));
         }
         if (!volumes.isEmpty()) {
             shortForm.put("existing data the new filters will process", new Consent.Listed(volumes));
@@ -1979,19 +1995,19 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 : testIndexesProvider.get().sameIndexes(build);
     }
 
-    // A production Lucene index lacking fields a build's index plan writes holds the promotion: promotion never changes
-    // a production index (its dashboards search it as it is), so the indexing pipeline's new version writes to a new
-    // Index doc made with them instead.
+    // A production Lucene index lacking fields the index plan of a new version of its indexing pipeline writes holds
+    // the promotion: a new version writes to a new Index doc of its own, made with them, and the old one is never
+    // changed.
     private static void refuseProductionIndexChanges(final List<BuildTestIndexes.FieldAddition> lacking) {
         final List<String> production = lacking.stream()
-                .filter(addition -> !addition.newVersion())
+                .filter(addition -> !addition.given())
                 .map(BuildTestIndexes.FieldAddition::said)
                 .toList();
         if (!production.isEmpty()) {
-            throw new ToolRefusal("Not promoted: " + String.join("; ", production) + ". Promotion never changes a "
-                                  + "production Lucene index: make a new version of the production indexing pipeline "
-                                  + "writing to it (copy_pipeline), which writes to a new Index doc made with the "
-                                  + "plan's fields, then promote_build again.");
+            throw new ToolRefusal("Not promoted: " + String.join("; ", production) + ". A new version of a Lucene "
+                                  + "indexing pipeline writes to a new Index doc of its own, never changing the old "
+                                  + "one: point it back at the Index doc copy_pipeline made for it (update_pipeline), "
+                                  + "or make the new version again with copy_pipeline, then promote_build again.");
         }
     }
 
@@ -2281,12 +2297,16 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                         done.add("'" + name + "' writes its Events into its input's feed again (the build's test "
                                  + "feed was for the build only)");
                     }
-                    if (testIndexesProvider != null && testIndexesProvider.get().restoreIndex(uuid, testIndexes)) {
-                        // It indexed into the build's test index: in production it indexes into the index that
-                        // stood in for.
-                        done.add("'" + name + "' indexes into its production index again (the build's test index "
-                                 + "was for the build only)");
-                    }
+                    final Optional<String> restored = testIndexesProvider == null
+                            ? Optional.empty()
+                            : testIndexesProvider.get().restoredIndex(uuid, testIndexes);
+                    // It indexed into the build's test index: in production it indexes into the index that stood in
+                    // for, a new version's own Index doc or a production index.
+                    restored.ifPresent(index -> done.add(LuceneIndexVersions.newVersions(plan).containsKey(index)
+                            ? "'" + name + "' indexes into its new production Index doc (the build's test index was "
+                              + "for the build only)"
+                            : "'" + name + "' indexes into its production index again (the build's test index was "
+                              + "for the build only)"));
                 }
             }
             final List<String> order = List.of(PromotionLayout.WRITE_BACK, PromotionLayout.MOVE,

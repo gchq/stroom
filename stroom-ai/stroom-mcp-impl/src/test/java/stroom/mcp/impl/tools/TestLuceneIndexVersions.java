@@ -192,4 +192,21 @@ class TestLuceneIndexVersions {
                 PromotionLayout.KEEP, null, "Index")))).isEmpty();
         assertThat(versions.cutOver(StroomLinks.CHAT, List.of())).isEmpty();
     }
+
+    @Test
+    void theReviewSaysBrieflyThatANewDocGoesBesideTheOldAndTheDashboardsAreTheUsers() {
+        Mockito.when(documentAccess.findDocRef(OLD.getUuid())).thenReturn(Optional.of(OLD));
+        Mockito.when(documentAccess.findDocRef(NEW.getUuid())).thenReturn(Optional.of(NEW));
+        final List<PromotionLayout.Step> plan = List.of(new PromotionLayout.Step(Map.of("type",
+                LuceneIndexDoc.TYPE, "uuid", NEW.getUuid(), "name", NEW.getName(), LuceneIndexVersions.VERSION_OF,
+                OLD.getUuid()), PromotionLayout.MOVE, "Feeds/Azure/Index", "Index"));
+
+        assertThat(versions.reviewSaid(plan)).containsExactly("A new Index doc '" + NEW.getName() + "' goes to "
+                                                              + "production beside 'Azure Audit V1.0', which is "
+                                                              + "unchanged: once its indexing has processed every "
+                                                              + "stream, you update the dashboards that use 'Azure "
+                                                              + "Audit V1.0' to use it (named in the next steps once "
+                                                              + "promoted).");
+        assertThat(versions.reviewSaid(List.of())).isEmpty();
+    }
 }

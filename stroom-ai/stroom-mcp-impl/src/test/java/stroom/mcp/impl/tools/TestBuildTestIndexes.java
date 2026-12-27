@@ -157,39 +157,59 @@ class TestBuildTestIndexes {
     }
 
     @Test
-    void promotionNeverGivesAProductionIndexThePlansFieldsItLacks() {
-        // A pipeline whose plan adds a field the production index lacks holds the promotion (said, never applied):
-        // promotion never changes a production index; the indexing pipeline's new version writes to a new Index doc.
-        Mockito.when(merged.elements()).thenReturn(Map.of("indexingFilter", "IndexingFilter"));
-        Mockito.when(merged.properties()).thenReturn(Map.of(new ElementProperty("indexingFilter", "index"),
-                doc(TEST)));
-        state.put(BuildRecords.DOCS, Map.of(TEST, Map.of(BuildTestIndexes.TEST_INDEX_FOR, PRODUCTION)));
-        Mockito.when(guard.buildOf(new DocRef(LuceneIndexDoc.TYPE, TEST))).thenReturn(Optional.of(BUILD));
-        Mockito.when(keptMappings.keptMapping("p")).thenReturn(Optional.of(new KeptMapping.Kept("index", Map.of(
-                "backend", "lucene", "index_name", "ACME", "time_field", "EventTime", "fields", List.of(
-                        Map.of("name", "EventTime", "type", "date", "source", "EventTime/TimeCreated"),
-                        Map.of("name", "NewField", "type", "keyword", "source", "EventSource/Generator"))))));
-        Mockito.when(documentAccess.read(new DocRef(LuceneIndexDoc.TYPE, PRODUCTION), LuceneIndexDoc.class))
-                .thenReturn(Optional.of(LuceneIndexDoc.builder().uuid(PRODUCTION).name("ACME").build()));
-        Mockito.when(indexFields.indexFields(any())).thenReturn(List.of(Map.of("name", "EventTime")));
+    void promotionGivesAProductionIndexThePlansFieldsItLacksWhereTheBuildsPipelineIsNoNewVersion() {
+        // A pipeline of the build (a group joining another group's index, say), its plan adding a field, must not be
+        // promoted with the production index lacking it, or production indexing drops the field's values.
+        productionPlanAddingAField();
         final List<Map<String, Object>> docs = List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p"),
                 Map.of("type", "XSLT", "uuid", "x"));
+        Mockito.when(indexFields.addPromotedLuceneFields(any(), any())).thenReturn(Map.of("added",
+                List.of("NewField")));
 
-        final List<BuildTestIndexes.FieldAddition> additions = testIndexes.promotionAdditions(BUILD, docs);
+        final List<BuildTestIndexes.FieldAddition> additions = testIndexes.promotionAdditions(BUILD, docs,
+                Set.of());
 
         assertThat(additions).singleElement().satisfies(addition -> {
             assertThat(addition.indexUuid()).isEqualTo(PRODUCTION);
             assertThat(addition.fields()).containsExactly("NewField");
-            assertThat(addition.newVersion()).isFalse();
-            assertThat(addition.said()).isEqualTo("production index ACME lacks NewField, which the build's index "
-                                                  + "plan writes");
+            assertThat(addition.target()).isEqualTo(BuildTestIndexes.Target.PRODUCTION);
+            assertThat(addition.given()).isTrue();
+            assertThat(addition.said()).isEqualTo("index ACME: adds NewField (forward only: documents indexed "
+                                                  + "before don't have them)");
         });
-        assertThat(testIndexes.apply(additions)).isEmpty();
-        Mockito.verify(indexFields, Mockito.never()).addPromotedLuceneFields(any(), any());
+        assertThat(testIndexes.apply(additions)).containsExactly("index doc ACME gained fields NewField");
+        final ArgumentCaptor<DocRef> given = ArgumentCaptor.forClass(DocRef.class);
+        Mockito.verify(indexFields).addPromotedLuceneFields(given.capture(), any());
+        assertThat(given.getValue().getUuid()).isEqualTo(PRODUCTION);
+        // An aggregated feed's group index is given its fields otherwise.
+        assertThat(testIndexes.promotionAdditions(BUILD, docs, Set.of(PRODUCTION))).isEmpty();
         // Every field there already: nothing.
         Mockito.when(indexFields.indexFields(any())).thenReturn(List.of(Map.of("name", "EventTime"),
                 Map.of("name", "NewField")));
-        assertThat(testIndexes.promotionAdditions(BUILD, docs)).isEmpty();
+        assertThat(testIndexes.promotionAdditions(BUILD, docs, Set.of())).isEmpty();
+    }
+
+    @Test
+    void promotionNeverGivesAProductionIndexTheFieldsOfANewVersionOfItsIndexingPipeline() {
+        // A new version of the indexing pipeline writes to a new Index doc of its own: pointed back at the production
+        // index, its plan's field the index lacks holds the promotion (said, never applied), even for a group's index
+        // whose fields promotion adds otherwise.
+        productionPlanAddingAField();
+        state.put(BuildRecords.DOCS, Map.of(TEST, Map.of(BuildTestIndexes.TEST_INDEX_FOR, PRODUCTION),
+                "p", Map.of(LuceneIndexVersions.VERSION_OF, "p-1.0")));
+        final List<Map<String, Object>> docs = List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p"));
+
+        final List<BuildTestIndexes.FieldAddition> additions = testIndexes.promotionAdditions(BUILD, docs,
+                Set.of(PRODUCTION));
+
+        assertThat(additions).singleElement().satisfies(addition -> {
+            assertThat(addition.target()).isEqualTo(BuildTestIndexes.Target.PRODUCTION_FROM_NEW_VERSION);
+            assertThat(addition.given()).isFalse();
+            assertThat(addition.said()).isEqualTo("production index ACME lacks NewField, which the index plan of a "
+                                                  + "new version of its indexing pipeline writes");
+        });
+        assertThat(testIndexes.apply(additions)).isEmpty();
+        Mockito.verify(indexFields, Mockito.never()).addPromotedLuceneFields(any(), any());
     }
 
     @Test
@@ -214,11 +234,11 @@ class TestBuildTestIndexes {
                 List.of("NewField")));
 
         final List<BuildTestIndexes.FieldAddition> additions = testIndexes.promotionAdditions(BUILD,
-                List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p")));
+                List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p")), Set.of());
 
         assertThat(additions).singleElement().satisfies(addition -> {
             assertThat(addition.indexUuid()).isEqualTo(NEW_VERSION);
-            assertThat(addition.newVersion()).isTrue();
+            assertThat(addition.target()).isEqualTo(BuildTestIndexes.Target.NEW_INDEX_DOC);
             assertThat(addition.said()).isEqualTo("index ACME V1.1 (the new version's own Index doc): adds "
                                                   + "NewField");
         });
@@ -324,12 +344,30 @@ class TestBuildTestIndexes {
                 "backend", "lucene", "index_name", "ACME", "time_field", "EventTime", "fields", List.of(
                         Map.of("name", "EventTime", "type", "date", "source", "EventTime/TimeCreated"))))));
 
-        assertThat(testIndexes.promotionAdditions(BUILD, List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p"))))
-                .isEmpty();
+        assertThat(testIndexes.promotionAdditions(BUILD, List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p")),
+                Set.of())).isEmpty();
         Mockito.verifyNoInteractions(indexFields);
     }
 
     private static Map<String, Object> doc(final String uuid) {
         return Map.of("type", LuceneIndexDoc.TYPE, "uuid", uuid, "name", uuid);
     }
+
+    // A build pipeline writing to its test index of the production index ACME, its kept plan adding NewField, which
+    // ACME lacks.
+    private void productionPlanAddingAField() {
+        Mockito.when(merged.elements()).thenReturn(Map.of("indexingFilter", "IndexingFilter"));
+        Mockito.when(merged.properties()).thenReturn(Map.of(new ElementProperty("indexingFilter", "index"),
+                doc(TEST)));
+        state.put(BuildRecords.DOCS, Map.of(TEST, Map.of(BuildTestIndexes.TEST_INDEX_FOR, PRODUCTION)));
+        Mockito.when(guard.buildOf(new DocRef(LuceneIndexDoc.TYPE, TEST))).thenReturn(Optional.of(BUILD));
+        Mockito.when(keptMappings.keptMapping("p")).thenReturn(Optional.of(new KeptMapping.Kept("index", Map.of(
+                "backend", "lucene", "index_name", "ACME", "time_field", "EventTime", "fields", List.of(
+                        Map.of("name", "EventTime", "type", "date", "source", "EventTime/TimeCreated"),
+                        Map.of("name", "NewField", "type", "keyword", "source", "EventSource/Generator"))))));
+        Mockito.when(documentAccess.read(new DocRef(LuceneIndexDoc.TYPE, PRODUCTION), LuceneIndexDoc.class))
+                .thenReturn(Optional.of(LuceneIndexDoc.builder().uuid(PRODUCTION).name("ACME").build()));
+        Mockito.when(indexFields.indexFields(any())).thenReturn(List.of(Map.of("name", "EventTime")));
+    }
+
 }

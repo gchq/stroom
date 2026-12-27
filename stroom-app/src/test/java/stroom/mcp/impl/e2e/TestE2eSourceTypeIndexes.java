@@ -247,20 +247,9 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 ? "Documents already indexed keep the old type"
                 : "Elasticsearch can't change a field's type");
 
-        // Saved again from the resolved plan. A production Lucene index is never given fields: promotion is held, the
-        // way on a new version of the indexing pipeline, writing to a new Index doc of its own.
+        // Saved again from the resolved plan: promotion adds its new fields to the shared index (no new version of
+        // an indexing pipeline: a group joining another group's index).
         json("save_xslt", args("build", later, "uuid", laterXslt, "index_plan", laterPlan));
-        if (lucene) {
-            final String unchanged = refusal("promote_build", args("build", later, "destinations", destinations));
-            dump("promote_build production lucene", unchanged);
-            assertThat(unchanged).contains("Not promoted: production index " + index + " lacks " + renamed,
-                    "Promotion never changes a production Lucene index", "copy_pipeline");
-            final Map<String, Object> doc = map(firstIndex, "index_doc");
-            assertThat(luceneFields(new DocRef(LuceneIndexDoc.TYPE, (String) doc.get("uuid")))).contains(typeField)
-                    .doesNotContain(renamed);
-            return;
-        }
-        // On Elasticsearch, promotion records its new fields for the shared index (its template the admin's).
         promote(later, Map.of("XSLT", folder, "Pipeline", folder));
         // The index's change shown right above the approval.
         assertThat(lastShown()).contains("#### Index changes", "adds", renamed, "forward only")
@@ -275,6 +264,11 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
             assertThat(field.type()).isEqualTo("long");
         });
         assertThat(map(laterIndex, "added_by")).containsEntry(renamed, later).containsEntry(typeField, first);
+        if (lucene) {
+            final Map<String, Object> doc = map(laterIndex, "index_doc");
+            assertThat(luceneFields(new DocRef(LuceneIndexDoc.TYPE, (String) doc.get("uuid")))).contains(renamed,
+                    typeField);
+        }
     }
 
     @Test
@@ -580,8 +574,11 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 laterDestinations));
         dump("promote_build " + later, promoted);
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
-        // The tidy-up shown right above the approval.
-        assertThat(lastShown()).containsIgnoringCase("test index '").doesNotContain("lacks NewVersionOnly");
+        // The tidy-up and the new Index doc shown right above the approval.
+        assertThat(lastShown()).containsIgnoringCase("test index '").doesNotContain("lacks NewVersionOnly")
+                .contains("A new Index doc '" + securityIndex + "-V1.1' goes to production beside '" + securityIndex
+                          + "'");
+        assertThat(jsonOf(promoted.get("promoted"))).contains("indexes into its new production Index doc");
         assertThat(documents(indexDoc)).isEqualTo(count);
         assertThat(documents(testIndex)).as("the test index's shards are deleted").isZero();
         assertThat(exists(testIndex)).as("the test index doc is deleted").isFalse();
