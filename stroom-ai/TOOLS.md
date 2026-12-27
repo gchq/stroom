@@ -11682,9 +11682,13 @@ value over the example's mapping of the name (`FromExample`).
   and said in `constant_changes`); past what a form holds (20 fields), the first 19 one by one and one more
   question for the others, all the same way (rename each; same meaning where only the meaning differs, the others
   renamed; or a new index version), the message naming the first five clashes and how many more (all in
-  `index_clashes`). The reply's `feed_index` says the `output_feed`, the `group`, the index's
+  `index_clashes`). Each answer given in the form is kept in the build record (`index_clash_answers`, by index
+  and field): a later draft or amendment in the same build whose clash is the same (the same index and backend, the
+  same field name and kind of clash, and both fields with the same type, path read, description and constant value)
+  takes that answer again without asking, listed in `clashes_kept`; a clash that changed in any of these is asked
+  again. The reply's `feed_index` says the `output_feed`, the `group`, the index's
   `groups`, `shared_with` and `moves_from` (shared at the user's word), the `index`, `inherited_fields`,
-  `clashes_resolved`, `new_version_of` (with `new_version_hint` when the user chose a new version in the form) and
+  `clashes_resolved`, `clashes_kept`, `new_version_of` (with `new_version_hint` when the user chose a new version in the form) and
   where it is `kept`; without forms (or where the form couldn't be shown) the clashes come back in it as
   `index_clashes`, with `clash_hint` on how to apply them by `changes=` (a rename: remove the field and add it under
   the new name; one field read from both: the field with both sources), and a new version by drafting again with the

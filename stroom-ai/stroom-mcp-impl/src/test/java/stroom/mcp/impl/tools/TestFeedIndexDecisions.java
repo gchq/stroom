@@ -50,6 +50,9 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -458,6 +461,83 @@ class TestFeedIndexDecisions {
         assertThat(forPlan.plan().fields()).extracting(PlannedField::name).contains("Field25_pega_mail");
     }
 
+    @Test
+    void aClashAnsweredEarlierInTheBuildIsNotAskedAgainUntilItChanges() {
+        // Drafted again on another Events stream, the same clash was put to the user a second time.
+        final List<PlannedField> theirs = List.of(PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.of("Size", "keyword", "EventDetail/Size"));
+        FeedIndexes.record(state, SECURITY, FEED, plan(SECURITY_INDEX, theirs.toArray(PlannedField[]::new)), null,
+                new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
+        final BuildRecords records = mock(BuildRecords.class);
+        final Map<String, Object> choices = new LinkedHashMap<>();
+        when(records.indexingChoices(BUILD)).thenAnswer(invocation -> new LinkedHashMap<>(choices));
+        when(records.rememberIndexingChoice(eq(BUILD), anyString(), any())).thenAnswer(invocation -> {
+            choices.put(invocation.getArgument(1), invocation.getArgument(2));
+            return choices;
+        });
+        decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader, records,
+                mock(WriteGuard.class), mock(DocumentAccess.class), new Consent(() -> mock(AiAuditLog.class)),
+                mock(IndexFields.class), () -> mock(BuildPlan.class));
+        final Renaming user = new Renaming();
+        user.showsTables = true;
+        final FieldPlan clashing = plan(SECURITY_INDEX, PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.of("Size", "long", "EventDetail/Size"));
+
+        final FeedIndexDecisions.ForPlan first = decisions.forPlan(sharing(), user.context(), BUILD,
+                List.of(MAIL_EVENTS), clashing, "draft_index_mapping");
+        final FeedIndexDecisions.ForPlan again = decisions.forPlan(sharing(), user.context(), BUILD,
+                List.of(MAIL_EVENTS), clashing, "draft_index_mapping");
+
+        // One form: the second draft takes the answer kept, and says so.
+        assertThat(user.forms).hasSize(1);
+        assertThat(first.said()).doesNotContainKey("clashes_kept");
+        assertThat(again.plan()).isEqualTo(first.plan());
+        assertThat(again.plan().fields()).extracting(PlannedField::name).contains("Size_pega_mail");
+        assertThat((List<?>) again.said().get("clashes_kept")).singleElement().asString()
+                .startsWith("Size: Rename: rename it Size_pega_mail")
+                .contains("earlier in this build");
+        assertThat((List<?>) again.said().get("clashes_resolved")).singleElement().asString()
+                .isEqualTo("Size: Rename: rename it Size_pega_mail");
+
+        // The clash changed (another type here): asked again.
+        decisions.forPlan(sharing(), user.context(), BUILD, List.of(MAIL_EVENTS), plan(SECURITY_INDEX,
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("Size", "double",
+                        "EventDetail/Size")), "draft_index_mapping");
+        assertThat(user.forms).hasSize(2);
+        // Read from another path: a different clash too.
+        decisions.forPlan(sharing(), user.context(), BUILD, List.of(MAIL_EVENTS), plan(SECURITY_INDEX,
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("Size", "long",
+                        "EventDetail/Length")), "draft_index_mapping");
+        assertThat(user.forms).hasSize(3);
+    }
+
+    @Test
+    void aClashIsTheSameOnlyWhereItsKindIndexAndBothFieldsAreTheSame() {
+        final FeedIndexes.Clash.Context where = new FeedIndexes.Clash.Context(SECURITY_INDEX, FieldPlan.LUCENE,
+                "pega-1");
+        final PlannedField theirs = PlannedField.of("Size", "keyword", "EventDetail/Size");
+        final FeedIndexes.Clash clash = new FeedIndexes.Clash(FeedIndexes.TYPE_CLASH,
+                PlannedField.of("Size", "long", "EventDetail/Size"), theirs, where);
+
+        // The build that added the field is not part of the clash.
+        assertThat(FeedIndexDecisions.clashKey(clash)).isEqualTo(FeedIndexDecisions.clashKey(
+                new FeedIndexes.Clash(FeedIndexes.TYPE_CLASH, PlannedField.of("Size", "long", "EventDetail/Size"),
+                        theirs, new FeedIndexes.Clash.Context(SECURITY_INDEX, FieldPlan.LUCENE, "pega-0"))));
+        assertThat(FeedIndexDecisions.clashKey(clash)).isNotEqualTo(FeedIndexDecisions.clashKey(
+                new FeedIndexes.Clash(FeedIndexes.TYPE_CLASH, PlannedField.of("Size", "long", "EventDetail/Size"),
+                        PlannedField.of("Size", "text", "EventDetail/Size"), where)));
+        assertThat(FeedIndexDecisions.clashKey(clash)).isNotEqualTo(FeedIndexDecisions.clashKey(
+                new FeedIndexes.Clash(FeedIndexes.TYPE_CLASH, PlannedField.of("Size", "long", "EventDetail/Size"),
+                        theirs, new FeedIndexes.Clash.Context(SECURITY_INDEX + "-v2", FieldPlan.LUCENE, null))));
+        assertThat(FeedIndexDecisions.clashKey(clash)).isNotEqualTo(FeedIndexDecisions.clashKey(
+                new FeedIndexes.Clash(FeedIndexes.TYPE_CLASH, PlannedField.builder()
+                        .name("Size")
+                        .type("long")
+                        .source("EventDetail/Size")
+                        .description("The size in bytes.")
+                        .build(), theirs, where)));
+    }
+
     // An XSLT keeping an index plan, as save_xslt index_plan= keeps it.
     private static void keepsPlan(final DocumentAccess documentAccess, final String uuid, final FieldPlan plan) {
         when(documentAccess.read(new DocRef(XsltDoc.TYPE, uuid), XsltDoc.class)).thenReturn(Optional.of(
@@ -467,6 +547,11 @@ class TestFeedIndexDecisions {
 
     private static Map<String, Object> doc(final String type, final String uuid, final String name) {
         return Map.of("type", type, "uuid", uuid, "name", name);
+    }
+
+    // A call drafting into the security group's index, shared at the user's word.
+    private static ToolCall sharing() {
+        return call("{\"share_index_with\": \"" + SECURITY + "\"}");
     }
 
     private static ToolCall call(final String arguments) {

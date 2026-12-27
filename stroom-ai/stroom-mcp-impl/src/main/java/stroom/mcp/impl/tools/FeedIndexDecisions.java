@@ -77,6 +77,10 @@ class FeedIndexDecisions {
     static final String SHARE_INDEX_WITH_ARG = "share_index_with";
     /// The argument that says the user asked to change a shared decision.
     static final String CHANGE_SHARED_ARG = "change_shared";
+    /// The build record's indexing choice holding the user's answer to each index clash, by index name, then by
+    /// field name: the clash as it was ([#clashKey]) and the answer, applied again while the clash stays the same.
+    static final String CLASH_ANSWERS = "index_clash_answers";
+    private static final String CHOICE = "choice";
     // The key of the question that covers the clashes not asked one by one: no field's name is blank.
     private static final String OTHER_CLASHES = "";
     /// The share a path a source type group writes is planned with, when no Event of the sample has it.
@@ -397,7 +401,7 @@ class FeedIndexDecisions {
         }
         final List<Clash> clashes = FeedIndexes.clashes(out, entry);
         if (!clashes.isEmpty()) {
-            out = resolve(call, context, out, entry, clashes, suffixOf(group), tool, said);
+            out = resolve(call, context, build, out, entry, clashes, suffixOf(group), tool, said);
         }
         said.putIfAbsent(INDEX, out.indexName());
         rememberIndexGroup(build, out.indexName(), group, outputFeed, shared.isPresent());
@@ -413,28 +417,50 @@ class FeedIndexDecisions {
 
     // The clashes put to the user in one form, each answer applied; without a form, said for the agent to ask. More
     // than a form can hold: the first asked one by one, and one more question for the others, all the same way (as
-    // PlaceholderChoices asks stand-ins).
+    // PlaceholderChoices asks stand-ins). A clash the user answered earlier in the build, and that is still the same
+    // clash, takes that answer again without asking, said as kept; each answer given in the form is kept for that.
     private FieldPlan resolve(final ToolCall call,
                               final ToolCallContext context,
+                              final String build,
                               final FieldPlan plan,
                               final Map<String, Object> entry,
                               final List<Clash> clashes,
                               final String suffix,
                               final String tool,
                               final Map<String, Object> said) {
-        final int oneByOne = clashes.size() <= ElicitationSchema.MAX_FIELDS
-                ? clashes.size()
+        final Map<String, Object> answered = clashAnswers(build, JsonValues.text(entry.get(INDEX)));
+        final Map<Clash, String> keptChoices = new LinkedHashMap<>();
+        final List<Clash> toAsk = new ArrayList<>();
+        for (final Clash clash : clashes) {
+            final String earlier = earlierChoice(answered, clash);
+            if (earlier != null) {
+                keptChoices.put(clash, earlier);
+            } else {
+                toAsk.add(clash);
+            }
+        }
+        if (!keptChoices.isEmpty()) {
+            said.put("clashes_kept", keptChoices.entrySet().stream()
+                    .map(kept -> kept.getKey().ours().name() + ": " + label(kept.getKey(), kept.getValue(), suffix)
+                                 + " (the user's answer earlier in this build, the clash unchanged)")
+                    .toList());
+        }
+        if (toAsk.isEmpty()) {
+            return applied(plan, entry, keptChoices, suffix, said);
+        }
+        final int oneByOne = toAsk.size() <= ElicitationSchema.MAX_FIELDS
+                ? toAsk.size()
                 : ElicitationSchema.MAX_FIELDS - 1;
-        final List<Clash> others = clashes.subList(oneByOne, clashes.size());
+        final List<Clash> others = toAsk.subList(oneByOne, toAsk.size());
         final Map<String, Consent.Question> questions = new LinkedHashMap<>();
-        clashes.subList(0, oneByOne).forEach(clash -> questions.put(clash.ours().name(),
+        toAsk.subList(0, oneByOne).forEach(clash -> questions.put(clash.ours().name(),
                 new Consent.Question(clash.question(), List.copyOf(clash.options(suffix).keySet()),
                         clash.detail())));
         if (!others.isEmpty()) {
             questions.put(OTHER_CLASHES, new Consent.Question(othersQuestion(others),
                     List.copyOf(othersOptions(others).keySet())));
         }
-        final List<String> lines = clashes.stream().map(Clash::said).toList();
+        final List<String> lines = toAsk.stream().map(Clash::said).toList();
         final String clashing = "Fields of this build clash with index " + JsonValues.text(entry.get(INDEX))
                                 + ", which holds the Events of group(s) " + String.join(", ",
                 FeedIndexes.groupsOf(entry)) + ".";
@@ -442,7 +468,7 @@ class FeedIndexDecisions {
         // shown first; over /mcp the mark kept in the session).
         final String intro = ShownAgain.message(call, context, consent, clashing + "\n\n- " + String.join("\n- ",
                 lines), "a short form asks the user how to settle each field clash with the index.",
-                clashesShortIntro(JsonValues.text(entry.get(INDEX)), clashes.size()));
+                clashesShortIntro(JsonValues.text(entry.get(INDEX)), toAsk.size()));
         if (lines.size() > Consent.LINES_SHOWN) {
             said.put("index_clashes", lines);
         }
@@ -461,11 +487,16 @@ class FeedIndexDecisions {
                                    + FeedIndexes.nextVersion(JsonValues.text(entry.get(INDEX))) + "' and "
                                    + CHANGE_SHARED_ARG + "=true (they confirm it in a form). Promotion is held until "
                                    + "none is left.");
-            return plan;
+            return keptChoices.isEmpty()
+                    ? plan
+                    : applied(plan, entry, keptChoices, suffix, new LinkedHashMap<>());
         }
-        FieldPlan out = plan;
-        final List<String> resolved = new ArrayList<>();
+        final Map<Clash, String> choices = new LinkedHashMap<>();
         for (final Clash clash : clashes) {
+            if (keptChoices.containsKey(clash)) {
+                choices.put(clash, keptChoices.get(clash));
+                continue;
+            }
             final boolean asked = !others.contains(clash);
             final String label = answers.get().get(asked
                     ? clash.ours().name()
@@ -473,16 +504,33 @@ class FeedIndexDecisions {
             final String choice = asked
                     ? clash.options(suffix).get(label)
                     : otherChoice(othersOptions(others).get(label), clash);
-            if (choice == null) {
-                continue;
+            if (choice != null) {
+                choices.put(clash, choice);
             }
+        }
+        rememberClashAnswers(build, JsonValues.text(entry.get(INDEX)), answered, choices);
+        return applied(plan, entry, choices, suffix, said);
+    }
+
+    // The plan with each clash's answer applied, said as resolved: once a new version is chosen, the index is fresh,
+    // so the clashes after it are in the new version.
+    private static FieldPlan applied(final FieldPlan plan,
+                                     final Map<String, Object> entry,
+                                     final Map<Clash, String> choices,
+                                     final String suffix,
+                                     final Map<String, Object> said) {
+        FieldPlan out = plan;
+        final List<String> resolved = new ArrayList<>();
+        for (final Map.Entry<Clash, String> each : choices.entrySet()) {
+            final Clash clash = each.getKey();
+            final String choice = each.getValue();
             if (!out.indexName().equals(plan.indexName()) && !FeedIndexes.SAME_MEANING.equals(choice)) {
                 // A new version already chosen: the index is fresh, so nothing else in it clashes.
                 resolved.add(clash.ours().name() + ": in the new version " + out.indexName());
                 continue;
             }
             out = FeedIndexes.resolved(out, entry, clash, choice, suffix);
-            resolved.add(clash.ours().name() + ": " + label);
+            resolved.add(clash.ours().name() + ": " + label(clash, choice, suffix));
         }
         said.put("clashes_resolved", resolved);
         if (!out.indexName().equals(plan.indexName())) {
@@ -493,6 +541,92 @@ class FeedIndexDecisions {
                                          + "indexing pipeline: copy_pipeline) and index from now on. Documents "
                                          + "already in " + plan.indexName() + " stay there: forward only.");
         }
+        return out;
+    }
+
+    // An answer as the user is offered it: its label in the clash's own question, else the answer itself (one of
+    // the others' answered together).
+    private static String label(final Clash clash, final String choice, final String suffix) {
+        return clash.options(suffix).entrySet().stream()
+                .filter(option -> option.getValue().equals(choice))
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElse(choice);
+    }
+
+    // The answers the user gave in this build to the clashes of an index's fields, by field name; empty for none.
+    private Map<String, Object> clashAnswers(final String build, final String index) {
+        if (NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
+        try {
+            return JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(records.indexingChoices(build).get(CLASH_ANSWERS))
+                    .get(index));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No clash answers read for build {}: {}", build, e.getMessage()));
+            return Map.of();
+        }
+    }
+
+    // The user's earlier answer to a clash, where the clash is the same as when they answered it; null otherwise.
+    private static String earlierChoice(final Map<String, Object> answered, final Clash clash) {
+        final Map<String, Object> earlier = JsonValues.mapOrEmpty(answered.get(clash.ours().name()));
+        if (earlier.isEmpty()) {
+            return null;
+        }
+        final Map<String, Object> asItWas = new LinkedHashMap<>(earlier);
+        final String choice = JsonValues.text(asItWas.remove(CHOICE));
+        return clashKey(clash).equals(asItWas) && clash.choices().contains(choice)
+                ? choice
+                : null;
+    }
+
+    // Keeps the answers given, beside those kept already for the index's other fields.
+    private void rememberClashAnswers(final String build,
+                                      final String index,
+                                      final Map<String, Object> answered,
+                                      final Map<Clash, String> choices) {
+        if (NullSafe.isBlankString(build) || choices.isEmpty()) {
+            return;
+        }
+        final Map<String, Object> forIndex = new LinkedHashMap<>(answered);
+        choices.forEach((clash, choice) -> {
+            final Map<String, Object> kept = new LinkedHashMap<>(clashKey(clash));
+            kept.put(CHOICE, choice);
+            forIndex.put(clash.ours().name(), kept);
+        });
+        try {
+            final Map<String, Object> all = new LinkedHashMap<>(JsonValues.mapOrEmpty(
+                    records.indexingChoices(build).get(CLASH_ANSWERS)));
+            all.put(index, forIndex);
+            records.rememberIndexingChoice(build, CLASH_ANSWERS, all);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Clash answers not kept for build {}: {}", build, e.getMessage()));
+        }
+    }
+
+    /// What makes a clash the same clash again: its kind, the index and its backend, and each side's field as it
+    /// is planned (type, the path it reads, its description and a constant's value). A field's name is the key it
+    /// is kept under. Any of these changed, and the clash is asked about again.
+    ///
+    /// @param clash A clash.
+    /// @return The clash, as kept with its answer.
+    static Map<String, Object> clashKey(final Clash clash) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("kind", clash.kind());
+        out.put(INDEX, NullSafe.string(clash.where().index()));
+        out.put(BACKEND, NullSafe.string(clash.where().backend()));
+        out.put("ours", side(clash.ours()));
+        out.put("theirs", side(clash.theirs()));
+        return out;
+    }
+
+    private static Map<String, Object> side(final PlannedField field) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("type", NullSafe.string(field.type()));
+        out.put("source", NullSafe.string(field.source()));
+        out.put("description", NullSafe.string(field.description()));
+        out.put("constant", NullSafe.string(field.constant()));
         return out;
     }
 
@@ -1041,8 +1175,9 @@ class FeedIndexDecisions {
     ///
     /// @param plan The plan.
     /// @param said What was done: `output_feed`, `group`, `index`, `groups`, `shared_with` and `moves_from` (an index
-    ///             shared at the user's word), `inherited_fields`, `clashes_resolved`, `index_clashes` (without a
-    ///             form), `kept`; none for a build of no aggregated feed.
+    ///             shared at the user's word), `inherited_fields`, `clashes_resolved`, `clashes_kept` (answered
+    ///             earlier in the build, the clash unchanged), `index_clashes` (without a form), `kept`; none for a
+    ///             build of no aggregated feed.
     record ForPlan(FieldPlan plan, Map<String, Object> said) {
 
     }
