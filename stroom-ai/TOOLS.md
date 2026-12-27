@@ -9171,8 +9171,17 @@ records hold no object of is left out.
   would put a draft past the outline limit, and its examples dropped when the result is outlined);
   `schema_version` and `schema_version_settled`;
   `current_translation` when the build's feed is already translated by a pipeline whose XSLT looks values up; for
-  XML fragments, `xml_namespace` set to the namespace of the environment's wrapper; `hint`. Or the version question
-  (`needs_guidance`).
+  XML fragments, `xml_namespace` set to the namespace of the environment's wrapper; `saved_not_in_redraft`
+  (`SavedNotInRedraft`) when the build's saved mapping (`TranslationBuilds.savedMapping`: the one last sent for its
+  translation XSLT this session, else the one kept with it, never the draft) has entries the redraft lacks, as a
+  redraft carries over only rule names and drops and saving it whole replaces the saved mapping: `missing` (one line
+  each), `changes` that put them back and `how` (save the redraft, then send them with build_translation_xslt
+  changes=). Compared: `pairs` keys, the entries matched by the text and style they read (the put-back entry is the
+  redraft's with the keys added, as `changes.pairs` replaces an entry whole); `extract` names no redraft entry
+  extracts; rules by name only when drafted from the catalogue (which keeps the names); and a `field` (or `data`
+  list name) written by a rule of the same name or in `common` that the redraft writes nowhere (a rule's `data` put
+  back with the redraft's own). Nothing missing, no key. Kept when the result is outlined. `hint`. Or the version
+  question (`needs_guidance`).
 * **A large draft, outside Stroom** (`DraftOutline`): for a client outside Stroom (not Stroom AI's chat)
   a result over 40,000 characters is saved to `/outputs/drafts/<build>.json` and gives `mapping_outline` in place of
   `mapping`: each rule's TypeId, recognised by (in words), Description, vendor-code Data and what else it writes, and

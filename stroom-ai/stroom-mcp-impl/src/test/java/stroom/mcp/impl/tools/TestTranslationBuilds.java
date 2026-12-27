@@ -16,7 +16,11 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.generation.EventRule;
+import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.docref.DocRef;
+import stroom.pipeline.shared.XsltDoc;
 
 import org.junit.jupiter.api.Test;
 
@@ -53,6 +57,24 @@ class TestTranslationBuilds {
 
         assertThat(details).containsExactly(Map.entry("Records no other rule matches (rule 'rest')",
                 "3 of ? sample records"));
+    }
+
+    @Test
+    void theSavedMappingIsTheXsltsNeverTheDraft() {
+        // A redraft is compared with what saving it replaces: the build's XSLT's mapping, not the draft before it.
+        final TranslationWorld world = new TranslationWorld();
+        final Map<String, Object> kept = TranslationWorld.mapping();
+        final DocRef xslt = world.inBuild("acme-v1", XsltDoc.TYPE, "ACME-Events");
+        world.world.docs.put(xslt.getUuid(), world.xslt(xslt.getUuid()).copy()
+                .description(KeptMapping.withMapping("Acme events", "translation", Map.of("mapping", kept)))
+                .build());
+        final Map<String, Object> draft = Map.of("input", "json", "events", List.of());
+        SentMappings.remember(world.context(), SentMappings.DRAFT + "acme-v1", draft);
+
+        assertThat(world.builds.latestMapping(world.context(), "acme-v1")).contains(draft);
+        assertThat(world.builds.savedMapping(world.context(), "acme-v1").map(ToolJson::dumps))
+                .contains(ToolJson.dumps(kept));
+        assertThat(world.builds.savedMapping(world.context(), "acme-v2")).isEmpty();
     }
 
     @Test

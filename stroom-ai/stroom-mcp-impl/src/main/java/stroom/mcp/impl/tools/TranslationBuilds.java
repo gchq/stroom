@@ -883,6 +883,25 @@ class TranslationBuilds {
     /// @param build   The build.
     /// @return The mapping, as JSON maps and lists; empty when the build has none (or can't be listed).
     Optional<Map<String, Object>> latestMapping(final ToolCallContext context, final String build) {
+        return mappingOf(context, build, true);
+    }
+
+    /// The build's saved translation mapping, which saving a redraft whole replaces: as [#latestMapping], but never
+    /// the draft draft_translation_mapping made (the one last sent this session for a translation XSLT of the build,
+    /// else the one kept with a translation XSLT of the build).
+    ///
+    /// @param context The call's context.
+    /// @param build   The build.
+    /// @return The mapping, as JSON maps and lists; empty when the build has no translation XSLT with a mapping (or
+    /// can't be listed).
+    Optional<Map<String, Object>> savedMapping(final ToolCallContext context, final String build) {
+        return mappingOf(context, build, false);
+    }
+
+    // The latest mapping, the session's draft for the build taken before the kept ones where withDraft is true.
+    private Optional<Map<String, Object>> mappingOf(final ToolCallContext context,
+                                                    final String build,
+                                                    final boolean withDraft) {
         if (NullSafe.isBlankString(build)) {
             return Optional.empty();
         }
@@ -914,9 +933,11 @@ class TranslationBuilds {
                 return sent;
             }
         }
-        final Optional<Map<String, Object>> draft = SentMappings.sent(context, SentMappings.DRAFT + build);
-        if (draft.isPresent()) {
-            return draft;
+        if (withDraft) {
+            final Optional<Map<String, Object>> draft = SentMappings.sent(context, SentMappings.DRAFT + build);
+            if (draft.isPresent()) {
+                return draft;
+            }
         }
         return kept.stream().findFirst();
     }

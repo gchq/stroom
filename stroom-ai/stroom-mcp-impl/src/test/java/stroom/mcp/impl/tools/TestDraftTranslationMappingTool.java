@@ -20,8 +20,11 @@ import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.RuleFill;
+import stroom.ai.impl.tools.draft.SavedNotInRedraft;
+import stroom.ai.impl.tools.generation.MappingChanges;
 import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
 import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
@@ -36,6 +39,7 @@ import stroom.util.json.JsonUtil;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,6 +63,13 @@ class TestDraftTranslationMappingTool {
             2026-10-01T09:01:05+10:00,FW1,TRAFFIC,WARNING,203.0.113.45,49822,192.0.2.25,22,TCP,DENY,2003,0,0,,blocked
             2026-10-01T09:10:00+10:00,FW1,ADMIN,INFO,192.0.2.5,50000,192.0.2.1,443,HTTPS,LOGIN_SUCCESS,0,0,0,admin,in
             2026-10-01T09:20:00+10:00,FW1,SYSTEM,WARNING,,,,,N/A,HIGH_CPU,0,0,0,,CPU over 85 percent
+            """;
+
+    // Records whose message is text of key=value pairs.
+    private static final String KEY_VALUES = """
+            {"time": "2026-10-01T10:00:00Z", "msg": "user=alice action=login src=192.0.2.10"}
+            {"time": "2026-10-01T10:05:00Z", "msg": "user=bob action=logout src=192.0.2.11"}
+            {"time": "2026-10-01T10:06:00Z", "msg": "user=carol action=login src=192.0.2.12"}
             """;
 
     // The start of the question on values longer than the JSON parser keeps.
@@ -1002,6 +1013,38 @@ class TestDraftTranslationMappingTool {
         assertThat(world.asked).doesNotContain(TimeSources.ZONE_QUESTION);
         assertThat(world.call(tool, Map.of("stream_ids", List.of(12), TimeSources.TIME_ZONE_ARG, "field:tz|AEST")))
                 .extractingByKey("error").asString().contains("a default Stroom reads");
+    }
+
+    @Test
+    void aRedraftListsThePairsKeyTheSavedMappingHasThatItLacks() {
+        // A key added to the saved mapping's pairs entry by changes= isn't in the records drafted again: the redraft
+        // lists it with the change that puts it back, rather than leaving it out unsaid (saving the redraft whole
+        // replaces the saved mapping).
+        final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("kv.log", KEY_VALUES),
+                "build", "acme-v1"));
+        assertThat(draft).as("%s", draft).doesNotContainKey(SavedNotInRedraft.KEY);
+        final Map<String, Object> drafted = JsonValues.map(draft.get("mapping"));
+        final Map<String, Object> entry = JsonValues.maps(drafted.get("pairs")).getFirst();
+        final List<String> keys = new ArrayList<>(JsonValues.strings(entry.get("keys")));
+        keys.add("reason");
+        final Map<String, Object> added = new LinkedHashMap<>(entry);
+        added.put("keys", keys);
+        final Map<String, Object> saved = MappingChanges.applyChanges(drafted, Map.of("pairs", List.of(added)))
+                .merged();
+        final DocRef xslt = world.inBuild("acme-v1", XsltDoc.TYPE, "ACME-Events");
+        world.world.docs.put(xslt.getUuid(), world.xslt(xslt.getUuid()).copy()
+                .description(KeptMapping.withMapping("Acme events", "translation", Map.of("mapping", saved)))
+                .build());
+
+        final Map<String, Object> redraft = world.call(tool, Map.of("samples", Map.of("kv.log", KEY_VALUES),
+                "build", "acme-v1"));
+
+        final Map<String, Object> section = JsonValues.map(redraft.get(SavedNotInRedraft.KEY));
+        assertThat(section).as("%s", redraft).isNotNull();
+        assertThat(JsonValues.strings(section.get("missing"))).singleElement().asString()
+                .startsWith("pairs key ['reason'] over ");
+        assertThat(JsonValues.map(section.get("changes"))).isEqualTo(Map.of("pairs", List.of(added)));
+        assertThat((String) section.get("how")).contains("build_translation_xslt changes=");
     }
 
     @Test

@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.draft.RuleFill;
+import stroom.ai.impl.tools.draft.SavedNotInRedraft;
 import stroom.ai.impl.tools.draft.VendorCode;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.MappingFacts;
@@ -160,7 +161,8 @@ final class DraftOutline {
                             "format", "records", "source_notes.fields", "source_notes.unread_fields",
                             EventSourceStep.WANTED_KEY, EventSourceStep.NAMES_EACH_KEY,
                             EventSourceStep.SEVERAL_VALUES_KEY, META_HEADERS,
-                            EventSourceStep.OPTIONAL_TABLE_KEY, EventSourceForm.KEPT_KEY)
+                            EventSourceStep.OPTIONAL_TABLE_KEY, EventSourceForm.KEPT_KEY,
+                            SavedNotInRedraft.KEY)
                     .outline("source_notes", (value, room) -> sourceNotes(value))
                     .outline("notes", (value, room) -> notes(value))
                     .outline("schema_check", (value, room) -> schemaCheck(value))

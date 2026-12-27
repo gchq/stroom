@@ -38,6 +38,7 @@ import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.NameClashes;
 import stroom.ai.impl.tools.draft.PairMatches;
 import stroom.ai.impl.tools.draft.RuleFill;
+import stroom.ai.impl.tools.draft.SavedNotInRedraft;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.DataNameJoin;
 import stroom.ai.impl.tools.generation.MappingCompaction;
@@ -689,6 +690,13 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Optional<String> settled = eventVersions.settled(context, build, version);
         settled.ifPresent(text -> result.put("schema_version_settled", text));
         currentTranslation(build, result);
+        // What the build's saved mapping has that this redraft lacks (a pairs key, an extract, a field or rule the
+        // agent added to it): listed, since saving the redraft whole replaces the saved mapping.
+        SavedNotInRedraft.of(build == null
+                        ? null
+                        : builds.savedMapping(context, build).orElse(null), mapping,
+                SourceNotes.catalogue(notesInBuild) != null)
+                .ifPresent(section -> result.put(SavedNotInRedraft.KEY, section));
         // Kept (with the build, for the user's later sessions too), so the first save sends only what changes (a 50 KB
         // draft, written out whole in one call, may never reach the server).
         SentMappings.remember(context, SentMappings.DRAFT + NullSafe.string(build), mapping);
