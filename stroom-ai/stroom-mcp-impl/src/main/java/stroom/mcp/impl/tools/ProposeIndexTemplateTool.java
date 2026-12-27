@@ -641,10 +641,11 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
     private static String rebuilt(final TemplateReviews.Agreed agreed, final FieldPlan plan, final EcsSchema ecs) {
         final IndexTemplateAgreements.FieldDrift drift = IndexTemplateAgreements.fieldDrift(plan, agreed.body(),
                 agreed.componentRequests(), ecs);
-        return "built again: the field plan changed since index template '" + agreed.name() + "' was agreed"
-               + (drift.isEmpty()
-                ? ""
-                : " (" + drift.describe() + ")");
+        return drift.isEmpty()
+                ? "built again from the current plan: it differs from index template '" + agreed.name()
+                  + "' as agreed"
+                : "built again: the field plan changed since index template '" + agreed.name() + "' was agreed ("
+                  + drift.describe() + ")";
     }
 
     // Whether the user has an example, asked in a form (otherwise the agent asks in prose "until the user says they
