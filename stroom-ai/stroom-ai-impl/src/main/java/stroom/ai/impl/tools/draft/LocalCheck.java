@@ -2474,7 +2474,7 @@ public final class LocalCheck {
                 if (written.contains(field) || extractions.stream().noneMatch(Extraction::isPairs)) {
                     return;
                 }
-                final List<String> examples = new ArrayList<>();
+                final List<List<String>> partsByRecord = new ArrayList<>();
                 int held = 0;
                 int left = 0;
                 for (int n = 0; n < sampled; n++) {
@@ -2490,11 +2490,11 @@ public final class LocalCheck {
                     final List<String> parts = unreadParts(text, extractions);
                     if (!parts.isEmpty()) {
                         left++;
-                        parts.stream().filter(part -> !examples.contains(part) && examples.size() < LEFT_OVER_SHOWN)
-                                .forEach(examples::add);
+                        partsByRecord.add(parts);
                     }
                 }
                 if (left > 0) {
+                    final List<String> examples = UnreadExamples.chosen(partsByRecord, LEFT_OVER_SHOWN, Set.of());
                     warnings.add("'" + field + "': its extractions leave text unread in " + left + " of " + held
                                  + " sample records, e.g. " + ToolText.repr(examples) + ": nothing reads it, so it "
                                  + "is in no event; read what it says through extract if it's wanted");

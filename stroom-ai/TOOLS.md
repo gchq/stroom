@@ -9653,7 +9653,12 @@ records hold no object of is left out.
     dozens of times takes hours by a regex a time); the sample check's unread text counts
     only that time's pair. A key given once in each value is not numbered. `pairEntries` gives
     the coverage (the share of the text read) and examples of what is left; the note says them, and keys no style
-    reads as written. Left to the model, said as left over: a run-on unquoted value (`msg=a b c`), `=>`/`->`, `k:v`
+    reads as written. The examples (at most 5, `UnreadExamples`) are taken a value at a time, each value's first
+    unread part, then its second, and so on, one per leading word, so a header every value leaves can't hide a rare
+    record's keys or tail; then the rest as met (a part led by a key named as left out only so, a part of marks alone last). A key
+    only one value gives (of five or more) is left out of the entries and named in the note, the first 8 and a
+    count of the rest ("Left out as only one record shows them: 'Browser_type', 'Group(s)' (2 more); add them the
+    same way if they're wanted."); nothing is said where none is. Left to the model, said as left over: a run-on unquoted value (`msg=a b c`), `=>`/`->`, `k:v`
     with no space, JSON in the middle of words, deeper nesting. A text whose pairs are all its record's fields
     already (the splitter's key=value body) isn't read again, and a key a line gives more than once gets `repeat:
     true` on its Data entry.
@@ -10132,8 +10137,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     JSON or XML), naming them: write only the prose they leave over, or leave the text out.
   * **The text a field's pairs leave unread** (`LocalCheck.checkLeftOver`): the sample check warns, for a
     text read by a pairs regex and not written whole, of what none of its extractions' matches cover (separators
-    and brackets between pairs aside), in how many records and with examples: nothing reads it, so it is in no
-    event.
+    and brackets between pairs aside), in how many records and with examples (at most 3, chosen as the draft's
+    are, `UnreadExamples`): nothing reads it, so it is in no event.
   * **The same input written twice** (`WrittenTwice`): a warning, never a problem, when one rule writes
     the same input (the same entry but for its path, data_name and data_parent, read in the same groups' for_each)
     to two places as Data and Data, or as Data and an element, naming the rule, the input, both places

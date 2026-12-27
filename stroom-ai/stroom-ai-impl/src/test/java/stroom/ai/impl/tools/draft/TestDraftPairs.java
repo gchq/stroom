@@ -336,6 +336,97 @@ class TestDraftPairs extends DraftFixtures {
                         .contains("ViewedBy:u0, CaseID:T-0"));
     }
 
+    // NetScaler messages of the shapes a survey of one sample showed: a header every message starts with, two common
+    // kinds of record, then a login listing its groups and a failed login, each once, and two traces with a braced
+    // tail.
+    private static String netScalerLines() {
+        final List<String> messages = new ArrayList<>();
+        for (int n = 0; n < 8; n++) {
+            messages.add("default SSLVPN LOGIN 3742" + n + " 0 : Context u" + n + "@192.0.2." + n + " - SessionId: " + n
+                         + "- User u" + n + " - Client_ip 192.0.2." + n + " - Nat_ip \"Mapped Ip\" - Vserver "
+                         + "203.0.113.10:443");
+            messages.add("default SSLVPN TCPCONNSTAT 5868" + n + " 0 : Context u" + n + "@192.0.2." + n
+                         + " - SessionId: " + n + "- User u" + n + " - Client_ip 192.0.2." + n
+                         + " - Nat_ip \"Mapped Ip\" - Vserver 203.0.113.10:443 - Source 10.3.15." + n
+                         + ":61341 - Destination 10.2.15.215:445 - Total_bytes_send 89403" + n + " - Access Allowed");
+        }
+        messages.add("default SSLVPN LOGIN 38309 0 : Context ivo@192.0.2.110 - SessionId: 980- User ivo"
+                     + " - Client_ip 192.0.2.110 - Nat_ip \"Mapped Ip\" - Vserver 203.0.113.10:443"
+                     + " - Browser_type \"CitrixReceiver/24.9.0 Windows/10.0\" - SSLVPN_client_type ClientlessAccess"
+                     + " - Group(s) \"N/A\"");
+        messages.add("default AAA LOGIN_FAILED 69765 0 : User ivo - Client_ip 203.0.113.107"
+                     + " - Failure_reason \"User does not exist\""
+                     + " - Browser Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) Safari/605.1.15");
+        for (int n = 0; n < 2; n++) {
+            messages.add("default SSLVPN Message 6486" + n + " 0 :  \"ns_vpn_csg.c:2214 [TECHSUPPORT][SSO]"
+                         + "[Remote ip = 198.51.100.17" + n + ":49504][Username = dee" + n + "] [ICAUUID=f1d78c78-" + n
+                         + "] Message = SSO credentials sent to backend"
+                         + " {backend=https://storefront1.corp.example.org/Citrix/StoreWeb,method=form}\"");
+        }
+        return IntStream.range(0, messages.size()).mapToObj(n -> {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("time", "2026-11-20T10:" + (10 + n) + ":00Z");
+            record.put("host", "ns01");
+            record.put(MESSAGE, messages.get(n));
+            return ToolJson.dumps(record);
+        }).collect(Collectors.joining("\n"));
+    }
+
+    @Test
+    void theDraftNamesTheKeysOnlyOneRecordShowsAndExamplesTheTextLeftByEachKindOfRecord() {
+        // Keys a rare kind of record gives once are left out of the pairs entries: said by name, or the model never
+        // learns of them. The unread examples aren't all the header every record leaves.
+        final Map<String, Object> draft = DraftMapping.draft(List.of(netScalerLines()), "Gateway", "Gateway", "Test",
+                null, null, null);
+        final String note = JsonValues.strings(draft.get("notes")).stream()
+                .filter(text -> text.startsWith("'" + MESSAGE + "' holds key/value pairs"))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(note).contains("Left out as only one record shows them: 'Browser_type', 'SSLVPN_client_type', "
+                                  + "'Group(s)', 'Failure_reason', 'Browser'; add them the same way if they're "
+                                  + "wanted.");
+        // The trace's text beside the headers, not a stray quote.
+        assertThat(note).contains("e.g. 'default SSLVPN LOGIN 37420 0', 'default SSLVPN TCPCONNSTAT 58680 0', "
+                                  + "'\"ns_vpn_csg.c:2214', 'TECHSUPPORT', 'SSO':");
+    }
+
+    @Test
+    void theKeysLeftOutAreNamedOnceAndCapped() {
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "user=alice" + n + " src=10.0.0." + n
+                                                                                 + " k" + n + "a=1 k" + n + "b=2")),
+                "Gateway", "Gateway", "Test", null, null, null);
+
+        assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
+                .endsWith("Left out as only one record shows them: 'k0a', 'k0b', 'k1a', 'k1b', 'k2a', 'k2b', 'k3a', "
+                          + "'k3b' (4 more); add them the same way if they're wanted."));
+    }
+
+    @Test
+    void aTextWithNoKeyLeftOutSaysNothingOfOne() {
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "user=alice" + n + " src=10.0.0." + n)),
+                "Gateway", "Gateway", "Test", null, null, null);
+
+        assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
+                        .startsWith("'" + MESSAGE + "' holds key/value pairs"))
+                .noneSatisfy(note -> assertThat(note).contains("only one record shows"));
+    }
+
+    @Test
+    void theSampleChecksUnreadExamplesComeFromEachKindOfRecord() {
+        // Not only the header every record leaves: the keys a rare login and a failed one give once are named too.
+        final String text = netScalerLines();
+        final Map<String, Object> mapping = TestDraftMapping.decided(mappingOf(DraftMapping.draft(List.of(text),
+                "Gateway", "Gateway", "Test", null, null, null)));
+        final List<Object> records = new ArrayList<>(LocalCheck.sampleRecords(mapping(mapping), text, null)
+                .records());
+
+        assertThat(JsonValues.strings(LocalCheck.checkMapping(mapping(mapping), records).get("warnings")))
+                .anySatisfy(warning -> assertThat(warning)
+                        .contains("leave text unread in 20 of 20 sample records", "'default SSLVPN LOGIN 37420 0'",
+                                "'Browser_type ", "'Failure_reason "));
+    }
+
     // JSON lines, each with a message holding the text the function gives.
     private static String lines(final IntFunction<String> message) {
         return IntStream.range(0, 6).mapToObj(n -> {

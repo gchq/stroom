@@ -239,6 +239,8 @@ public final class DraftMapping {
     private static final int MAX_PAIR_KEYS = 60;
     // The most examples of a text's unread part given.
     private static final int LEFTOVER_SHOWN = 5;
+    // The most keys left out of a text's pairs entries named.
+    private static final int LEFT_OUT_SHOWN = 8;
     // The most characters of a message holding parts shown as its example.
     private static final int PARTS_EXAMPLE = 80;
     // The type of a value ending in XML after words of its own.
@@ -962,6 +964,7 @@ public final class DraftMapping {
         final List<String> fields = new ArrayList<>();
         final Map<String, String> keys = new LinkedHashMap<>();
         final List<String> unread = new ArrayList<>();
+        final List<String> leftOut = new ArrayList<>();
         for (final Map.Entry<String, Map<String, Integer>> style : styles.entrySet()) {
             if (fields.size() >= MAX_PAIR_KEYS) {
                 break;
@@ -969,6 +972,7 @@ public final class DraftMapping {
             final String key = style.getKey();
             final int counted = style.getValue().values().stream().mapToInt(Integer::intValue).sum();
             if (counted < 2 && vals.size() >= 5) {
+                leftOut.add(key);
                 continue;
             }
             final String chosen = readingStyle(key, style.getValue(), given.get(key), readings);
@@ -1020,7 +1024,7 @@ public final class DraftMapping {
             }
             entries.add(entry);
         });
-        return unreadText(entries, fields, keys, unread, scans);
+        return unreadText(entries, fields, keys, unread, leftOut, scans);
     }
 
     // A field's name, numbered past those used (lower case), and then used.
@@ -1110,9 +1114,10 @@ public final class DraftMapping {
                                           final List<String> fields,
                                           final Map<String, String> keys,
                                           final List<String> unread,
+                                          final List<String> leftOut,
                                           final List<PairScanner.Scan> scans) {
         final Set<String> read = new HashSet<>(keys.values());
-        final List<String> leftover = new ArrayList<>();
+        final List<List<String>> partsByValue = new ArrayList<>();
         final Set<String> firstKeys = new LinkedHashSet<>();
         double coverage = 0;
         int leftIn = 0;
@@ -1135,10 +1140,8 @@ public final class DraftMapping {
             if (!parts.isEmpty()) {
                 leftIn++;
             }
+            partsByValue.add(parts);
             for (final String part : parts) {
-                if (leftover.size() < LEFTOVER_SHOWN && !leftover.contains(part)) {
-                    leftover.add(part);
-                }
                 // A list of word:value items is said, never read as prose before the pairs (no new extract from it).
                 if (PairScanner.Scan.isProse(part) && !scan.unreadItems().contains(part)) {
                     prose = true;
@@ -1147,8 +1150,9 @@ public final class DraftMapping {
                 }
             }
         }
+        final List<String> leftover = UnreadExamples.chosen(partsByValue, LEFTOVER_SHOWN, Set.copyOf(leftOut));
         return new PairEntries(entries, fields, coverage / scans.size(), leftover, leftIn, prose, proseFirst,
-                List.copyOf(firstKeys), keys, unread);
+                List.copyOf(firstKeys), keys, unread, List.copyOf(leftOut));
     }
 
     // What a text's pairs leave unread, said for the model to read if it's wanted: nothing reads it otherwise.
@@ -1167,6 +1171,27 @@ public final class DraftMapping {
                             : "them").append(" through extract if wanted. ");
         }
         return said.toString();
+    }
+
+    // The keys only one value gives, left out of the pairs entries, each named once (the first few).
+    private static String leftOutNote(final PairEntries pairs) {
+        final List<String> leftOut = pairs.leftOut();
+        if (leftOut.isEmpty()) {
+            return "";
+        }
+        final int more = leftOut.size() - LEFT_OUT_SHOWN;
+        final boolean one = leftOut.size() == 1;
+        final String them = one
+                ? "it"
+                : "them";
+        final String named = reprs(leftOut.stream().limit(LEFT_OUT_SHOWN).toList()) + (more > 0
+                ? " (" + more + " more)"
+                : "");
+        final String wanted = one
+                ? "it's"
+                : "they're";
+        return "Left out as only one record shows " + them + ": " + named + "; add " + them + " the same way if "
+               + wanted + " wanted.";
     }
 
     // The regex reading the words before a text's first pair (all of a text with none), by the keys its values'
@@ -1498,6 +1523,7 @@ public final class DraftMapping {
     /// @param firstKeys  The keys of the values' first pairs.
     /// @param keys       Each field's key, as the text writes it.
     /// @param unread     Keys the scanner found that no pass reads as it does: the model's to read.
+    /// @param leftOut    Keys only one value gives (of five or more), left out of the entries, in the order met.
     public record PairEntries(List<Map<String, Object>> entries,
                               List<String> fields,
                               double coverage,
@@ -1507,7 +1533,8 @@ public final class DraftMapping {
                               boolean proseFirst,
                               List<String> firstKeys,
                               Map<String, String> keys,
-                              List<String> unread) {
+                              List<String> unread,
+                              List<String> leftOut) {
 
     }
 
@@ -2593,13 +2620,13 @@ public final class DraftMapping {
                         .toList()) + (pairs.fields().size() > 6
                         ? " ..."
                         : "");
-                notes.add("'" + field + "' holds key/value pairs: " + pairs.fields().size() + " keys are fields of "
+                notes.add(("'" + field + "' holds key/value pairs: " + pairs.fields().size() + " keys are fields of "
                           + "their own through pairs (" + shown + "), read in one pass, named as the text spells "
                           + "them. The text itself isn't mapped" + (prose == null
                         ? ""
                         : "; the words before its pairs are '" + prose + "'") + ". "
                           + leftoverNote(pairs)
-                          + "A key only one record shows is left out: add it the same way if it's wanted.");
+                          + leftOutNote(pairs)).strip());
             });
             // Items written word:value, no space after the colon, listed in a text: read by no pairs entry, said so,
             // whether the text's other pairs are read or it is held as text.
