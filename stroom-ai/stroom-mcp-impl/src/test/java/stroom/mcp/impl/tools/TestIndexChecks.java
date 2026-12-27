@@ -613,9 +613,69 @@ class TestIndexChecks {
                 9000, List.of(), null, 0, List.of(), null);
 
         final Map<?, ?> check = (Map<?, ?>) ((List<?>) result.get("checks")).getFirst();
-        assertThat(result.get("passed")).isEqualTo(false);
+        // Unproven, neither passing nor failing: it doesn't count towards passing, nor can it be the pass that one
+        // needs besides the documents.
+        assertThat(check.get("pass")).isEqualTo(false);
+        assertThat(check.get(IndexChecks.INDEPENDENT)).isEqualTo(false);
         assertThat(check.get("returned")).isEqualTo(4000L);
         assertThat((String) check.get("unproven")).contains("not missing documents");
+        assertThat(result.get("passed")).isEqualTo(true);
+        assertThat(IndexChecks.independentPass(check)).isFalse();
+        final Map<String, Object> verified = new LinkedHashMap<>(result);
+        VerifyIndexTool.partial(verified);
+        assertThat(verified.get("passed")).isEqualTo(false);
+        assertThat(verified).containsKey("partial");
+    }
+
+    @Test
+    void aLongStreamStroomHadNotFinishedCountingWholeIsUnprovenNotAFailure() {
+        // On Lucene, or where ES|QL can't be used, a long stream is counted whole through Stroom.
+        answer(probe -> counting(probe)
+                ? found(List.of(Map.of("All", "all", "Count", "30000")), false)
+                : found(List.of(), true));
+        events(Map.of(9L, 50_000L));
+
+        final Map<?, ?> check = largeDocumentsCheck();
+
+        assertThat(check.get("pass")).isEqualTo(false);
+        assertThat(check.get(IndexChecks.INDEPENDENT)).isEqualTo(false);
+        assertThat((String) check.get("unproven")).contains("at least 30000 so far");
+        assertThat((List<?>) check.get("parts")).singleElement().satisfies(part -> assertThat(
+                ((Map<?, ?>) part).get("of")).isEqualTo("every event"));
+    }
+
+    @Test
+    void anUnfinishedCountThatAlreadyFoundTooManyFails() {
+        answer(probe -> counting(probe)
+                ? found(List.of(Map.of("All", "all", "Count", "60000")), false)
+                : found(List.of(), true));
+        events(Map.of(9L, 50_000L));
+
+        final Map<?, ?> tooMany = largeDocumentsCheck();
+
+        assertThat(tooMany.get("pass")).isEqualTo(false);
+        assertThat(tooMany.containsKey("unproven")).isFalse();
+        assertThat(tooMany.containsKey(IndexChecks.INDEPENDENT)).isFalse();
+    }
+
+    @Test
+    void anUnfinishedCountBesideOneThatFailedStillFails() {
+        // Stream 6 (short) counted complete and short of documents; stream 9 (long) unfinished.
+        answer(probe -> {
+            if (!counting(probe)) {
+                return found(List.of(), true);
+            }
+            return streamsOf(probe.expression()).contains("9")
+                    ? found(List.of(Map.of("All", "all", "Count", "30000")), false)
+                    : found(List.of(Map.of("All", "all", "Count", "2")), true);
+        });
+        events(Map.of(6L, 5L, 9L, 50_000L));
+
+        final Map<?, ?> check = (Map<?, ?>) ((List<?>) checks.runTestSearches(steppingWorld.context(), dashboard(),
+                List.of(6L, 9L), 50_005, List.of(), null, 0, List.of(), null).get("checks")).getFirst();
+
+        assertThat(check.get("pass")).isEqualTo(false);
+        assertThat(check.containsKey(IndexChecks.INDEPENDENT)).isFalse();
     }
 
     @Test

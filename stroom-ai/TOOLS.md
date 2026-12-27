@@ -12193,8 +12193,10 @@ empty in every document (or not listed by the index) and a type not among the ev
 not failures. The agent shows the table under a heading and asks at most one question on the flags. A stream of more
 than 10,000 events is counted whole on its own, so a count that falls short names the stream: on an Elastic Index by Elasticsearch, with one ES|QL
 query (`STATS n = COUNT(*) BY StreamId`, the core `ElasticEsql`), else through Stroom (by its first and last 1,000
-and none past its last, an index missing everything between them passed). A count Stroom hadn't finished in time is
-`unproven` and fails: call again. Under drop_when, `drop_when` reports what it left out of the events read by
+and none past its last, an index missing everything between them passed). A documents count Stroom hadn't finished in
+time (one that hasn't already found more than expected) is `unproven`: `independent: false`, neither passing nor
+failing, and never the pass a run needs besides the documents; call again to count it. A count that found too many,
+or another count of the documents that falls short, still fails the check. Under drop_when, `drop_when` reports what it left out of the events read by
 TypeId (`EventsExpectations.Sample.dropReport`, `PlannedValues.dropsByType`: events read and left out of each, the
 types it left some out of first, at most 10 more), for the user to check against the plan; it never fails the run. Given `pipeline_uuid`, each
 check's lowest-EventId hit is traced back to its record by stepping the pipeline at the hit's StreamId and EventId

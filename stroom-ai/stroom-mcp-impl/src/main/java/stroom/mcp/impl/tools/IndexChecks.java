@@ -1149,9 +1149,7 @@ class IndexChecks {
             check.put("returned", only.get("returned"));
             check.put("pass", passed);
             putErrors(check, errors);
-            if (only.containsKey("unproven")) {
-                check.put("unproven", only.get("unproven"));
-            }
+            unprovenCounts(check, parts);
             check.put("progress", (only.get("returned") == null
                     ? 0
                     : only.get("returned")) + " of " + expected + " documents indexed so far");
@@ -1164,6 +1162,7 @@ class IndexChecks {
                 .sum();
         check.put("pass", passed);
         putErrors(check, errors);
+        unprovenCounts(check, parts);
         final List<String> how = new ArrayList<>();
         if (!large.isEmpty()) {
             how.add("streams of more than " + ToolText.thousands(FULL_COUNT) + " events each counted whole"
@@ -1181,6 +1180,25 @@ class IndexChecks {
         check.put("progress", parts.stream().filter(part -> Boolean.TRUE.equals(part.get("pass"))).count() + " of "
                               + parts.size() + " counts as expected, " + held + " documents found");
         return check;
+    }
+
+    // Where every count either passed or is one Stroom hadn't finished in time (and hadn't already found too many),
+    // and at least one is unfinished: the documents are unproven, neither passing nor failing, and so don't count
+    // towards passing. A count that found other than expected still fails the check.
+    private static void unprovenCounts(final Map<String, Object> check, final List<Map<String, Object>> parts) {
+        final List<Map<String, Object>> unfinished = parts.stream()
+                .filter(part -> part.containsKey("unproven"))
+                .toList();
+        final boolean othersPassed = parts.stream()
+                .filter(part -> !part.containsKey("unproven"))
+                .allMatch(part -> Boolean.TRUE.equals(part.get("pass")));
+        if (unfinished.isEmpty() || !othersPassed) {
+            return;
+        }
+        check.put(INDEPENDENT, false);
+        check.put("unproven", unfinished.getFirst().get("unproven"));
+        check.put("not_independent", "Stroom hadn't finished counting the documents in time: unproven, so neither "
+                                     + "a pass nor a failure");
     }
 
     // Each long stream's documents, counted by Elasticsearch with ES|QL in one query; null where ES|QL can't be used
@@ -1246,7 +1264,9 @@ class IndexChecks {
         part.put("expected", want);
         part.put("returned", counted.count());
         part.put("pass", counted.complete() && Objects.equals(counted.count(), want));
-        if (!counted.complete()) {
+        // Unfinished, the count is unproven, not a failure, unless it has already found more than expected.
+        final boolean tooMany = counted.count() != null && counted.count() > want;
+        if (!counted.complete() && !tooMany) {
             part.put("unproven", cutOff(counted.count()));
         }
         return part;
