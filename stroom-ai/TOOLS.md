@@ -12484,8 +12484,11 @@ fragment wrapper (`FragmentWrappers`).
   JSON is by its keys, unless nothing names the event, when its masked text signs it; a syslog line's pairs are read
   from its message, never its header), and a free-text field by another name (a Windows event's `Data`) is read for naming pairs, so a wrapper such
   as syslog shipped as JSON doesn't hide the kinds. Delimited rows by their naming (or low-variety) columns; CEF by the
-  header's vendor, product, signature id and name; syslog and other text by the message with variable parts masked,
-  merged with messages differing in a few words. Among lines of no one format (mixed lines, unknown text) a line that
+  header's vendor, product, signature id and name; syslog and other text by the message with variable parts masked
+  (a quoted string is `<s>`, unless it is at least half the message, quotes included, when it is the message's body
+  and its words are signed as an unquoted message's are), merged with messages differing in a few words but never in
+  a bracketed label or a word's leading chain of them (`[SEGTrap]` and `[SEGDeliver]`, `[TECHSUPPORT][SSO][Remote`
+  and `[TECHSUPPORT][LOGIN][Remote`). Among lines of no one format (mixed lines, unknown text) a line that
   is one whole JSON object has its fields as its view (`RecordSplitter`) and is signed as a JSON line (`fields:`), and
   one that ends in a JSON object after a text prefix (a time and level, a syslog header) is signed by that object's
   fields (`json:`, the prefix left out, as a message field's JSON is), so a kind field such as `logger_name` in them

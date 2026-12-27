@@ -261,6 +261,128 @@ class TestShapes {
                 .anyMatch(signature -> signature.contains("[SEGQuarantine]"));
     }
 
+    // A trace line quoting its whole message after a short header, the kind of event in a chain of labels.
+    private static String quotedTrace(final String labels, final String user, final int n) {
+        return "Nov 20 08:00:2" + n + " ns01 vpnd: default SSLVPN Message 6039" + n + " 0 :  "
+               + "\"vpn_csg.c:" + (5120 + n) + " [TECHSUPPORT]" + labels + "[Remote ip = 192.0.2." + (80 + n) + ":4024"
+               + n + "][Username = " + user + "] [ICAUUID=0e533bbb-8a49-45f9-9502-fabbaa4a852" + n
+               + "] Message = Session event {session-id=948" + n + ",vserver=203.0.113.10}\"";
+    }
+
+    private static Map<String, Integer> templates(final String lines) {
+        final Map<String, Integer> templates = new LinkedHashMap<>();
+        counts(shapesOf(lines + "\n")).forEach((signature, count) -> templates.put(signature.split("\\|", 2)[1],
+                count));
+        return templates;
+    }
+
+    private static String appLines(final String... messages) {
+        return IntStream.range(0, messages.length)
+                .mapToObj(i -> "Nov  9 00:02:2" + i + " host01 app: " + messages[i])
+                .collect(Collectors.joining("\n"));
+    }
+
+    @Test
+    void quotedBodiesStartingWithDifferentChainsOfLabelsAreShapesOfTheirOwn() {
+        final String lines = String.join("\n",
+                quotedTrace("[SSO]", "dee.ronan", 1),
+                quotedTrace("[LOGIN]", "jun.sato", 2),
+                quotedTrace("[LAUNCH]", "gus.pereira", 3),
+                quotedTrace("[SSO]", "ivo.marsh", 4),
+                quotedTrace("[LOGIN]", "hana.ito", 5),
+                quotedTrace("[LAUNCH]", "cal.mendes", 6));
+
+        final Map<String, Integer> templates = templates(lines);
+
+        assertThat(templates.values()).containsExactly(2, 2, 2);
+        assertThat(templates.keySet()).anyMatch(template -> template.contains("[TECHSUPPORT][SSO][Remote"))
+                .anyMatch(template -> template.contains("[TECHSUPPORT][LOGIN][Remote"))
+                .anyMatch(template -> template.contains("[TECHSUPPORT][LAUNCH][Remote"))
+                .noneMatch(template -> template.contains("<s>"));
+    }
+
+    @Test
+    void quotedBodiesWithTheSameChainOfLabelsAndOtherValuesAreOneShape() {
+        final String lines = String.join("\n",
+                quotedTrace("[LOGIN]", "jun.sato", 1),
+                quotedTrace("[LOGIN]", "hana.ito", 2),
+                quotedTrace("[LOGIN]", "cal.mendes", 3));
+
+        assertThat(templates(lines).values()).containsExactly(3);
+    }
+
+    @Test
+    void aShortQuotedValueInsideALongerMessageIsStillMasked() {
+        final String lines = String.join("\n",
+                "Nov 20 08:10:00 ns01 vpnd: default SSLVPN LOGIN 61100 0 : Context alice - SessionId: "
+                + "12 - User alice - Client_ip 192.0.2.5 - Vserver 203.0.113.10:443 - Group(s) \"VPN-Finance\"",
+                "Nov 20 08:11:00 ns01 vpnd: default SSLVPN LOGIN 61101 0 : Context bob - SessionId: "
+                + "13 - User bob - Client_ip 192.0.2.6 - Vserver 203.0.113.10:443 - Group(s) \"VPN-Sales\"");
+
+        final Map<String, Integer> templates = templates(lines);
+
+        assertThat(templates.values()).containsExactly(2);
+        assertThat(templates.keySet()).allMatch(template -> template.endsWith("Group(s) <s>"));
+    }
+
+    @Test
+    void aQuotedStringIsTheBodyFromHalfTheMessage() {
+        // "alice smith" is 13 of 23 characters of the first message, but 13 of 31 of the second.
+        final Map<String, Integer> templates = templates(appLines("opened by \"alice smith\"",
+                "opened session by \"alice smith\""));
+
+        assertThat(templates.keySet()).containsExactlyInAnyOrder("opened by alice smith", "opened session by <s>");
+    }
+
+    @Test
+    void aQuotedBodyWithoutLabelsIsSignedByItsWords() {
+        final Map<String, Integer> templates = templates(appLines("\"Session opened for alice\"",
+                "\"Session opened for bob\"", "\"Disk full on sda with 'ext4' mounted\""));
+
+        assertThat(templates).isEqualTo(Map.of("Session opened for <*>", 2,
+                "Disk full on sda with <s> mounted", 1));
+    }
+
+    @Test
+    void aSingleQuotedBodyIsSignedByItsWords() {
+        final Map<String, Integer> templates = templates(appLines("'Session opened for alice'",
+                "'Session opened for bob'", "'Disk full on sda'"));
+
+        assertThat(templates).isEqualTo(Map.of("Session opened for <*>", 2, "Disk full on sda", 1));
+    }
+
+    @Test
+    void aBlankQuotedStringIsNoBody() {
+        final Map<String, Integer> templates = templates(appLines("\"\"", "\"   \"", "\"\""));
+
+        assertThat(templates).isEqualTo(Map.of("<s>", 3));
+    }
+
+    @Test
+    void anUnbalancedQuoteIsLeftAsAWordOfTheMessage() {
+        final Map<String, Integer> templates = templates(appLines("\"Session opened for alice",
+                "\"Session opened for bob"));
+
+        assertThat(templates).isEqualTo(Map.of("\"Session opened for <*>", 2));
+    }
+
+    @Test
+    void wordsStartingWithDifferentSingleLabelsAreShapesOfTheirOwn() {
+        final Map<String, Integer> templates = templates(appLines("trace [SSO]Remote login for alice ok",
+                "trace [LOGIN]Remote login for bob ok", "trace [SSO]Remote login for carol ok"));
+
+        assertThat(templates).isEqualTo(Map.of("trace [SSO]Remote login for <*> ok", 2,
+                "trace [LOGIN]Remote login for bob ok", 1));
+    }
+
+    @Test
+    void wordsWithTheSameLabelsOrNoneStillMerge() {
+        final Map<String, Integer> templates = templates(appLines("[info] [auth] user alice logged in",
+                "[info] [auth] user bob logged in", "[info] [auth]x user carol logged in"));
+
+        assertThat(templates).isEqualTo(Map.of("[info] <*> user <*> logged in", 3));
+    }
+
     @Test
     void aPartsFieldsAreLaidOverItsRecordsForTheScopeAndTheSourceValuesNeverForTheirShapes() {
         final RecordSplitter.Chunk chunk = RecordSplitter.split("{\"a\": \"x\", \"action\": \"login\"}\n"

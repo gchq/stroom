@@ -107,7 +107,19 @@ public final class Shapes {
     static final Pattern TOKEN_WITH_DIGIT = ToolText.re("\\S*\\d\\S*");
 
     // A bracketed label: a short word of letters (`[SEGTrap]`, `[required]`), no digits (a pid, a time).
-    private static final Pattern LABEL = Pattern.compile("\\[[A-Za-z][A-Za-z_.-]{0,31}\\]");
+    private static final String LABEL = "\\[[A-Za-z][A-Za-z_.-]{0,31}\\]";
+    // A word's leading chain of one or more bracketed labels: `[SEGTrap]` of itself, `[TECHSUPPORT][SSO]` of
+    // `[TECHSUPPORT][SSO][Remote`.
+    private static final Pattern LEADING_LABELS = Pattern.compile("^(?:" + LABEL + ")+");
+    // What a quoted string other than a text message's body is masked to.
+    private static final String QUOTED_VALUE = "<s>";
+    // Quoted strings, double then single quoted, the order the masks take them in.
+    private static final List<Pattern> QUOTED = List.of(ToolText.re("\"([^\"]*)\""), ToolText.re("'([^']*)'"));
+    // The least share of a text message's length (trimmed, quotes included) a quoted string takes to be the message's
+    // body rather than a value in it: half, so the quoted part is at least as long as everything around it, as a whole
+    // message quoted after a short header is, while a value quoted among a message's words (`Group(s) "VPN-Finance"`
+    // in a line of a dozen words) is not.
+    private static final double BODY_SHARE = 0.5;
     private static final int DEPTH = 3;
     // The most of a held text's keys of pairs its signature lists, the rest counted (`,+3`): a JSON object's keys are
     // listed whole, but a text of pairs may hold a long tail of keys, one or two a record.
@@ -117,8 +129,8 @@ public final class Shapes {
     // A key of pairs a reading can name (HeldText#KEY).
     private static final Pattern KEY = Pattern.compile(HeldText.KEY);
     private static final List<Map.Entry<Pattern, String>> MASKS = List.of(
-            Map.entry(ToolText.re("\"[^\"]*\""), "<s>"),
-            Map.entry(ToolText.re("'[^']*'"), "<s>"),
+            Map.entry(ToolText.re("\"[^\"]*\""), QUOTED_VALUE),
+            Map.entry(ToolText.re("'[^']*'"), QUOTED_VALUE),
             Map.entry(ToolText.re("\\b[\\w.+-]+@[\\w-]+\\.[\\w.]+\\b"), "<email>"),
             Map.entry(ToolText.re("\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?\\b"), "<ip>"),
             Map.entry(ToolText.re("\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b"),
@@ -735,7 +747,7 @@ public final class Shapes {
         if (stateless) {
             throw TextTemplate.INSTANCE;
         }
-        final List<String> tokens = mask(message);
+        final List<String> tokens = mask(unquoteBody(message));
         final List<List<String>> bucket = templates.computeIfAbsent(List.of(program, tokens.size()),
                 k -> new ArrayList<>());
         for (final List<String> template : bucket) {
@@ -770,15 +782,49 @@ public final class Shapes {
     // Whether two templates differ in a bracketed label (`[SEGTrap]` and `[SEGDeliver]`): a word a log puts in brackets
     // to say what a line is, so lines differing in one are different shapes, never merged into one with the label a
     // wildcard (otherwise a mail gateway's [SEGTrap], [SEGDeliver] and [SEGQuarantine] lines, 89% of its records, are
-    // surveyed as one shape).
+    // surveyed as one shape). A word that starts with a chain of labels differs by its chain the same way: a body
+    // `[TECHSUPPORT][SSO][Remote ip = ...]` is another shape than `[TECHSUPPORT][LOGIN][Remote ip = ...]`, though the
+    // chain and what follows it are one word. Words without a leading label are compared by the merge as before.
     private static boolean labelsDiffer(final List<String> template, final List<String> tokens) {
         for (int i = 0; i < Math.min(template.size(), tokens.size()); i++) {
-            if (!template.get(i).equals(tokens.get(i)) && LABEL.matcher(template.get(i)).matches()
-                && LABEL.matcher(tokens.get(i)).matches()) {
+            final String labels = leadingLabels(template.get(i));
+            final String otherLabels = leadingLabels(tokens.get(i));
+            if (!labels.isEmpty() && !otherLabels.isEmpty() && !labels.equals(otherLabels)) {
                 return true;
             }
         }
         return false;
+    }
+
+    // A word's leading chain of bracketed labels, or "" when it starts with none.
+    private static String leadingLabels(final String token) {
+        final Matcher m = LEADING_LABELS.matcher(token);
+        return m.find()
+                ? m.group()
+                : "";
+    }
+
+    // A text message with its body unquoted. A quoted string taking at least BODY_SHARE of the message is its body,
+    // and its words sign the record as an unquoted message's do, rather than one `<s>` for every body (otherwise every
+    // record of a device that quotes its whole message after a header is surveyed as one kind). Other quoted strings
+    // are values, masked as mask() masks them, as is a blank quoted string. Double quoted strings are taken first, then
+    // single quoted ones in what is left, as the masks take them.
+    private static String unquoteBody(final String message) {
+        String text = message;
+        for (final Pattern quoted : QUOTED) {
+            final int length = text.trim().length();
+            final Matcher m = quoted.matcher(text);
+            final StringBuilder unquoted = new StringBuilder();
+            while (m.find()) {
+                final boolean body = !ToolText.isBlank(m.group(1)) && m.group().length() >= BODY_SHARE * length;
+                m.appendReplacement(unquoted, Matcher.quoteReplacement(body
+                        ? m.group(1)
+                        : QUOTED_VALUE));
+            }
+            m.appendTail(unquoted);
+            text = unquoted.toString();
+        }
+        return text;
     }
 
     // A text template widened: rename the shapes that end in it (a message inside a record ends its signature),
