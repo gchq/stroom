@@ -145,8 +145,8 @@ class TestOnboardingEndToEnd extends AbstractAiIntegrationTest {
         dump("promote_build", promoted);
         // The layout shown right above the approval form, in the one call.
         assertThat(client.tablesShown().getLast()).contains(PROMOTED_FOLDER + "/  (new)")
-                .contains(FEED + "  (Feed)", CONVERTER + "  (TextConverter)", EVENTS + "  (Pipeline)",
-                        EVENTS + "  (XSLT)", EVENTS + "  (Documentation)");
+                .contains(FEED + " (feed)", CONVERTER + " (text converter)", EVENTS + " (translation pipeline)",
+                        EVENTS + " (translation XSLT)", EVENTS + " (documentation)");
         assertThat(promoted).doesNotContainKey("promoted_with_warnings");
         assertThat(folderOf(built.feedUuid())).isEqualTo(PROMOTED_FOLDER);
         for (final String uuid : List.of(built.converterUuid(), built.xsltUuid(), built.pipelineUuid(),
