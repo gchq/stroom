@@ -893,7 +893,9 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                                      + "most events (or all: not_in_index, never searchable) leave empty, and the "
                                      + "Events path each is read from: the translation may not write it for most "
                                      + "kinds of event, or the plan reads it from the wrong path. Ask whether to "
-                                     + "map it from another path, or leave it as it is."));
+                                     + "map it from another path, or leave it as it is, saying a change now means "
+                                     + "indexing again (into a new name with " + ToolName.RENAME_INDEX.id()
+                                     + ", or the index dropped where it holds documents)."));
         empty.stream().filter(finding -> Boolean.TRUE.equals(finding.get("required"))).forEach(finding -> {
             final Map<String, Object> check = new LinkedHashMap<>();
             check.put("check", "the time field " + finding.get("field") + " has a value");

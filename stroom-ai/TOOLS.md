@@ -12164,7 +12164,9 @@ without a kept plan; one given that differs from Stroom's count is ignored, and 
 says so. Otherwise the agent may pass the events check_events read (500) for streams of 2,457 records, and chase
 documents that were never missing. `findings` names the
 core fields of the convention (ECS `level: core`, and the time field) empty in more than half the events read, with
-their Events paths, for the user (e.g. event.action empty in 2,233 of 2,457 documents), and those of
+their Events paths, for the user (e.g. event.action empty in 2,233 of 2,457 documents), asking whether to map one from
+another path or leave it, and saying that a change now means indexing again (into a new name with `rename_index`,
+or the index dropped where it holds documents), and those of
 an Elasticsearch index Stroom doesn't list however many events hold them (`not_in_index`: no document gave it a
 value, so it was never mapped); a mostly empty time field fails. A stream of more than 10,000 events is checked
 by its first and last 1,000 and none past its last (otherwise a 100,000-record stream is counted

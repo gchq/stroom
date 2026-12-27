@@ -705,6 +705,28 @@ class TestVerifyIndexTool {
     }
 
     @Test
+    void aCoreFieldMostEventsLeaveEmptyIsAskedAboutSayingAChangeMeansIndexingAgain() {
+        onCluster();
+        final VerifyIndexTool planned = withPlanKept();
+        Mockito.when(world.processing.feeds.streamReader.readRecords(anyLong(), anyLong(), anyInt(),
+                        Mockito.nullable(String.class), anyInt()))
+                .thenReturn(new Records(List.of(event("alice"), event(""), event("")), new Fetched("ACME",
+                        "Events", "", true, 3L, List.of(), List.of())));
+
+        final Map<String, Object> verified = callWith(planned, args(", \"pipeline_uuid\": \"p1\"")
+                .replace("\"expected_documents\": 3, ", ""), agreeing());
+
+        final Map<?, ?> findings = (Map<?, ?>) verified.get("findings");
+        assertThat(String.valueOf(findings.get("core_fields_mostly_empty"))).contains("user.name");
+        // Asked after indexing: a different path then costs another run, which the user is told when asked.
+        assertThat(String.valueOf(findings.get("next"))).contains("Ask whether to map it from another path, or "
+                                                                  + "leave it as it is, saying a change now means "
+                                                                  + "indexing again (into a new name with "
+                                                                  + "rename_index, or the index dropped where it "
+                                                                  + "holds documents).");
+    }
+
+    @Test
     void withNoPlanKeptTheCountMustStillBeGiven() {
         onCluster();
 
