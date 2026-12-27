@@ -813,6 +813,25 @@ class TestEvalScore {
     }
 
     @Test
+    void dataNamedByAnyOfItsAlternativesIsHeld() {
+        // Case 142: a NetScaler record's module kept as Data 'module' or 'feature', each name matched whole.
+        final Map<String, Object> module = Map.of("name", "module|feature", "value", "SSLVPN",
+                "at", "EventSource/Device|EventDetail/*", "every", false);
+        final String asModule = event("", "<TypeId>Logon-SSLVPN</TypeId><Authenticate>"
+                                          + data("module", "SSLVPN") + "</Authenticate>");
+        final String asFeature = event("", "<TypeId>Logon-SSLVPN</TypeId><Authenticate>"
+                                           + data("feature", "SSLVPN") + "</Authenticate>");
+        final String asOther = event("", "<TypeId>Logon-SSLVPN</TypeId><Authenticate>"
+                                         + data("component", "SSLVPN") + data("module|feature", "SSLVPN")
+                                         + data("modules", "SSLVPN") + "</Authenticate>");
+
+        assertThat(problems(List.of(module), List.of(asModule))).isEmpty();
+        assertThat(problems(List.of(module), List.of(asFeature))).isEmpty();
+        assertThat(problems(List.of(module), List.of(asOther))).containsExactly(
+                "no event has Data 'module|feature' = 'SSLVPN' under EventSource/Device|EventDetail/*");
+    }
+
+    @Test
     void dataIsLookedForInsideNamedData() {
         // Case 143: a sent mail's attachments as Email/Data[@Name='Attachments'] holding an Attachment
         // Data per attachment, each with its Name and Type.

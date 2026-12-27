@@ -85,10 +85,10 @@ expected:
   forbidden_values:
     EventSource/Generator: [SSLVPN, AAA]
   # The vendor's code, the module, a part of the appliance: Data of the device or of the action, the model decides
-  # where.
+  # where, and its Data name (module, or feature: nothing in the case asks for module).
   data:
-    - {at: 'EventSource/Device|EventDetail/*', name: module, value: SSLVPN, every: false}
-    - {at: 'EventSource/Device|EventDetail/*', name: module, value: AAA, every: false}
+    - {at: 'EventSource/Device|EventDetail/*', name: 'module|feature', value: SSLVPN, every: false}
+    - {at: 'EventSource/Device|EventDetail/*', name: 'module|feature', value: AAA, every: false}
   # The rare shapes reached the mapping: the 48 hours' (their vendor codes and pairs' values) and the later streams'.
   texts: [LOGIN_FAILED, User does not exist, SSO credentials sent to backend, Session created, Launch requested,
           https://storefront1.corp.example.org/Citrix/StoreWeb, sta1.corp.example.org, VPN-Finance, Agent,

@@ -5114,11 +5114,12 @@ final class EvalScore {
         return values;
     }
 
-    // data_held: every event (or, with every: false, some event) has a Data element of that Name, with a value
-    // (or that value), directly under the element at. With or_path, an element at that path (alternatives split by
-    // '|') whose own text is the value (or, with no value, isn't empty) counts as well: the value placed by name in
-    // a typed element instead of a Data.
+    // data_held: every event (or, with every: false, some event) has a Data element of that Name (or of one of its
+    // alternatives, a|b, each matched whole), with a value (or that value), directly under the element at. With
+    // or_path, an element at that path (alternatives split by '|') whose own text is the value (or, with no value,
+    // isn't empty) counts as well: the value placed by name in a typed element instead of a Data.
     private static boolean dataHeld(final List<Element> events, final Map<String, Object> spec) {
+        final List<String> names = List.of(((String) spec.get("name")).split("\\|"));
         final List<Boolean> found = new ArrayList<>();
         for (final Element event : events) {
             boolean held = spec.get("or_path") != null && elementHolds(event, (String) spec.get("or_path"), spec);
@@ -5126,7 +5127,7 @@ final class EvalScore {
                 for (final Element node : dataHomes(event, alternative)) {
                     for (final Element data : named(node, "Data")) {
                         final String value = data.getAttribute("Value");
-                        if (Objects.equals(spec.get("name"), data.getAttribute("Name"))
+                        if (names.contains(data.getAttribute("Name"))
                             && (spec.containsKey("value")
                                 ? Objects.equals(String.valueOf(spec.get("value")), value)
                                 : !value.isEmpty())) {
