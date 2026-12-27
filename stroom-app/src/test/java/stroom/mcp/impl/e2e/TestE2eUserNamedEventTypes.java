@@ -76,7 +76,7 @@ class TestE2eUserNamedEventTypes extends AbstractE2eTest {
         assertThat(asked).first().asString().startsWith("You named 1 event type(s) the build's sample has no record "
                                                         + "of (listed above).").doesNotContain("documentation");
         // The types named in the table shown before the short form.
-        assertThat(tablesShown()).anySatisfy(table -> assertThat(table).startsWith("You named 1 event type(s)")
+        assertThat(tablesShown()).anySatisfy(table -> assertThat(table).startsWith("### You named 1 event type(s)")
                 .contains(NAMED));
         assertThat(searched).containsEntry("status", "documented_searched");
         assertThat(list(searched, "documented")).singleElement()
