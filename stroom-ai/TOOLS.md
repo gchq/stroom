@@ -6208,7 +6208,7 @@ not XML a parser could read"). So does a field that is a key in the text a pairs
 among that entry's keys (a draft leaves out the keys only one record shows, so a rare kind's keys are often missing):
 the condition or placement naming it is refused saying the key is in that field's text and that adding it to the
 entry's keys makes it a field, and where the entry is changed: catalogue_event_types' `reading` while the source has
-no mapping, otherwise draft_translation_mapping `changes.pairs`, which replaces the pairs whole (`CatalogueCheck`
+no mapping, otherwise build_translation_xslt `changes.pairs`, which replaces the pairs whole (`CatalogueCheck`
 `unreadPairsKey`, the key read by the entry's style).
 
 **Over the survey as it is** (`InputDigests`): a catalogue confirmed (`status: confirmed`) records the

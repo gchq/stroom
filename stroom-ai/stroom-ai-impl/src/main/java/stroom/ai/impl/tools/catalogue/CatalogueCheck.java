@@ -1126,7 +1126,7 @@ public final class CatalogueCheck {
                                        + " is a field of its own (the pairs entry is in "
                                        + ToolName.CATALOGUE_EVENT_TYPES.id() + "'s reading while the source has no "
                                        + "mapping, otherwise in the mapping, changed by "
-                                       + ToolName.DRAFT_TRANSLATION_MAPPING.id() + " changes.pairs, which replaces "
+                                       + ToolName.BUILD_TRANSLATION_XSLT.id() + " changes.pairs, which replaces "
                                        + "the pairs whole: give the entry's keys as well)");
                 }
             }
