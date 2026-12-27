@@ -63,6 +63,29 @@ class TestBuildRecords {
         world.inBuild(BUILD, PipelineDoc.TYPE, "Other", "q");
     }
 
+    // A form's detail shown first over /mcp, marked in the record for another MCP session of the build to find.
+    @Test
+    void aShownMarkIsKeptOnlyWhereTheBuildHasARecordAndOldMarksAreDropped() {
+        assertThat(records.rememberShownMark(BUILD, "k1", "d1", 1_000L)).isFalse();
+        assertThat(world.guard().folderContents(BUILD, true)).extracting(WriteGuard.BuildDoc::name)
+                .doesNotContain(BuildRecords.NAME);
+        assertThat(records.shownMark(BUILD, "k1")).isEmpty();
+
+        records.rememberDraftChoice(BUILD, "made", true);
+        assertThat(records.rememberShownMark(BUILD, "k1", "d1", 1_000L)).isTrue();
+        assertThat(records.shownMark(BUILD, "k1")).isEqualTo(Map.of(ShownAgain.DIGEST, "d1", ShownAgain.AT, 1_000));
+        assertThat(records.shownMark(BUILD, "k2")).isEmpty();
+        assertThat(records.shownMark(null, "k1")).isEmpty();
+
+        // Within the time kept, the first mark stays; past it, the next mark kept drops it.
+        records.rememberShownMark(BUILD, "k2", "d2", 1_000L + BuildRecords.SHOWN_MARKS_KEPT_MS);
+        assertThat(records.shownMark(BUILD, "k1")).containsEntry(ShownAgain.DIGEST, "d1");
+        records.rememberShownMark(BUILD, "k3", "d3", 1_001L + BuildRecords.SHOWN_MARKS_KEPT_MS);
+        assertThat(records.shownMark(BUILD, "k1")).isEmpty();
+        assertThat(records.shownMark(BUILD, "k2")).containsEntry(ShownAgain.DIGEST, "d2");
+        assertThat(records.draftChoice(BUILD, "made")).contains(true);
+    }
+
     @Test
     void onlyThePipelinesOwnCodeIsFingerprinted() {
         final Map<String, String> prints = records.codeFingerprint("p", null);

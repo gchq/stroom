@@ -403,10 +403,16 @@ table. In the chat the detail is shown right above the form in the same call, as
 `status: needs_showing` with the detail as `table`, the shared hint and `next` (the same tool and arguments, one
 past 200 characters as JSON given as `<as in this call>`, as a redraft's `next` gives it, `then: asks the user in a
 short form`: `ShownAgain.sameCallAgain`, for every table shown first, so a mapping and sample are not sent back whole), and the form follows on the call made again within 90 seconds (`ShownAgain`, the
-`asked_by` call id, the why-shown-again text past that). Where the call has no build to keep the mark in, it is kept
+`asked_by` call id, the why-shown-again text past that). Where the tool gives no build key for the mark, it is kept
 in the MCP session's own state, by tool, detail and the form's short text (not the call's arguments: a call made
-again with an argument added that changes nothing shown, or one dropped, asks its form), never seen from another
-session. `next` leaves out a `user_answer` (only for a question asked in the chat, where no form can be). A confirmation or
+again with an argument added that changes nothing shown, or one dropped, asks its form); where the call names a
+`build` whose record exists, it is kept in that record's `shown_marks` too (`Consent.shownMarks`,
+`BuildRecords.rememberShownMark`: a digest of the same key, the detail's digest and when it was shown, marks older
+than two hours dropped, no record ever made for one), so a call in another MCP session of the same build (a client
+opening a session for each message, a reconnect, an expired session) asks its form within the 90 seconds rather than
+stopping again; a call with no build is never seen from another session. Details joined to a tool's table
+(`Consent.withDetails`, the catalogue's set) are marked the same way. `next` leaves out a `user_answer` (only for a question asked in the chat, where no form can be). A
+confirmation or
 approval (`Consent.require`) shows its details first the same way (`- **Label:** value` lines in Sentence case), its
 form the action's one line then `Details are in the chat above.`, one bound to what was already shown too
 (`boundTo`: promote_build's layout, an index template, the Unknown records' rules, the catalogue's sets and

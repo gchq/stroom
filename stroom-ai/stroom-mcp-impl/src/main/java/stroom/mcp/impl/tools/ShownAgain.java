@@ -143,8 +143,9 @@ final class ShownAgain {
     /// AI's chat the detail is shown there now and the form is asked in this call ([#shownInChat]); for a client over
     /// /mcp the detail goes back in a `needs_showing` result, and the form follows on the next call made within
     /// [#SHOWN_FRESH_MS] of it (else it is shown again first, saying why). The detail's mark is kept in the build's
-    /// record where there is a build, else in the MCP session's own state ([Consent#shownMarks]), so every form can
-    /// show first.
+    /// record under `key` where one is given; else in the MCP session's own state and, where the call names a build,
+    /// that build's record too ([Consent#shownMarks(ToolCall, ToolCallContext, String)]: another MCP session of the
+    /// same build finds it), so every form can show first.
     ///
     /// @param call      The call asking the form.
     /// @param context   Its context.
@@ -273,9 +274,10 @@ final class ShownAgain {
         return next;
     }
 
-    /// Marks a detail as shown first now, over /mcp, in the MCP session, by the call's tool and the detail: for a
-    /// detail joined to the table another stop of the same call shows, so that the call made again within
-    /// [#SHOWN_FRESH_MS] asks its form at once ([#showFirst] finds the mark), the call stopping once.
+    /// Marks a detail as shown first now, over /mcp, in the MCP session (and the record of the build the call
+    /// names), by the call's tool and the detail: for a detail joined to the table another stop of the same call
+    /// shows, so that the call made again within [#SHOWN_FRESH_MS] asks its form at once ([#showFirst] finds the
+    /// mark), the call stopping once.
     ///
     /// @param call    The call stopping to show the table the detail is joined to.
     /// @param context Its context.
@@ -293,7 +295,7 @@ final class ShownAgain {
     }
 
     /// Whether a detail was shown lately over /mcp ([#markShown]): within [#SHOWN_FRESH_MS] of the call's start, in
-    /// the same MCP session, by a call of the same tool.
+    /// the same MCP session or build, by a call of the same tool.
     ///
     /// @param call    The call.
     /// @param context Its context.
@@ -310,25 +312,26 @@ final class ShownAgain {
                && fresh(at.longValue(), context.startedMs());
     }
 
-    // A detail's mark kept in the MCP session where it was shown joined to another table ([#markShown]): by the
-    // call's tool and the detail, not its arguments, as a call made again for its form may add to them (the
-    // catalogue's catch-all, its reason given) and the user has seen the detail all the same.
+    // A detail's mark kept in the MCP session (and the record of the build the call names) where it was shown joined
+    // to another table ([#markShown]): by the call's tool and the detail, not its arguments, as a call made again for
+    // its form may add to them (the catalogue's catch-all, its reason given) and the user has seen the detail all the
+    // same.
     private static Marks joinedMarks(final ToolCall call,
                                      final ToolCallContext context,
                                      final Consent consent,
                                      final String shown) {
-        return consent.shownMarks(context.session(), call.name() + "\n" + JOINED + "\n" + Consent.reviewId(shown));
+        return consent.shownMarks(call, context, call.name() + "\n" + JOINED + "\n" + Consent.reviewId(shown));
     }
 
-    // A detail's mark kept in the MCP session's own state, by the call's tool, the detail and what its form asks, not
-    // by the call's arguments.
+    // A detail's mark kept in the MCP session's own state (and the record of the build the call names), by the call's
+    // tool, the detail and what its form asks, not by the call's arguments.
     private static Marks sessionMarks(final ToolCall call,
                                       final ToolCallContext context,
                                       final Consent consent,
                                       final String shown,
                                       final String keyedBy) {
-        return consent.shownMarks(context.session(), call.name() + "\n" + SHOWN + "\n"
-                                                     + Consent.reviewId(shown + "\n" + NullSafe.string(keyedBy)));
+        return consent.shownMarks(call, context, call.name() + "\n" + SHOWN + "\n"
+                                                 + Consent.reviewId(shown + "\n" + NullSafe.string(keyedBy)));
     }
 
     /// A short form's one message, its detail shown before it ([#showFirst]). Where no form can be asked now, or

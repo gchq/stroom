@@ -207,6 +207,11 @@ public class BuildRecords {
     public static final String INDEX_PER_FEED = "per_feed";
     /// The [#FEED_COMPARISON] index choice: one index shared by every feed.
     public static final String INDEX_SHARED = "shared";
+    /// The record's key for the marks of forms' details shown first over /mcp ([#shownMark]), by a digest of the
+    /// tool, the detail and the form: each the detail's `digest` and when it was shown (`at`, epoch milliseconds).
+    public static final String SHOWN_MARKS = "shown_marks";
+    /// How long a mark of a form's detail shown first is kept in the record: past it, the next mark kept drops it.
+    static final long SHOWN_MARKS_KEPT_MS = 2L * 60L * 60L * 1_000L;
     /// The kinds of work a build may be started as.
     public static final List<String> BUILD_KINDS = List.of("events", "discovery", "reference", "assessment");
 
@@ -1115,6 +1120,52 @@ public class BuildRecords {
             choices.put(argument, value);
             state.put(DRAFT_CHOICES, choices);
         });
+    }
+
+    /// @param build A build's name, or null.
+    /// @param key   What tells the mark apart ([#SHOWN_MARKS]).
+    /// @return The mark of a form's detail shown first over /mcp, as [#rememberShownMark] kept it: `digest` and `at`;
+    /// empty when none was kept (or `build` is null).
+    public Map<String, Object> shownMark(final String build, final String key) {
+        if (NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
+        return load(build).get(SHOWN_MARKS) instanceof final Map<?, ?> marks
+                ? JsonValues.mapOrEmpty(marks.get(key))
+                : Map.of();
+    }
+
+    /// Marks a form's detail as shown first over /mcp, in the build's record, so a call in another MCP session of the
+    /// same build finds it (a client opening a session for each message). Kept only where the build already has a
+    /// record: a mark never makes one. Marks shown longer ago than [#SHOWN_MARKS_KEPT_MS] before this one are dropped.
+    ///
+    /// @param build  A build's name.
+    /// @param key    What tells the mark apart ([#SHOWN_MARKS]).
+    /// @param digest The digest of the detail shown.
+    /// @param atMs   When it was shown, in epoch milliseconds.
+    /// @return True if it was kept; false where the build has no record.
+    public boolean rememberShownMark(final String build, final String key, final String digest, final long atMs) {
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        if (found.isEmpty()) {
+            return false;
+        }
+        save(build, found.get(), state -> {
+            final Map<String, Object> marks = new LinkedHashMap<>();
+            if (state.get(SHOWN_MARKS) instanceof final Map<?, ?> kept) {
+                kept.forEach((name, mark) -> {
+                    if (JsonValues.mapOrEmpty(mark).get(ShownAgain.AT) instanceof final Number at
+                        && atMs - at.longValue() <= SHOWN_MARKS_KEPT_MS) {
+                        marks.put(String.valueOf(name), mark);
+                    }
+                });
+            }
+            final Map<String, Object> mark = new LinkedHashMap<>();
+            mark.put(ShownAgain.DIGEST, digest);
+            mark.put(ShownAgain.AT, atMs);
+            marks.put(key, mark);
+            state.put(SHOWN_MARKS, marks);
+        });
+        return true;
     }
 
     /// @param build A build's name.

@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.shared.AiMessageType;
 import stroom.docref.DocRef;
+import stroom.pipeline.shared.PipelineDoc;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.Test;
@@ -1073,6 +1074,54 @@ class TestConsent {
         assertThat(client.intros).containsExactly("Promote build 'b1' as shown in the chat\n" + Consent.DETAILS_ABOVE);
     }
 
+    // A client opening a new MCP session for each message (a script resuming its session, a reconnect): a
+    // confirmation of a build whose details were shown in one session is asked by the next session's call within the
+    // 90 s, not stopped again; another build's, or another form's, is shown first.
+    @Test
+    void aConfirmationsDetailsShownForABuildAreNotShownAgainInANewMcpSessionOfTheBuild() {
+        final BuildWorld world = new BuildWorld();
+        world.inBuild("b1", PipelineDoc.TYPE, "P", "p1");
+        world.inBuild("b2", PipelineDoc.TYPE, "Q", "q1");
+        world.records().rememberDraftChoice("b1", "made", true);
+        world.records().rememberDraftChoice("b2", "made", true);
+        consent.setBuildRecords(world::records);
+        final ElicitResult yes = new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true));
+
+        final Questions first = new Questions(yes);
+        assertThat(showing(() -> consent.require(inBuild("call-1", "b1"), first.context(mcp("s1")), confirmation())))
+                .containsEntry("status", "needs_showing");
+        assertThat(first.intros).isEmpty();
+
+        final Questions second = new Questions(yes);
+        consent.require(inBuild("call-2", "b1"), second.context(mcp("s2")), confirmation());
+        assertThat(second.intros).containsExactly("Create feed A\n" + Consent.DETAILS_ABOVE);
+
+        final Questions other = new Questions(yes);
+        assertThat(showing(() -> consent.require(inBuild("call-3", "b2"), other.context(mcp("s3")), confirmation())))
+                .containsEntry("status", "needs_showing");
+        assertThat(showing(() -> consent.require(inBuild("call-4", "b1"), other.context(mcp("s4")),
+                Consent.Request.confirmation("create_feed", "Create feed B", Map.of("feed name", "B")))))
+                .containsEntry("status", "needs_showing");
+        assertThat(other.intros).isEmpty();
+    }
+
+    // The same for details joined to a tool's table (the catalogue's set): marked shown with the table in one session,
+    // the form is asked at once by the call made again in a new session of the build.
+    @Test
+    void detailsJoinedToATableOfABuildAreTakenAsShownInANewMcpSessionOfTheBuild() {
+        final BuildWorld world = new BuildWorld();
+        world.inBuild("b1", PipelineDoc.TYPE, "P", "p1");
+        world.records().rememberDraftChoice("b1", "made", true);
+        consent.setBuildRecords(world::records);
+        final Questions client = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+
+        consent.withDetails(inBuild("call-1", "b1"), client.context(mcp("s1")), "| Kind |\n| --- |\n| logon |",
+                boundApproval());
+        consent.require(inBuild("call-2", "b1"), client.context(mcp("s2")), boundApproval());
+
+        assertThat(client.intros).containsExactly("Promote build 'b1' as shown in the chat\n" + Consent.DETAILS_ABOVE);
+    }
+
     // Over /mcp, a form answered in a call that a later form's details then stopped isn't asked again on the same call
     // made again; its answer is taken once, then forgotten.
     @Test
@@ -1710,6 +1759,15 @@ class TestConsent {
         return new ToolCall(CALL.id(), CALL.name(), "{\"" + name + "\": \"" + value + "\"}");
     }
 
+    private static ToolCall inBuild(final String id, final String build) {
+        return new ToolCall(id, CALL.name(), "{\"build\": \"" + build + "\"}");
+    }
+
+    private static ToolSession mcp(final String id) {
+        return new ToolSession(ToolSession.Kind.MCP, id, new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT,
+                "A test client"));
+    }
+
     private static Consent.Request confirmation() {
         return Consent.Request.confirmation("create_feed", "Create feed A", Map.of("feed name", "A"));
     }
@@ -1779,7 +1837,11 @@ class TestConsent {
         }
 
         private ToolCallContext context() {
-            return ToolCallContext.builder(SESSION).userQuestions(this).build();
+            return context(SESSION);
+        }
+
+        private ToolCallContext context(final ToolSession session) {
+            return ToolCallContext.builder(session).userQuestions(this).build();
         }
 
         @Override

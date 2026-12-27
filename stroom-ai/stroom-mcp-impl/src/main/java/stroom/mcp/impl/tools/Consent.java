@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.McpElicitations;
+import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.FormText;
 import stroom.ai.impl.tools.ToolCall;
@@ -175,6 +176,8 @@ public class Consent {
     private static final String PUT_ASIDE = "the user put it aside for the chat";
     // The key of [#pick]'s list.
     private static final String PICKED = "picked";
+    // The argument naming a call's build, whose record keeps the marks of its forms' details shown first too.
+    private static final String BUILD_ARG = "build";
 
     private final Provider<AiAuditLog> auditLogProvider;
     // What each call's forms settled, kept while the call's context is.
@@ -182,11 +185,24 @@ public class Consent {
     // The forms that couldn't be shown, by session, then by tool and question.
     // The oldest session's are dropped past SESSIONS_KEPT.
     private final Map<String, Map<String, Kept>> unshown = Collections.synchronizedMap(new LinkedHashMap<>());
+    // Where a call with a build keeps the marks of its forms' details shown first too; null where not injected.
+    private Provider<BuildRecords> buildRecordsProvider;
 
     /// @param auditLogProvider Records each request, grant and refusal.
     @Inject
     public Consent(final Provider<AiAuditLog> auditLogProvider) {
         this.auditLogProvider = auditLogProvider;
+    }
+
+    /// The build records (set by injection; none in tests that make the consent themselves): where the mark of a
+    /// form's detail shown first over /mcp is kept for a call that names a build, as well as in the MCP session
+    /// ([#shownMarks(ToolCall, ToolCallContext, String)]), so the call made again in another MCP session of the same
+    /// build asks its form rather than stopping to show the detail again.
+    ///
+    /// @param buildRecordsProvider The build records.
+    @Inject
+    void setBuildRecords(final Provider<BuildRecords> buildRecordsProvider) {
+        this.buildRecordsProvider = buildRecordsProvider;
     }
 
     /// Asks the user, in a form, to agree before the tool acts, and returns once they have.
@@ -1884,9 +1900,95 @@ public class Consent {
         return form.at().plus(UNSHOWN_KEPT).isBefore(Instant.now());
     }
 
-    /// Where the mark of a form's detail shown first ([ShownAgain#showFirst]) is kept when the call has no build to
-    /// keep it in: the session's own state, with the forms not shown, so it never crosses into another session (every
-    /// form shows its detail first, over /mcp too).
+    /// Where the mark of a form's detail shown first over /mcp ([ShownAgain#showFirst], [ShownAgain#markShown]) is
+    /// kept: the MCP session's own state ([#shownMarks(ToolSession, String)]) and, where the call names a build that
+    /// has a record, the build's record too ([BuildRecords#shownMark]), so a call in another MCP session of the same
+    /// build finds it (a client opening a session for each message would otherwise be stopped again each time). Read,
+    /// the later of the two marks is given; one from the record has no [ShownAgain#ASKED_BY], whose call ids are the
+    /// session's.
+    ///
+    /// @param call    The call showing the detail, or asking its form; its `build` argument names the build.
+    /// @param context Its context.
+    /// @param key     What tells the mark apart, e.g. the tool, a digest of the detail and of what its form asks.
+    /// @return The marks of the key.
+    ShownAgain.Marks shownMarks(final ToolCall call, final ToolCallContext context, final String key) {
+        final ShownAgain.Marks inSession = shownMarks(context.session(), key);
+        final String build = buildOf(call);
+        if (build == null || buildRecordsProvider == null) {
+            return inSession;
+        }
+        final String recordKey = reviewId(key);
+        return new ShownAgain.Marks() {
+            // The record's mark as last read, so a mark kept again unchanged (its asking call added) isn't written.
+            private Map<String, Object> inRecord = Map.of();
+
+            @Override
+            public Map<String, Object> read() {
+                inRecord = recordMark(build, recordKey);
+                final Map<String, Object> session = inSession.read();
+                return atOf(inRecord) > atOf(session)
+                        ? inRecord
+                        : session;
+            }
+
+            @Override
+            public void keep(final Map<String, Object> mark) {
+                inSession.keep(mark);
+                if (mark.get(ShownAgain.AT) instanceof final Number at
+                    && !(Objects.equals(mark.get(ShownAgain.DIGEST), inRecord.get(ShownAgain.DIGEST))
+                         && at.longValue() == atOf(inRecord))) {
+                    keepInRecord(build, recordKey, String.valueOf(mark.get(ShownAgain.DIGEST)), at.longValue());
+                }
+            }
+        };
+    }
+
+    // The build a call names, or null.
+    private static String buildOf(final ToolCall call) {
+        return AbstractBuiltInTool.argsMap(call).get(BUILD_ARG) instanceof final String build
+               && NullSafe.isNonBlankString(build)
+                ? build
+                : null;
+    }
+
+    // When a mark says its detail was shown, or 0 for none.
+    private static long atOf(final Map<String, Object> mark) {
+        return mark.get(ShownAgain.AT) instanceof final Number at
+                ? at.longValue()
+                : 0L;
+    }
+
+    // The mark kept in the build's record under the key: its digest and when it was shown, else empty.
+    private Map<String, Object> recordMark(final String build, final String key) {
+        try {
+            final Map<String, Object> kept = buildRecordsProvider.get().shownMark(build, key);
+            if (kept.get(ShownAgain.AT) instanceof final Number at && kept.get(ShownAgain.DIGEST) != null) {
+                final Map<String, Object> out = new LinkedHashMap<>();
+                out.put(ShownAgain.DIGEST, String.valueOf(kept.get(ShownAgain.DIGEST)));
+                out.put(ShownAgain.AT, at.longValue());
+                return out;
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s shown mark {}: {}", build, key,
+                    e.getMessage()));
+        }
+        return Map.of();
+    }
+
+    // Keeps the mark in the build's record, where it has one; the session keeps it all the same.
+    private void keepInRecord(final String build, final String key, final String digest, final long atMs) {
+        try {
+            buildRecordsProvider.get().rememberShownMark(build, key, digest, atMs);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't keep build {}'s shown mark {}: {}", build, key,
+                    e.getMessage()));
+        }
+    }
+
+    /// Where the mark of a form's detail shown first ([ShownAgain#showFirst]) is kept in the session's own state, with
+    /// the forms not shown, so it never crosses into another session (every form shows its detail first, over /mcp
+    /// too); a call naming a build keeps it in the build's record as well
+    /// ([#shownMarks(ToolCall, ToolCallContext, String)]).
     ///
     /// @param session The session.
     /// @param key     What tells the mark apart, e.g. the tool, a digest of its arguments and one of the detail.

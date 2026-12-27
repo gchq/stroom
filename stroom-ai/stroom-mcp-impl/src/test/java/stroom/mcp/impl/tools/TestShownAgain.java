@@ -225,6 +225,61 @@ class TestShownAgain {
                 "Short?")).isInstanceOf(NeedsShowing.class);
     }
 
+    // A client opening a new MCP session for each message: a call naming a build finds the mark its build's record
+    // keeps, within the 90 s; past it, or for another build or form, the detail is shown first again.
+    @Test
+    void aDetailShownFirstForABuildIsNotShownAgainInAnotherMcpSessionOfTheSameBuildWithin90Seconds() {
+        final BuildWorld world = new BuildWorld();
+        world.inBuild("b1", "Feed", "A", "f1");
+        world.inBuild("b2", "Feed", "B", "f2");
+        world.records().rememberDraftChoice("b1", "made", true);
+        world.records().rememberDraftChoice("b2", "made", true);
+        final Consent kept = new Consent(() -> auditLog);
+        kept.setBuildRecords(world::records);
+        final ToolCall call = new ToolCall("c1", "catalogue_event_types", "{\"build\": \"b1\", \"confirm\": true}");
+        assertThat(ShownAgain.showFirst(call, mcp("s1"), kept, null, null, null, "| detail |",
+                System.currentTimeMillis(), "Accept?")).isPresent();
+
+        // Another session, another call id: the form is asked, the detail not shown again.
+        final ToolCall again = new ToolCall("c2", "catalogue_event_types", "{\"build\": \"b1\", \"confirm\": true}");
+        assertThat(ShownAgain.showFirst(again, mcp("s2"), kept, null, null, null, "| detail |",
+                System.currentTimeMillis(), "Accept?")).isEmpty();
+        // Past 90 s: shown again, saying why.
+        assertThat(ShownAgain.showFirst(again, mcp("s3"), kept, null, null, null, "| detail |",
+                System.currentTimeMillis() + 200_000L, "Accept?"))
+                .hasValueSatisfying(showing -> assertThat(showing.get("hint")).asString()
+                        .startsWith("Shown again: 3 min 20 s passed since it was shown, more than 90 s;"));
+        // Another build, or another form of the same build: shown first.
+        assertThat(ShownAgain.showFirst(new ToolCall("c3", "catalogue_event_types", "{\"build\": \"b2\"}"),
+                mcp("s4"), kept, null, null, null, "| detail |", System.currentTimeMillis(), "Accept?")).isPresent();
+        assertThat(ShownAgain.showFirst(again, mcp("s5"), kept, null, null, null, "| detail |",
+                System.currentTimeMillis(), "Accept the roles?")).isPresent();
+        // A detail joined to another table, marked in one session, is taken as shown in another of the build.
+        ShownAgain.markShown(call, mcp("s6"), kept, "| joined |");
+        assertThat(ShownAgain.shownLately(again, mcp("s7"), kept, "| joined |")).isTrue();
+        assertThat(ShownAgain.shownLately(new ToolCall("c4", "catalogue_event_types", "{\"build\": \"b2\"}"),
+                mcp("s7"), kept, "| joined |")).isFalse();
+    }
+
+    // A build with no record yet: the mark stays in the session, and no record is made for it.
+    @Test
+    void aDetailShownFirstForABuildWithNoRecordIsMarkedInTheSessionOnly() {
+        final BuildWorld world = new BuildWorld();
+        world.inBuild("b1", "Feed", "A", "f1");
+        final Consent kept = new Consent(() -> auditLog);
+        kept.setBuildRecords(world::records);
+        final ToolCall call = new ToolCall("c1", "create_feed", "{\"build\": \"b1\"}");
+        assertThat(ShownAgain.showFirst(call, mcp("s1"), kept, null, null, null, "| detail |",
+                System.currentTimeMillis(), "Create?")).isPresent();
+
+        assertThat(ShownAgain.showFirst(call, mcp("s1"), kept, null, null, null, "| detail |",
+                System.currentTimeMillis(), "Create?")).isEmpty();
+        assertThat(ShownAgain.showFirst(call, mcp("s2"), kept, null, null, null, "| detail |",
+                System.currentTimeMillis(), "Create?")).isPresent();
+        assertThat(world.guard().folderContents("b1", true)).extracting(WriteGuard.BuildDoc::name)
+                .doesNotContain(BuildRecords.NAME);
+    }
+
     @Test
     void aDetailShownLongerAgoThan90SecondsIsShownAgainSayingWhy() {
         final ToolCall call = new ToolCall("c1", "tool", "{}");
