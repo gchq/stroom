@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.indexing.Discovery;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.PlannedField;
+import stroom.ai.impl.tools.indexing.PlannedValues;
 import stroom.ai.impl.tools.indexing.TemplateMappings;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader.Fetched;
@@ -117,6 +118,20 @@ class TestDraftIndexMappingTool {
             "EventSource/System/Name", 100, "EventSource/Device/HostName", 100, "EventSource/User/Id", 100,
             "EventSource/Client/IPAddress", 100, "EventDetail/TypeId", 100, "EventDetail/Description", 100,
             "EventDetail/Send/Source/User/Id", 100, RECIPIENT + "/Id", 100, RECIPIENT + "/Domain", 100);
+
+    // ECS's event.outcome: an action's own Success, else a Network action's (two levels below EventDetail).
+    private static final String OUTCOME_SOURCE = FieldPlans.orElse("EventDetail/*/Outcome/Success",
+            "EventDetail/Network/*/Outcome/Success");
+    private static final String DENIED = actionEvent("<Network><Deny><Outcome><Success>false</Success></Outcome>"
+                                                     + "</Deny></Network>");
+    private static final String ALLOWED_DENY = actionEvent("<Network><Deny><Outcome><Success>true</Success>"
+                                                           + "</Outcome></Deny></Network>");
+    private static final String PERMITTED = actionEvent("<Network><Permit><Outcome><Permitted>true</Permitted>"
+                                                        + "</Outcome></Permit></Network>");
+    private static final String LOGON_FAILED = actionEvent("<Authenticate><Action>Logon</Action><Outcome><Success>"
+                                                           + "false</Success></Outcome></Authenticate>");
+    private static final String LOGON = actionEvent("<Authenticate><Action>Logon</Action><Outcome><Success>true"
+                                                    + "</Success></Outcome></Authenticate>");
 
     private final IndexingWorld world = new IndexingWorld();
 
@@ -350,7 +365,7 @@ class TestDraftIndexMappingTool {
                 true), agreeing());
         final Map<String, String> names = names(result);
         assertThat(names).containsEntry("EventDetail/Network/*/Payload/Resource/URL", "url.original")
-                .containsEntry("EventDetail/Network/*/Outcome/Success", "event.outcome")
+                .containsEntry(OUTCOME_SOURCE, "event.outcome")
                 .containsEntry("EventDetail/Network/*/Destination/Device/Port", "destination.port")
                 .containsEntry("EventDetail/Alert/*/Source/Device/IPAddress", "source.ip");
         // A name is planned from one path: the alert's URL, named by the profile too, is still listed for the agent
@@ -359,6 +374,46 @@ class TestDraftIndexMappingTool {
                 .contains("EventDetail/Alert/Network/Payload/Resource/URL");
         // An Alert's Change has a Rule of its own (the rule changed): not ECS's rule.name.
         assertThat(names).doesNotContainValue("rule.name");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void followingEcsEventOutcomeIsEachEventsOwnActionsSuccessElseANetworkActionsInAMixedFeed() {
+        // A firewall's denied flow, a failed logon and a permitted flow with no Success: each event's own Success,
+        // whichever action holds it, so the failed logon's failure is not lost to the Network action's path.
+        final Map<String, Object> result = draftOutcomes(ordered("EventTime/TimeCreated", 100,
+                "EventDetail/Network/Deny/Outcome/Success", 30, "EventDetail/Authenticate/Outcome/Success", 30,
+                "EventDetail/Network/Permit/Outcome/Permitted", 40), DENIED, LOGON_FAILED, PERMITTED);
+
+        assertThat(fieldNames(result).stream().filter("event.outcome"::equals)).hasSize(1);
+        assertThat(field(result, "event.outcome").get("source")).isEqualTo(OUTCOME_SOURCE);
+        assertThat(field(result, "event.outcome").get("value")).isEqualTo(PlannedField.OUTCOME);
+        assertThat(outcomes(result, DENIED, LOGON_FAILED, PERMITTED)).containsExactly(List.of("failure"),
+                List.of("failure"), List.of());
+        assertThat((List<Map<String, Object>>) result.get("sample_values"))
+                .filteredOn(sample -> "event.outcome".equals(sample.get("field")))
+                .singleElement()
+                .satisfies(sample -> assertThat(sample).containsEntry("events_with_value", 2)
+                        .containsEntry("examples", List.of("failure")));
+        assertThat((List<String>) result.get("populated_paths_not_mapped"))
+                .noneMatch(path -> path.endsWith("Outcome/Success"));
+    }
+
+    @Test
+    void followingEcsEventOutcomeOfANetworkOnlyOrAnAuthenticateOnlyFeedIsAsBefore() {
+        final Map<String, Object> network = draftOutcomes(ordered("EventTime/TimeCreated", 100,
+                "EventDetail/Network/Deny/Outcome/Success", 50, "EventDetail/Network/Permit/Outcome/Permitted", 50),
+                DENIED, PERMITTED, ALLOWED_DENY);
+        assertThat(fieldNames(network).stream().filter("event.outcome"::equals)).hasSize(1);
+        assertThat(field(network, "event.outcome").get("source")).isEqualTo(OUTCOME_SOURCE);
+        assertThat(outcomes(network, DENIED, PERMITTED, ALLOWED_DENY)).containsExactly(List.of("failure"), List.of(),
+                List.of("success"));
+
+        final Map<String, Object> logons = draftOutcomes(ordered("EventTime/TimeCreated", 100,
+                "EventDetail/Authenticate/Outcome/Success", 100), LOGON_FAILED, LOGON);
+        assertThat(fieldNames(logons).stream().filter("event.outcome"::equals)).hasSize(1);
+        assertThat(field(logons, "event.outcome").get("source")).isEqualTo(OUTCOME_SOURCE);
+        assertThat(outcomes(logons, LOGON_FAILED, LOGON)).containsExactly(List.of("failure"), List.of("success"));
     }
 
     @Test
@@ -1805,6 +1860,30 @@ class TestDraftIndexMappingTool {
     }
 
     @SuppressWarnings("unchecked")
+    // Drafted following ECS from Events populating the paths given, the records read being those given.
+    private Map<String, Object> draftOutcomes(final Map<String, Integer> population, final String... records) {
+        world.populated(population, Map.of());
+        Mockito.when(world.processing.feeds.streamReader.readRecords(anyLong(), anyLong(), anyInt(),
+                        Mockito.nullable(String.class), anyInt()))
+                .thenReturn(new Records(List.of(records), new Fetched("FW", "Events", "", true,
+                        (long) records.length, List.of(), List.of())));
+        return draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example", true), agreeing());
+    }
+
+    // The values the drafted plan's event.outcome writes for each record, as its indexing XSLT writes them.
+    @SuppressWarnings("unchecked")
+    private static List<List<String>> outcomes(final Map<String, Object> result, final String... records) {
+        return PlannedValues.of(FieldPlan.fromJson((Map<String, Object>) result.get("plan")), List.of(records))
+                .written("event.outcome")
+                .perEvent();
+    }
+
+    // An Event recording the action given as its EventDetail's.
+    private static String actionEvent(final String action) {
+        return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-10-11T08:00:00.000Z"
+               + "</TimeCreated></EventTime><EventDetail>" + action + "</EventDetail></Event></Events>";
+    }
+
     private static String typeIdEvent(final String typeId) {
         return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-10-11T08:00:00.000Z"
                + "</TimeCreated></EventTime><EventSource><User><Id>alice</Id></User></EventSource><EventDetail>"

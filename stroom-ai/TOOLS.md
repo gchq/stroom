@@ -11333,7 +11333,13 @@ comes from whichever action the event records). An entry with a `fallback` path 
 at its own (`FieldPlans.orElse`: `A | B[not(../../A)]`, one value an event): ECS's `event.action` is an action's
 `Action`, else the event's `TypeId` (View, Send, Create and the like have no Action, and
 without the fallback event.action would be written by no event, never mapped, and a search on it refused;
-per event, its own Action where it has one, an Authorise's `Modify`, else its TypeId). The
+per event, its own Action where it has one, an Authorise's `Modify`, else its TypeId). Its
+`event.outcome` is an action's `Outcome/Success`, else a Network action's (`EventDetail/Network/*/Outcome/Success`,
+two levels below EventDetail), per event, the value expression (`false` as `failure`, else `success`) applied to
+either (planned instead from the first populated of the two paths, a feed of both indexed only the Network
+action's, and a failed logon got no event.outcome). The Network action's entry alone is read where an example names
+each action's Outcome itself (the profile's `EventDetail/*/` entries aren't then read). The Python server's ECS
+profile still plans event.outcome from the first populated path. The
 ECS profile also maps
 `EventSource/EventId` as `event.id`, a Send's or Receive's Payload Email as ECS's `email.*` (`Id` as
 `email.message_id`, `Subject` as `email.subject`, left to ecs@mappings, which gives it a text sub-field, `MimeType`,

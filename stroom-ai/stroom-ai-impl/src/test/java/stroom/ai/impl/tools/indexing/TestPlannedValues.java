@@ -16,8 +16,11 @@
 
 package stroom.ai.impl.tools.indexing;
 
+import stroom.ai.impl.tools.JsonValues;
+
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +39,12 @@ class TestPlannedValues {
                 ? ""
                 : "<Outcome><Success>" + outcome + "</Success></Outcome>")
                + "</Authenticate></EventDetail></Event></Events>";
+    }
+
+    // An Event with an id and a time, as the indexing XSLT reads them, and an action given as its EventDetail's.
+    private static String timed(final int eventId, final String action) {
+        return "<Event StreamId=\"7\" EventId=\"" + eventId + "\"><EventTime><TimeCreated>2026-10-01T09:0" + eventId
+               + ":00.000Z</TimeCreated></EventTime><EventDetail>" + action + "</EventDetail></Event>";
     }
 
     private static FieldPlan plan(final PlannedField... fields) {
@@ -88,6 +97,44 @@ class TestPlannedValues {
         // The stand-in for none is left out, as the XSLT's predicate leaves it out.
         assertThat(values.written("user.name").perEvent()).containsExactly(List.of(), List.of("bob"),
                 List.of("carol"));
+    }
+
+    @Test
+    void aFallbacksValueGoesThroughTheValueExpressionAsTheXsltWritesIt() {
+        // A source read else from another path (an action's Outcome, else a Network action's, two levels deeper):
+        // the value expression is applied to whichever path gives the event its value.
+        final String events = "<Events xmlns=\"" + NS + "\">"
+                              + timed(1, "<Network><Deny><Outcome><Success>false</Success></Outcome></Deny></Network>")
+                              + timed(2, "<Authenticate><Action>Logon</Action><Outcome><Success>false</Success>"
+                                         + "</Outcome></Authenticate>")
+                              + timed(3, "<Network><Permit><Outcome><Permitted>true</Permitted></Outcome></Permit>"
+                                         + "</Network>")
+                              + timed(4, "<Network><Deny><Outcome><Success>true</Success></Outcome></Deny></Network>")
+                              + "</Events>";
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.builder()
+                        .name("event.outcome")
+                        .type("keyword")
+                        .source(FieldPlans.orElse("EventDetail/*/Outcome/Success",
+                                "EventDetail/Network/*/Outcome/Success"))
+                        .expression(PlannedField.OUTCOME)
+                        .build()));
+
+        final List<List<String>> planned = PlannedValues.of(plan, List.of(events)).written("event.outcome")
+                .perEvent();
+        final List<List<String>> indexed = new ArrayList<>();
+        for (final Map<String, Object> document : TemplateCheck.jsonXmlDocuments(IndexingFixtures.transform(
+                plan.xslt(), events))) {
+            final Object outcome = JsonValues.mapOrEmpty(document.get("event")).get("outcome");
+            indexed.add(outcome == null
+                    ? List.of()
+                    : List.of(((TemplateCheck.DocValue) outcome).text()));
+        }
+
+        assertThat(planned).containsExactly(List.of("failure"), List.of("failure"), List.of(), List.of("success"));
+        assertThat(indexed).isEqualTo(planned);
     }
 
     @Test

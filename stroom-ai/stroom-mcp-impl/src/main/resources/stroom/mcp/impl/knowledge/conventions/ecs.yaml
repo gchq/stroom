@@ -49,10 +49,10 @@ field_map:
   EventDetail/Network/*/Destination/HTTPMethod: {name: http.request.method, type: keyword}
   EventDetail/Network/*/ProcessName: {name: process.name, type: keyword}
   EventDetail/Network/*/Rule: {name: rule.name, type: keyword}
-  # A Network action's port written on its Device, its outcome, and the web request it carries (its Payload).
+  # A Network action's port written on its Device, and the web request it carries (its Payload). Its outcome is
+  # event.outcome's fallback, below.
   EventDetail/Network/*/Source/Device/Port: {name: source.port, type: long}
   EventDetail/Network/*/Destination/Device/Port: {name: destination.port, type: long}
-  EventDetail/Network/*/Outcome/Success: {name: event.outcome, type: keyword, value: "if (. = 'false') then 'failure' else 'success'"}
   EventDetail/Network/*/Outcome/Description: {name: event.reason, type: keyword}
   EventDetail/Network/*/Payload/Resource/URL: {name: url.original, type: keyword}
   EventDetail/Network/*/Payload/Resource/Referrer: {name: http.request.referrer, type: keyword}
@@ -152,11 +152,15 @@ field_map:
   EventDetail/TypeId: {name: event.code, type: keyword}
   EventDetail/Description: {name: message, type: text}
   # What happened, whichever the action element: its Action (else, for the many actions with none - View, Send,
-  # Create... - the event's TypeId: fallback is read where the event has no value at the path), and its Outcome (no
-  # Outcome is success in event-logging, so the field is left out rather than guessed). Its reason: the Outcome's
-  # Description, else its Reason.
+  # Create... - the event's TypeId: fallback is read where the event has no value at the path), and its Outcome's
+  # Success, else a Network action's, two levels below EventDetail (each event its own, so a feed of both keeps a
+  # failed logon's failure; the value expression is applied to either; no Outcome is success in event-logging, so
+  # the field is left out rather than guessed). Its reason: the Outcome's Description, else its Reason.
   EventDetail/*/Action: {name: event.action, type: keyword, fallback: EventDetail/TypeId}
-  EventDetail/*/Outcome/Success: {name: event.outcome, type: keyword, value: "if (. = 'false') then 'failure' else 'success'"}
+  EventDetail/*/Outcome/Success: {name: event.outcome, type: keyword, value: "if (. = 'false') then 'failure' else 'success'", fallback: EventDetail/Network/*/Outcome/Success}
+  # A Network action's Success alone, where an example template names each action's Outcome itself (the line above
+  # is then not read).
+  EventDetail/Network/*/Outcome/Success: {name: event.outcome, type: keyword, value: "if (. = 'false') then 'failure' else 'success'"}
   EventDetail/*/Outcome/Description: {name: event.reason, type: keyword}
   EventDetail/*/Outcome/Reason: {name: event.reason, type: keyword}
   EventDetail/*/Rule: {name: rule.name, type: keyword}
