@@ -43,6 +43,7 @@ import stroom.ai.impl.tools.indexing.IndexNamePatterns;
 import stroom.ai.impl.tools.indexing.IndexTemplates;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.TemplateMappings;
+import stroom.ai.impl.tools.indexing.UnreadValues;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.query.IndexSearches;
 import stroom.ai.impl.tools.query.IndexSearches.Found;
@@ -601,6 +602,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                             : counted.partial());
             expectedDocumentsSaid(found, counted, givenExpected);
             expectationsSaid(found, events);
+            valuesLeftOut(found, events);
             if (events != null) {
                 // What drop_when left out of the events read, by event type, for the user to check against the plan.
                 events.dropReport().ifPresent(report -> found.put("drop_when", report));
@@ -966,6 +968,33 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                 events == null || !events.any() || typeField == null
                         ? null
                         : events.eventTypes(typeField)));
+    }
+
+    // The values the Events read hold that the plan leaves out (UnreadValues): a field empty where another path that
+    // could feed it holds a value no field holds, and the paths no field reads. A finding for the user, never a
+    // failure: the user may have chosen one path.
+    private void valuesLeftOut(final Map<String, Object> found, final EventsExpectations.Sample events) {
+        if (events == null || !events.any()) {
+            return;
+        }
+        final UnreadValues.Result result = events.unreadValues(plans.conventions());
+        if (result.lost().isEmpty() && result.unread().isEmpty()) {
+            return;
+        }
+        final Map<String, Object> findings = new LinkedHashMap<>();
+        if (found.get("findings") instanceof final Map<?, ?> given) {
+            given.forEach((key, value) -> findings.put(String.valueOf(key), value));
+        }
+        if (!result.lost().isEmpty()) {
+            findings.put("values_no_field_holds", result.lostSaid());
+            findings.put("values_next", "Tell the user which values the index leaves out. Ask whether each field "
+                                        + "should also read that path where the event has nothing at its own path, "
+                                        + "or leave it, saying a change now means indexing again.");
+        }
+        if (!result.unread().isEmpty()) {
+            findings.put("paths_no_field_reads", result.unreadSaid());
+        }
+        found.put("findings", findings);
     }
 
     // A Lucene index's fields that aren't stored: a search reads them back empty.

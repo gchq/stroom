@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.fielddoc.FieldDocs;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.indexing.PlannedValues;
+import stroom.ai.impl.tools.indexing.UnreadValues;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamSummaries;
 import stroom.ai.impl.tools.validation.XsltExpressions;
@@ -575,6 +576,18 @@ class EventsExpectations {
                     ? ""
                     : "s")
                     : "");
+        }
+
+        /// The values the Events read hold that the plan leaves out ([UnreadValues]): a field empty where another path
+        /// that could feed it holds a value no field holds, and the paths no field reads, counted by events.
+        ///
+        /// @param profiles The field convention profiles, by name.
+        /// @return What the plan leaves out of the events read.
+        UnreadValues.Result unreadValues(final Map<String, Map<String, Object>> profiles) {
+            return UnreadValues.check(plan, parts.stream()
+                    .map(Part::values)
+                    .filter(values -> values.unreadable() == null)
+                    .toList(), profiles);
         }
 
         /// What `drop_when` leaves out of the events read, by their TypeId: the events read and those left out of

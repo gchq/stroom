@@ -915,6 +915,11 @@ class IndexPlans {
         return "`" + NullSafe.string(value).replace("`", "'").replace("|", "\\|").replace("\n", " ") + "`";
     }
 
+    /// @return The bundled field convention profiles, by name.
+    Map<String, Map<String, Object>> conventions() {
+        return IndexingHelpers.conventions(knowledge);
+    }
+
     /// @return The bundled ECS schema, or null if none is bundled.
     EcsSchema ecs() {
         return EcsSchema.from(knowledge).orElse(null);

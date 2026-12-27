@@ -12191,7 +12191,13 @@ saved from its plan, and different from what the plan generates (`IndexPlans.han
 the counts (`plan_left_out`), so `expected_documents` is then needed. `expected_documents` is needed only
 without a kept plan; one given that differs from Stroom's count is ignored, and `expected_documents` in the result
 says so. Otherwise the agent may pass the events check_events read (500) for streams of 2,457 records, and chase
-documents that were never missing. A time field empty in more than half the events read fails. With a kept plan,
+documents that were never missing. A time field empty in more than half the events read fails. `findings` holds, over the
+same events read (`UnreadValues`, as `draft_index_mapping`'s note), `values_no_field_holds`: each field empty where
+another path that could feed its name holds a value no field holds (e.g. `event.reason is empty in 412 of 1,000 events
+read that have a value at EventDetail/Authenticate/Outcome/Reason. No field holds it.`), with `values_next` asking the
+user whether the field should also read that path or leave it, a change now meaning indexing again; and
+`paths_no_field_reads`, every path holding a value no field reads, with the events read it is filled in, most first.
+Findings, never failures. With a kept plan,
 the planned fields are counted by event type (`TypePresence`; the type field is the plan's field read from
 `EventDetail/TypeId`, e.g. ECS `event.code`, stroom-flat `TypeId`; none: all together), by Elasticsearch with
 ES|QL (`STATS docs = COUNT(*), c0 = COUNT(*) WHERE f IS NOT NULL ... BY type`, over the core `ElasticEsql`, filtered

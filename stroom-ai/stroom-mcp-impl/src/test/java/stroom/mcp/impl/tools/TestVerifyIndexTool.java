@@ -733,6 +733,38 @@ class TestVerifyIndexTool {
     }
 
     @Test
+    void valuesTheEventsHoldThatNoFieldHoldsAreAFindingNotAFailure() {
+        onCluster();
+        final VerifyIndexTool planned = withPlanKept(FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp",
+                List.of(PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                        PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
+                        PlannedField.of("event.reason", "keyword", "EventDetail/Network/*/Outcome/Description")))
+                .withConvention("ecs", List.of()));
+        Mockito.when(world.processing.feeds.streamReader.readRecords(anyLong(), anyLong(), anyInt(),
+                        Mockito.nullable(String.class), anyInt()))
+                .thenReturn(new Records(List.of(event("alice", "<Authenticate><Outcome><Success>false</Success>"
+                                                               + "<Reason>Incorrect Password</Reason></Outcome>"
+                                                               + "</Authenticate>"),
+                        event("alice", "<Network><Deny><Outcome><Description>blocked</Description></Outcome></Deny>"
+                                       + "</Network>"), event("bob")), new Fetched("ACME", "Events", "", true, 3L,
+                        List.of(), List.of())));
+
+        final Map<String, Object> verified = callWith(planned, args(", \"pipeline_uuid\": \"p1\"")
+                .replace("\"expected_documents\": 3, ", ""), agreeing());
+
+        final Map<?, ?> findings = (Map<?, ?>) verified.get("findings");
+        assertThat(findings.get("values_no_field_holds")).isEqualTo(List.of("event.reason is empty in 1 of 3 events "
+                                                                            + "read that have a value at "
+                                                                            + "EventDetail/Authenticate/Outcome/Reason."
+                                                                            + " No field holds it."));
+        assertThat(String.valueOf(findings.get("values_next"))).contains("saying a change now means indexing again");
+        assertThat(findings.get("paths_no_field_reads")).isEqualTo(List.of(
+                "EventDetail/Authenticate/Outcome/Reason: 1 of 3 events read",
+                "EventDetail/Authenticate/Outcome/Success: 1 of 3 events read"));
+        assertThat(findings.containsKey("core_fields_mostly_empty")).isFalse();
+    }
+
+    @Test
     void withNoPlanKeptTheCountMustStillBeGiven() {
         onCluster();
 
@@ -833,9 +865,12 @@ class TestVerifyIndexTool {
 
     // verify_index with a plan kept for p1, its stepping refused so no hit is traced.
     private VerifyIndexTool withPlanKept() {
-        final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp", List.of(
+        return withPlanKept(FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
-                PlannedField.of("user.name", "keyword", "EventSource/User/Id"))).withConvention("ecs", List.of());
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id"))).withConvention("ecs", List.of()));
+    }
+
+    private VerifyIndexTool withPlanKept(final FieldPlan plan) {
         final IndexPlans plans = Mockito.spy(world.plans);
         Mockito.doReturn(Optional.of(plan)).when(plans).kept("p1");
         staleAs = plans;
@@ -851,8 +886,16 @@ class TestVerifyIndexTool {
     }
 
     private static String event(final String user) {
+        return event(user, null);
+    }
+
+    // An Event of the user given, recording the action given as its EventDetail's, if any.
+    private static String event(final String user, final String action) {
         return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-10-11T08:00:00.000Z"
                + "</TimeCreated></EventTime><EventSource><User><Id>" + user + "</Id></User></EventSource>"
+               + (action == null
+                ? ""
+                : "<EventDetail>" + action + "</EventDetail>")
                + "</Event></Events>";
     }
 
