@@ -98,8 +98,12 @@ expected:
   forbidden_types: [Unknown]
   unknown_at_most: 0
   type_ids: {min_distinct: 3}
-  paths: [EventTime/TimeCreated, EventSource/User/Id, EventSource/Client/IPAddress, EventDetail/Send/Source/User/Id,
-          EventDetail/Send/Destination/User/Id, EventDetail/Send/Destination/User/Domain]
+  # The sender's and recipient's addresses at their User's Id, or at its EmailAddress (where the translation writes an
+  # address, as the documents check below expects of Email.Recipient).
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventSource/Client/IPAddress,
+          "EventDetail/Send/Source/User/Id|EventDetail/Send/Source/User/EmailAddress",
+          "EventDetail/Send/Destination/User/Id|EventDetail/Send/Destination/User/EmailAddress",
+          EventDetail/Send/Destination/User/Domain]
   values:
     EventSource/User/Id: [alice, bob, chen]
     EventSource/Device/HostName: [smr-01, smr-02]
@@ -136,8 +140,10 @@ expected:
         Email.Recipient.Domain: keyword
       objects: [Email, Email.Sender, Email.Recipient]
       # Neither ECS's time field nor a second field for a path the example names (the flat profile's
-      # ClientIPAddress, the tool's own Send.* names for the sender and recipient).
-      absent: ["@timestamp", ClientIPAddress, user, Send.Source, Send.Destination]
+      # ClientIPAddress, the tool's own Send.*.User names for the sender and recipient users). Other Send.Source or
+      # Send.Destination names are acceptable: the relay host at Send/Source/Device/HostName, which the example has no
+      # name for, is named in the tool's style (Send.Source.HostName).
+      absent: ["@timestamp", ClientIPAddress, user, Send.Source.User, Send.Destination.User]
       # No field the example's prefixes name said to be named unlike the example.
       not_named_unlike: [Email.Sender, Email.Recipient, Send.Source.User, Send.Destination.User]
       # Every keyword field the template maps itself, the new ones (TypeId, System...) included, as the example maps
