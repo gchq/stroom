@@ -209,6 +209,24 @@ class TestTypePresence {
         assertThat(table).doesNotContainKey("unproven").containsEntry("filled_in_every_type", List.of("message"));
     }
 
+    @Test
+    void aValueOfSpacesIsHeldOnElasticsearchOnlyAndAnEmptyOneOnNeither() {
+        // Stroom's Lucene indexing trims each value and leaves out one left empty; Elasticsearch's leaves out only an
+        // empty value, so a value of spaces is held there and counted by IS NOT NULL. Counted as blank on both, the
+        // Elasticsearch presence check failed on a value the index rightly held.
+        final EventsExpectations.Sample sample = sample(List.of(event("4624", "  ", null, null),
+                event("4624", "", null, null), event("4624", "alice", null, null)));
+
+        final TypePresence.Row elastic = TypePresence.expected(sample, "event.code", List.of("user.name"), true)
+                .rows().get("4624");
+        final TypePresence.Row lucene = TypePresence.expected(sample, "event.code", List.of("user.name"), false)
+                .rows().get("4624");
+
+        assertThat(elastic.documents()).isEqualTo(3L);
+        assertThat(elastic.present("user.name")).isEqualTo(2L);
+        assertThat(lucene.present("user.name")).isEqualTo(1L);
+    }
+
     private Map<String, Object> check(final EventsExpectations.Sample sample, final Set<String> dropped) {
         return new TypePresence(searches, null).check(BuildToolCalls.context(), DASHBOARD, null, sample,
                 "event.code", TypePresence.fields(PLAN, null, List.of()), dropped);

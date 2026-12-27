@@ -12184,8 +12184,10 @@ by the streams' Stroom expression; its counts don't look streams up, so they are
 where it can be used, else by one grouped Stroom search (`count()` and `sum(if(isNull(${f}), 0, 1))` per field).
 Constants, StreamId and EventId are left out, as are a Lucene field that isn't stored and a field the index doesn't
 list. A check compares, over the events read, each event type's documents and each field's documents with a value
-with the events that hold one as the Events give them through the plan (dates and text too), exactly: a mismatch
-fails, one on a field in `dropped_fields` is noted. `by_type` is the same count over every document of the
+with the events that hold one as the Events give them through the plan (dates and text too), exactly, an event's
+value held as the index holds it (`TypePresence.expected`: Stroom's Lucene indexing trims each value and leaves out
+one left empty, so a value of spaces is held by none; Elasticsearch's leaves out only an empty value, so a value of
+spaces is held and found by `IS NOT NULL`; no indexing writes an empty string): a mismatch fails, one on a field in `dropped_fields` is noted. `by_type` is the same count over every document of the
 streams: the type list first, then a table (fields as rows, types as columns: `all`, a count, or `-`; the
 documents first) for the 8 commonest types and every type not among the events read, never dropping a rare one
 (`types_not_shown` counts the rest); fields filled in every type are listed, not tabled. Its `flags` are only a field

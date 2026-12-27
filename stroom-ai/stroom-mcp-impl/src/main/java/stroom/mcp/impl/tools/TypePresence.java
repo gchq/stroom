@@ -147,7 +147,7 @@ final class TypePresence {
         if (events == null || !events.any()) {
             return null;
         }
-        final Expected expected = expected(events, typeField, fields.queried());
+        final Expected expected = expected(events, typeField, fields.queried(), elastic != null);
         if (expected == null) {
             return null;
         }
@@ -383,10 +383,19 @@ final class TypePresence {
         return out;
     }
 
-    // Each type's events read, and those holding each field, as the Events hold them; null when the types can't be
-    // read from the Events.
-    static Expected expected(final EventsExpectations.Sample events, final String typeField,
-                             final List<String> fields) {
+    /// Each type's events read, and those holding each field, as the index holds them: Stroom's Lucene indexing
+    /// trims each value and leaves out one left empty, so a value of spaces only is held by none; Elasticsearch's
+    /// leaves out only an empty value, so a value of spaces is held (and found by `IS NOT NULL`).
+    ///
+    /// @param events        The events read.
+    /// @param typeField     The field holding each event's type, or null to count all together.
+    /// @param fields        The fields to count.
+    /// @param keepsSpaces   True for Elasticsearch, where a value of spaces only is held.
+    /// @return The rows, or null when the types can't be read from the Events.
+    static Expected expected(final EventsExpectations.Sample events,
+                             final String typeField,
+                             final List<String> fields,
+                             final boolean keepsSpaces) {
         final List<String> counted = new ArrayList<>();
         final List<String> notCounted = new ArrayList<>();
         for (final String field : fields) {
@@ -421,7 +430,9 @@ final class TypePresence {
                 final List<String> holding = counted.stream()
                         .filter(field -> {
                             final List<List<String>> perEvent = present.get(field);
-                            return at < perEvent.size() && perEvent.get(at).stream().anyMatch(v -> !v.isBlank());
+                            return at < perEvent.size() && perEvent.get(at).stream().anyMatch(value -> keepsSpaces
+                                    ? !value.isEmpty()
+                                    : !value.isBlank());
                         })
                         .toList();
                 rows.merge(type, Row.of(1, holding), Row::plus);

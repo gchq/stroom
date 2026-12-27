@@ -657,7 +657,7 @@ class EventsExpectations {
         /// @param typeField The field holding each event's type.
         /// @return The event types among the events read, as the index holds them; null when they can't be read.
         Set<String> eventTypes(final String typeField) {
-            final TypePresence.Expected expected = TypePresence.expected(this, typeField, List.of());
+            final TypePresence.Expected expected = TypePresence.expected(this, typeField, List.of(), false);
             return expected == null
                     ? null
                     : expected.rows().keySet();
