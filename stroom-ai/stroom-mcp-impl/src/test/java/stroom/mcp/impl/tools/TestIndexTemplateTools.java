@@ -64,6 +64,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -527,7 +528,7 @@ class TestIndexTemplateTools {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", ProposeIndexTemplateTool.PASTE));
 
         final Map<String, Object> result = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1",
-                "plan", plan().toJson()), user);
+                "plan", agreedPlan().toJson()), user);
 
         final String reviewId = Consent.reviewId(devTools);
         assertThat(beforeCommit(user.shown())).isEmpty();
@@ -543,11 +544,11 @@ class TestIndexTemplateTools {
 
         // The indexing XSLT changed since: the user confirms it again there.
         agreed("ecs-acme-v2", devTools, "older-xslt");
-        assertThat(String.valueOf(propose(args("plan", plan().toJson())).get("hint")))
+        assertThat(String.valueOf(propose(args("plan", agreedPlan().toJson())).get("hint")))
                 .contains("The indexing XSLT changed since it was agreed: check_index_template with reviewed='"
                           + reviewId + "'");
         // Given an example, or without_example: a template is built as asked.
-        assertThat(propose(args("plan", plan().toJson(), "without_example", true))).containsKey("dev_tools");
+        assertThat(propose(args("plan", agreedPlan().toJson(), "without_example", true))).containsKey("dev_tools");
     }
 
     @Test
@@ -579,7 +580,7 @@ class TestIndexTemplateTools {
         assertThat(check(args("template", devTools), unasked)).containsEntry("agreed", true)
                 .doesNotContainKey("status");
         assertThat(formsBeforeCommit(unasked)).isEmpty();
-        assertThat(String.valueOf(propose(args("plan", plan().toJson())).get("hint")))
+        assertThat(String.valueOf(propose(args("plan", agreedPlan().toJson())).get("hint")))
                 .doesNotContain("XSLT changed");
 
         // C, never agreed: changed since, and shown for review again.
@@ -587,7 +588,7 @@ class TestIndexTemplateTools {
         assertThat(agreementProblem()).hasValueSatisfying(problem -> assertThat(problem)
                 .contains("The indexing XSLT changed since index template 'ecs-acme-v2' was agreed"));
         assertThat(check(args("template", devTools))).containsEntry("status", "needs_review");
-        assertThat(String.valueOf(propose(args("plan", plan().toJson())).get("hint")))
+        assertThat(String.valueOf(propose(args("plan", agreedPlan().toJson())).get("hint")))
                 .contains("The indexing XSLT changed since it was agreed");
     }
 
@@ -618,6 +619,110 @@ class TestIndexTemplateTools {
 
         assertThat(again).containsEntry("agreed", true).doesNotContainKey("status");
         assertThat(beforeCommit(user.shown())).isEmpty();
+        // Built from the example, not from the plan alone: rebuilt from the example as before.
+        assertThat(agreedBlock()).doesNotContainKey(IndexTemplateAgreements.FROM_PLAN);
+    }
+
+    @Test
+    void testATemplateAgreedFromThePlanIsBuiltAgainOnceThePlanChanges() {
+        // Agreed from the plan alone; the plan is then drafted again with the vendor's fields under another name, and
+        // the indexing XSLT saved from it: the template is built again and put to the user, not the old one kept.
+        indexingCode("<xsl:stylesheet>A</xsl:stylesheet>");
+        final ProposeIndexTemplateTool tool = proposeTool();
+        tool.setConsent(world.feeds.consent);
+        final BuildToolCalls.FormUser first = BuildToolCalls.user(Map.of("value", true));
+        assertThat(run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1", "plan",
+                vendorPlan("netscaler").toJson(), "without_example", true), first)).containsEntry("agreed", true);
+        assertThat(agreedBlock()).containsEntry(IndexTemplateAgreements.FROM_PLAN, true);
+
+        indexingCode("<xsl:stylesheet>B</xsl:stylesheet>");
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+        final Map<String, Object> rebuilt = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid",
+                "p1", "plan", vendorPlan("citrix_adc").toJson()), user);
+
+        assertThat(rebuilt).doesNotContainKey("status").containsEntry("agreed", true);
+        // Not asked again for an example: only the new template's commit form, which approves it.
+        assertThat(user.shown()).singleElement().asString().startsWith(COMMIT_QUESTION);
+        assertThat((List<?>) rebuilt.get("notes")).anySatisfy(note -> assertThat(String.valueOf(note))
+                .startsWith("built again: the field plan changed since index template 'ecs-acme-v2' was agreed")
+                .contains("plan fields it doesn't map: citrix_adc.vserver")
+                .contains("fields it maps that the plan no longer has: netscaler.vserver"));
+        assertThat(String.valueOf(agreedBlock().get("dev_tools"))).contains("citrix_adc").doesNotContain("netscaler");
+        assertThat(agreedBlock()).containsEntry(IndexTemplateAgreements.FROM_PLAN, true);
+    }
+
+    @Test
+    void testATemplateAgreedFromThePlanIsNotPutAgainWhileThePlanIsUnchanged() {
+        indexingCode("<xsl:stylesheet>A</xsl:stylesheet>");
+        final FieldPlan plan = vendorPlan("netscaler");
+        assertThat(propose(args("plan", plan.toJson(), "without_example", true),
+                BuildToolCalls.user(Map.of("value", true)))).containsEntry("agreed", true);
+        final String devTools = String.valueOf(agreedBlock().get("dev_tools"));
+
+        // The XSLT saved again with other code, from the same plan: the same template, confirmed again as today.
+        indexingCode("<xsl:stylesheet>B</xsl:stylesheet>");
+        final BuildToolCalls.FormUser changedCode = BuildToolCalls.user(Map.of("value", true));
+        final Map<String, Object> again = propose(args("plan", plan.toJson()), changedCode);
+        assertThat(again).containsEntry("status", "already_agreed");
+        assertThat(String.valueOf(again.get("hint"))).contains("The indexing XSLT changed since it was agreed");
+        assertThat(changedCode.shown()).isEmpty();
+
+        // Reverted to the agreed code: agreed already, nothing asked.
+        indexingCode("<xsl:stylesheet>A</xsl:stylesheet>");
+        final BuildToolCalls.FormUser reverted = BuildToolCalls.user(Map.of("value", true));
+        final Map<String, Object> back = propose(args("plan", plan.toJson()), reverted);
+        assertThat(back).containsEntry("status", "already_agreed");
+        assertThat(String.valueOf(back.get("hint"))).doesNotContain("XSLT changed");
+        assertThat(reverted.shown()).isEmpty();
+        assertThat(agreedBlock()).containsEntry("dev_tools", devTools);
+    }
+
+    @Test
+    void testATemplateFromThePlanTheUserCommittedTheirOwnInPlaceOfIsNotBuiltAgain() {
+        final Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put(IndexTemplateAgreements.FROM_PLAN, true);
+        extra.put(TemplateReviews.COMMITTED_AS, "their-acme");
+        agreed("ecs-acme-v2", vendorDevTools("netscaler"), XsltCode.digest(), extra);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> result = propose(args("plan", vendorPlan("citrix_adc").toJson()), user);
+
+        assertThat(result).containsEntry("status", "already_agreed").doesNotContainKey("dev_tools");
+        assertThat(user.shown()).isEmpty();
+    }
+
+    @Test
+    void testAnAgreedTemplateThePlanNoLongerFitsIsToBeBuiltAgainNamingTheFields() {
+        // Agreed with no record of how it was built: not built again, but the hint and the indexing gate name the
+        // fields the plan and the template differ on, and point at propose_index_template.
+        agreed("ecs-acme-v2", vendorDevTools("netscaler"), "older-xslt");
+        final Map<String, Object> result = propose(args("plan", vendorPlan("citrix_adc").toJson()));
+
+        assertThat(result).containsEntry("status", "already_agreed");
+        assertThat(String.valueOf(result.get("hint")))
+                .contains("the field plan changed since: plan fields it doesn't map: citrix_adc.vserver; fields it "
+                          + "maps that the plan no longer has: netscaler.vserver")
+                .contains(ToolName.PROPOSE_INDEX_TEMPLATE.id() + " with without_example=true")
+                .doesNotContain(ToolName.CHECK_INDEX_TEMPLATE.id());
+
+        indexingCode("<xsl:stylesheet>B</xsl:stylesheet>", vendorPlan("citrix_adc"));
+        assertThat(agreementProblem()).hasValueSatisfying(problem -> assertThat(problem)
+                .contains("the field plan changed since (plan fields it doesn't map: citrix_adc.vserver)")
+                .contains(ToolName.PROPOSE_INDEX_TEMPLATE.id() + " pipeline_uuid=p1")
+                .doesNotContain("netscaler.vserver"));
+        // The plan it writes is the template's: confirmed again as before.
+        indexingCode("<xsl:stylesheet>B</xsl:stylesheet>", vendorPlan("netscaler"));
+        assertThat(agreementProblem()).hasValueSatisfying(problem -> assertThat(problem)
+                .contains("check_index_template with it"));
+    }
+
+    @Test
+    void testManyDifferingFieldsAreNamedOnlyAFew() {
+        final List<String> names = IntStream.rangeClosed(1, 11).mapToObj(i -> "f" + i).toList();
+        final IndexTemplateAgreements.FieldDrift drift = new IndexTemplateAgreements.FieldDrift(names, List.of());
+
+        assertThat(drift.describe()).isEqualTo("plan fields it doesn't map: f1, f2, f3, f4, f5, f6, f7, f8 and 3 more");
+        assertThat(IndexTemplateAgreements.FieldDrift.NONE.isEmpty()).isTrue();
     }
 
     @Test
@@ -1205,6 +1310,14 @@ class TestIndexTemplateTools {
 
     // A template agreed for the pipeline, as TemplateReviews keeps it.
     private void agreed(final String index, final String devTools, final String xslt) {
+        agreed(index, devTools, xslt, Map.of());
+    }
+
+    // A template agreed for the pipeline, as TemplateReviews keeps it, with more kept.
+    private void agreed(final String index,
+                        final String devTools,
+                        final String xslt,
+                        final Map<String, Object> extra) {
         final Map<String, Object> agreed = new LinkedHashMap<>();
         agreed.put("name", index);
         agreed.put("index", index);
@@ -1213,15 +1326,23 @@ class TestIndexTemplateTools {
         agreed.put("xslt", xslt);
         agreed.put("agreed", "2026-12-06T09:00:00Z");
         agreed.put("dev_tools", devTools);
+        agreed.putAll(extra);
         world.world.docs.put(P1.getUuid(), world.pipelineDoc(P1.getUuid()).copy()
                 .description(KeptMapping.withAgreedTemplate("Indexes Acme.", agreed)).build());
     }
 
     // The indexing pipeline p1 running an XSLT of this code.
     private void indexingCode(final String code) {
+        indexingCode(code, null);
+    }
+
+    // The indexing pipeline p1 running an XSLT of this code, saved from this plan (null for none kept).
+    private void indexingCode(final String code, final FieldPlan plan) {
         final DocRef xslt = new DocRef(XsltDoc.TYPE, "ix", "Acme indexing");
         world.world.docs.put(xslt.getUuid(), XsltDoc.builder().uuid(xslt.getUuid()).name(xslt.getName())
-                .version("v0").data(code).build());
+                .version("v0").data(code).description(plan == null
+                        ? null
+                        : KeptMapping.withMapping("", "index", plan.toJson())).build());
         world.layers(P1.getUuid(), world.layer(P1.getUuid(), "xsltFilter", "XSLTFilter", "elasticIndexingFilter",
                         "ElasticIndexingFilter")
                 .property("xsltFilter", "xslt", xslt)
@@ -1234,6 +1355,40 @@ class TestIndexTemplateTools {
         destination.put("index name", "ecs-acme-v2");
         destination.put("cluster", "ES_DEV");
         return world.agreements.agreementProblem(world.pipelineDoc(P1.getUuid()), destination);
+    }
+
+    // The template agreed from the plan, as KeptMapping keeps it.
+    private Map<String, Object> agreedBlock() {
+        return KeptMapping.readAgreedTemplate(description()).orElseThrow();
+    }
+
+    // A plan whose template fits the documents written, with a vendor's own field under its namespace.
+    private FieldPlan vendorPlan(final String namespace) {
+        documents = withoutSourceIp();
+        return FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
+                PlannedField.of("event.outcome", "keyword", "EventDetail/Authenticate/Outcome/Success"),
+                PlannedField.of(namespace + ".vserver", "keyword", "EventDetail/Data[@Name='vserver']/@Value")));
+    }
+
+    // The request of the template built from the vendor's plan alone.
+    @SuppressWarnings("unchecked")
+    private String vendorDevTools(final String namespace) {
+        return IndexTemplates.devTools("ecs-acme-v2", (Map<String, Object>) vendorPlan(namespace)
+                .withIndexName("ecs-acme-v2").elasticTemplate("ecs-acme-v2", null, true, ecs()).get("body"));
+    }
+
+    // The plan the good template maps, by name.
+    private static FieldPlan agreedPlan() {
+        return FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
+                PlannedField.of("source.ip", "keyword", "EventSource/Device/IPAddress"),
+                PlannedField.of("host.name", "keyword", "EventSource/Device/HostName"),
+                PlannedField.of("event.outcome", "keyword", "EventDetail/Authenticate/Outcome/Success")));
     }
 
     private static FieldPlan plan() {

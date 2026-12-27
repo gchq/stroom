@@ -21,8 +21,14 @@ import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.indexing.EcsSchema;
+import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.IndexTemplates;
 import stroom.ai.impl.tools.indexing.IndexTemplates.NamedTemplate;
+import stroom.ai.impl.tools.indexing.PlannedField;
+import stroom.ai.impl.tools.indexing.TemplateMappings;
+import stroom.ai.impl.tools.instructions.AgentKnowledge;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -40,6 +46,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /// The Elasticsearch index template agreed with the user for an indexing pipeline: kept in the pipeline's description,
@@ -65,9 +72,16 @@ class IndexTemplateAgreements {
     /// How many digests of agreed code are kept with a template, the last one included: enough for a few
     /// reverts, while the description stays small.
     static final int KEPT_DIGESTS = 10;
+    /// The agreed template's key for whether it was built from the field plan alone (no example): such a template
+    /// is built again from the plan once the plan changes.
+    static final String FROM_PLAN = "from_plan";
+    /// How many field names of each kind a change of plan names.
+    static final int NAMED_FIELDS = 8;
 
     private final PipelineShapes pipelineShapes;
     private final DocumentAccess documentAccess;
+    // Bundles the ECS schema, for the fields ecs@mappings maps; none in tests that make this themselves.
+    private AgentKnowledge knowledge;
 
     /// @param pipelineShapes Reads a pipeline as Stroom runs it.
     /// @param documentAccess Reads its XSLTs and its description, as the user.
@@ -75,6 +89,14 @@ class IndexTemplateAgreements {
     IndexTemplateAgreements(final PipelineShapes pipelineShapes, final DocumentAccess documentAccess) {
         this.pipelineShapes = pipelineShapes;
         this.documentAccess = documentAccess;
+    }
+
+    /// Bundles the ECS schema (set by injection; none in tests that make this themselves).
+    ///
+    /// @param knowledge The agent's bundled knowledge.
+    @Inject
+    void setKnowledge(final AgentKnowledge knowledge) {
+        this.knowledge = knowledge;
     }
 
     /// @param pipelineUuid A pipeline.
@@ -140,6 +162,22 @@ class IndexTemplateAgreements {
                                + "ready for promotion.");
         }
         if (!agreedDigests(agreed).contains(indexingXsltDigest(pipeline.getUuid()))) {
+            // Only the plan's fields the template doesn't map: an index fed by several pipelines has a template
+            // holding the other pipelines' fields too.
+            final FieldDrift drift = keptPlan(pipeline.getUuid())
+                    .map(plan -> fieldDrift(plan, agreedBody(agreed),
+                            JsonValues.strings(agreed.get(TemplateReviews.COMPONENT_REQUESTS)), ecs()))
+                    .orElse(FieldDrift.NONE)
+                    .unmappedOnly();
+            if (!drift.isEmpty()) {
+                return Optional.of("The indexing XSLT changed since index template '" + agreed.get("name") + "' was "
+                                   + "agreed, and the field plan changed since (" + drift.describe() + "). Build the "
+                                   + "template again: " + ToolName.PROPOSE_INDEX_TEMPLATE.id() + " pipeline_uuid="
+                                   + pipeline.getUuid() + " (example_template= the user's example, if it came from "
+                                   + "one), and the user agrees the new one (or, if the user says the template on the "
+                                   + "cluster is theirs and fits, call " + GOING_ON_WITH_THEIRS + ", which they "
+                                   + "confirm in a form).");
+            }
             final String devTools = NullSafe.string(NullSafe.get(agreed.get("dev_tools"), String::valueOf));
             return Optional.of("The indexing XSLT changed since index template '" + agreed.get("name") + "' was "
                                + "agreed: check_index_template with it (and its component templates "
@@ -188,6 +226,109 @@ class IndexTemplateAgreements {
         } else {
             agreed.put(EARLIER_XSLTS, new ArrayList<>(earlier));
         }
+    }
+
+    /// The fields an agreed template and the current field plan differ on, by name: the plan's fields neither the
+    /// template nor its component templates map (nor ecs@mappings, where it composes that), and the fields the
+    /// template maps that the plan no longer has. A discovery plan, whose fields Elasticsearch maps as they come, has
+    /// none.
+    ///
+    /// @param plan              The current field plan.
+    /// @param agreedBody        The agreed template's body (empty for none).
+    /// @param componentRequests The component templates it composes, as kept with it (Dev Tools requests).
+    /// @param ecs               The Elastic Common Schema, or null (then nothing is said to be unmapped where the
+    ///                          template composes ecs@mappings).
+    /// @return The fields they differ on.
+    static FieldDrift fieldDrift(final FieldPlan plan,
+                                 final Map<String, Object> agreedBody,
+                                 final List<String> componentRequests,
+                                 final EcsSchema ecs) {
+        if (plan == null || plan.discovery() != null || !NullSafe.hasEntries(agreedBody)) {
+            return FieldDrift.NONE;
+        }
+        final List<PlannedField> leaves = plan.leafFields();
+        final Set<String> planned = leaves.stream().map(PlannedField::name).collect(Collectors.toSet());
+        final List<String> dynamic = leaves.stream().filter(PlannedField::isDynamic).map(PlannedField::name).toList();
+        final Set<String> own = mappedFields(agreedBody);
+        final Set<String> covered = new TreeSet<>(own);
+        for (final String request : NullSafe.list(componentRequests)) {
+            try {
+                covered.addAll(mappedFields(IndexTemplates.parseTemplate(request).body()));
+            } catch (final IllegalArgumentException e) {
+                // A component that won't parse maps nothing that can be told.
+            }
+        }
+        final boolean ecsComponent = JsonValues.strings(agreedBody.get("composed_of"))
+                .contains(FieldPlans.ECS_COMPONENT);
+        final List<String> unmapped = leaves.stream()
+                .filter(field -> !field.isDynamic() && !covered.contains(field.name()))
+                .filter(field -> !ecsComponent || (ecs != null && !ecs.leftToComponent(field.name(), field.type())))
+                .map(PlannedField::name)
+                .distinct()
+                .sorted()
+                .toList();
+        final List<String> unplanned = own.stream()
+                .filter(name -> !planned.contains(name))
+                .filter(name -> dynamic.stream().noneMatch(parent -> name.startsWith(parent + ".")))
+                .sorted()
+                .toList();
+        return new FieldDrift(unmapped, unplanned);
+    }
+
+    /// @param agreed The agreed template as kept in a pipeline's description.
+    /// @return Its body, read from its request; empty when it has none, or it won't parse.
+    static Map<String, Object> agreedBody(final Map<String, Object> agreed) {
+        final String devTools = JsonValues.text(agreed.get("dev_tools"));
+        if (devTools.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return IndexTemplates.parseTemplate(devTools).body();
+        } catch (final IllegalArgumentException e) {
+            return Map.of();
+        }
+    }
+
+    /// @param kept     The agreed template as kept in a pipeline's description.
+    /// @param devTools A template's request.
+    /// @return True if the request is the kept template's, however it is laid out.
+    static boolean sameRequest(final Map<String, Object> kept, final String devTools) {
+        return !kept.isEmpty() && request(kept).equals(request(Map.of("dev_tools", NullSafe.string(devTools))));
+    }
+
+    // The fields a template's own mapping gives a type, by path: no objects holding others.
+    private static Set<String> mappedFields(final Map<String, Object> body) {
+        final Set<String> paths = TemplateMappings.readMappingFields(body).keySet();
+        return paths.stream()
+                .filter(path -> paths.stream().noneMatch(other -> other.startsWith(path + ".")))
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    // The field plan kept with the pipeline's indexing XSLT: what its code was saved from.
+    private Optional<FieldPlan> keptPlan(final String pipelineUuid) {
+        try {
+            for (final TranslationDoc entry : pipelineShapes.merged(pipelineUuid).translationDocs(pipelineUuid)) {
+                if (XsltDoc.TYPE.equals(entry.doc().getType())) {
+                    final Optional<FieldPlan> plan = documentAccess.read(entry.doc(), XsltDoc.class)
+                            .flatMap(xslt -> KeptMapping.readMapping(xslt.getDescription()))
+                            .filter(kept -> "index".equals(kept.kind()))
+                            .map(kept -> FieldPlan.fromJson(kept.payload()));
+                    if (plan.isPresent()) {
+                        return plan;
+                    }
+                }
+            }
+        } catch (final RuntimeException e) {
+            // No plan to compare with: the agreement is judged by its code alone.
+        }
+        return Optional.empty();
+    }
+
+    // The Elastic Common Schema, where it is bundled.
+    private EcsSchema ecs() {
+        return knowledge == null
+                ? null
+                : EcsSchema.from(knowledge).orElse(null);
     }
 
     // Whether two agreements are of the same template, for the same index and cluster.
@@ -241,5 +382,50 @@ class IndexTemplateAgreements {
     /// @return It, if the user can read it.
     Optional<PipelineDoc> pipeline(final String pipelineUuid) {
         return documentAccess.read(new DocRef(PipelineDoc.TYPE, pipelineUuid), PipelineDoc.class);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The fields an agreed template and the current field plan differ on ([#fieldDrift]).
+    ///
+    /// @param unmapped  The plan's fields the template doesn't map, sorted.
+    /// @param unplanned The fields the template maps that the plan no longer has, sorted.
+    record FieldDrift(List<String> unmapped, List<String> unplanned) {
+
+        /// None.
+        static final FieldDrift NONE = new FieldDrift(List.of(), List.of());
+
+        /// @return True if they differ on no field.
+        boolean isEmpty() {
+            return unmapped.isEmpty() && unplanned.isEmpty();
+        }
+
+        /// @return The plan's fields the template doesn't map only.
+        FieldDrift unmappedOnly() {
+            return new FieldDrift(unmapped, List.of());
+        }
+
+        /// @return The fields, a few of each kind named, e.g. `plan fields it doesn't map: citrix_adc.vserver; fields
+        /// it maps that the plan no longer has: netscaler.vserver`.
+        String describe() {
+            final List<String> parts = new ArrayList<>();
+            if (!unmapped.isEmpty()) {
+                parts.add("plan fields it doesn't map: " + named(unmapped));
+            }
+            if (!unplanned.isEmpty()) {
+                parts.add("fields it maps that the plan no longer has: " + named(unplanned));
+            }
+            return String.join("; ", parts);
+        }
+
+        // The first few names, and how many more.
+        private static String named(final List<String> names) {
+            final String first = String.join(", ", names.subList(0, Math.min(NAMED_FIELDS, names.size())));
+            return names.size() > NAMED_FIELDS
+                    ? first + " and " + (names.size() - NAMED_FIELDS) + " more"
+                    : first;
+        }
     }
 }

@@ -39,6 +39,7 @@ import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.IndexingHelpers.TemplateTarget;
 import stroom.ai.impl.tools.indexing.TemplateCheck;
 import stroom.ai.impl.tools.indexing.TemplateMappings;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamSummaries;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.ai.shared.AiToolCategory;
@@ -294,7 +295,6 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                                   + "(plan=...)");
         }
         plan = plans.withConvention(plan, pipelineUuid);
-        final EcsSchema ecs = plans.ecs();
         final Map<String, Object> destination = pipelines.destination(pipelineUuid);
         final String index = String.valueOf(destination.get("index name"));
         buildIndexes.requireSameIndex(pipelineUuid, index);
@@ -309,6 +309,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         final Optional<String> existing = production.isPresent()
                 ? production
                 : ExistingIndexes.warning(existingIndexes.check(destination), destination);
+        final EcsSchema ecs = plans.ecs();
         final String given = rawArg(call, EXAMPLE_TEMPLATE_ARG);
         final boolean givenTemplate = !withoutExample && !NullSafe.isBlankString(given)
                                       && IndexExamples.isTemplate(given);
@@ -316,22 +317,35 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             // Kept in a doc named for the build's feed, as draft_index_mapping keeps one: with no feed yet, refused
             // first.
             examples.requireFeedOf(pipelineUuid);
-        } else if (!withoutExample && NullSafe.isBlankString(given)
+        }
+        // A template agreed from the plan alone is built again from the current plan: the same one stays agreed, and
+        // one the plan changed is put to the user again.
+        TemplateReviews.Agreed rebuilding = null;
+        if (!givenTemplate && !withoutExample && NullSafe.isBlankString(given)
                    && examples.keptExample(pipelineUuid, List.of(index, NullSafe.string(plan.indexName()))).isEmpty()) {
             // A template agreed for this index answers whether the user has an example: they aren't asked again.
             final Optional<TemplateReviews.Agreed> agreed = reviews.agreedFor(pipelineUuid, destination);
-            if (agreed.isPresent()) {
+            if (agreed.isPresent() && agreed.get().fromPlan()) {
+                rebuilding = agreed.get();
+            } else if (agreed.isPresent()) {
                 return alreadyAgreed(agreed.get(), index, destination, existing, streamIds,
-                        context.links().documentTarget(new DocRef(PipelineDoc.TYPE, pipelineUuid)));
+                        context.links().documentTarget(new DocRef(PipelineDoc.TYPE, pipelineUuid)),
+                        IndexTemplateAgreements.fieldDrift(plan, agreed.get().body(),
+                                agreed.get().componentRequests(), ecs));
+            } else {
+                // The user would be asked for an example to paste, which is kept in a doc named for the build's feed:
+                // with no feed yet, refused first, before any form.
+                examples.requireFeedOf(pipelineUuid);
             }
-            // The user would be asked for an example to paste, which is kept in a doc named for the build's feed: with
-            // no feed yet, refused first, before any form.
-            examples.requireFeedOf(pipelineUuid);
         }
         final TemplateTarget target = IndexingHelpers.templateTarget(index);
-        final String name = NullSafe.nonBlankStringElse(templateName, target.name());
+        final String name = NullSafe.nonBlankStringElse(templateName, rebuilding != null
+                ? rebuilding.name()
+                : target.name());
         final FieldPlan forIndex = plan.withIndexName(target.indexName());
-        Map<String, Object> body = body(forIndex.elasticTemplate(name, priority, true, ecs));
+        Map<String, Object> body = body(forIndex.elasticTemplate(name, priority != null || rebuilding == null
+                ? priority
+                : agreedPriority(rebuilding), true, ecs));
         List<String> notes = new ArrayList<>();
         Map<String, Map<String, Object>> components = new LinkedHashMap<>();
         final TemplatePipelines.ComponentChoices choices = pipelines.componentChoices(context, pipelineUuid,
@@ -410,10 +424,11 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         // after the review isn't asked again whether the user has one.
         final boolean reviewedFromPlan = example == null && reviewed != null;
         final Optional<String> exampleAnswer = example == null && !withoutExample && !reviewedFromPlan
+                                             && rebuilding == null
                 ? askForExample(call, context)
                 : Optional.empty();
         // The user has none (said in the form): built from the plan, and they confirm it as shown.
-        final boolean fromPlan = withoutExample || reviewedFromPlan
+        final boolean fromPlan = withoutExample || reviewedFromPlan || rebuilding != null
                                  || exampleAnswer.filter(NO_EXAMPLE::equals).isPresent();
         if (example == null && !fromPlan) {
             // No template to commit yet: one handed out now would be applied to the cluster without the user's
@@ -460,6 +475,10 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             planNotes.addAll(built.notes());
             filled.note().ifPresent(planNotes::add);
         }
+        if (rebuilding != null && plan.discovery() == null && sameAsAgreed(rebuilding, name, body, components)) {
+            return alreadyAgreed(rebuilding, index, destination, existing, streamIds, link,
+                    IndexTemplateAgreements.FieldDrift.NONE);
+        }
         inputs.requireInput(pipelineUuid, streamIds, plan);
         progress.say("Stepping up to " + RECORDS + " records of the indexing pipeline for the documents it writes");
         final TemplatePipelines.Documents documents = pipelines.documents(context, pipelineUuid, streamIds, RECORDS,
@@ -471,6 +490,10 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                     plan.discovery().timestampField());
             body = stream.body();
             timeNote = stream.note();
+            if (rebuilding != null && sameAsAgreed(rebuilding, name, body, components)) {
+                return alreadyAgreed(rebuilding, index, destination, existing, streamIds, link,
+                        IndexTemplateAgreements.FieldDrift.NONE);
+            }
         }
         final Map<String, Object> composed = TemplateMappings.compose(body, components).body();
         // An index name with variables: the template is checked to cover each index the plan says it writes to.
@@ -479,6 +502,9 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         if (example == null) {
             notes = new ArrayList<>();
             notes.add("built from the field plan alone: the user has no example index template");
+            if (rebuilding != null) {
+                notes.add(rebuilt(rebuilding, plan, ecs));
+            }
             if (timeNote != null) {
                 notes.add(timeNote);
             }
@@ -513,7 +539,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         }
         final TemplateReviews.Agreement gate = reviews.agree(call, context, ToolName.PROPOSE_INDEX_TEMPLATE.id(),
                 pipelineUuid, destination, name,
-                body, components, TemplateReviews.notesOf(result), reviewed);
+                body, components, TemplateReviews.notesOf(result), reviewed, example == null);
         if (gate.round().isPresent()) {
             return TemplateReviews.asking(gate.round().get(), result);
         }
@@ -548,13 +574,17 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
 
     // A template already agreed for the index, and no example given or kept: not asked for one again. The agent is
     // pointed at check_index_template, which checks the agreed template against what the pipeline writes now (and,
-    // where the indexing XSLT changed, has the user confirm it again), as the review and agreement go.
+    // where the indexing XSLT changed, has the user confirm it again), as the review and agreement go. Where the
+    // current field plan has fields it doesn't map, or it maps fields the plan no longer has, it is to be built
+    // again instead: checked against what the pipeline writes, the old template would still pass under dynamic
+    // mapping.
     private static Map<String, Object> alreadyAgreed(final TemplateReviews.Agreed agreed,
                                                      final String index,
                                                      final Map<String, Object> destination,
                                                      final Optional<String> existing,
                                                      final List<Long> streamIds,
-                                                     final String link) {
+                                                     final String link,
+                                                     final IndexTemplateAgreements.FieldDrift drift) {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", "already_agreed");
         result.put("template_name", agreed.name());
@@ -566,6 +596,14 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         }
         result.put("review_id", agreed.reviewId());
         result.put("pipeline_link", link);
+        if (!drift.isEmpty()) {
+            result.put("hint", "Index template '" + agreed.name() + "' is agreed for this index, but the field plan "
+                               + "changed since: " + drift.describe() + ". Build it again from the current plan: "
+                               + ToolName.PROPOSE_INDEX_TEMPLATE.id() + " with without_example=true, or "
+                               + "example_template= the user's example if it came from one; the user agrees the new "
+                               + "one.");
+            return result;
+        }
         final String check = ToolName.CHECK_INDEX_TEMPLATE.id() + " with reviewed='" + agreed.reviewId()
                              + "' and events_stream_ids=" + streamIds;
         result.put("hint", "Index template '" + agreed.name() + "' is already agreed for this index and kept with "
@@ -579,6 +617,34 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                            + " with example_template= their "
                            + "example, or without_example=true if they have none.");
         return result;
+    }
+
+    // Whether the template built again from the plan is the one agreed: the same name, body and component templates.
+    private static boolean sameAsAgreed(final TemplateReviews.Agreed agreed,
+                                        final String name,
+                                        final Map<String, Object> body,
+                                        final Map<String, Map<String, Object>> components) {
+        return agreed.name().equals(name)
+               && ToolJson.dumpsSortedKeys(agreed.body()).equals(ToolJson.dumpsSortedKeys(body))
+               && agreed.components().stream().sorted().toList()
+                       .equals(components.keySet().stream().sorted().toList());
+    }
+
+    // The priority the agreed template was given (none given now keeps it), or null for none.
+    private static Long agreedPriority(final TemplateReviews.Agreed agreed) {
+        return agreed.body().get("priority") instanceof final Number number
+                ? number.longValue()
+                : null;
+    }
+
+    // The note on a template agreed from the plan and built again because the plan changed: what changed.
+    private static String rebuilt(final TemplateReviews.Agreed agreed, final FieldPlan plan, final EcsSchema ecs) {
+        final IndexTemplateAgreements.FieldDrift drift = IndexTemplateAgreements.fieldDrift(plan, agreed.body(),
+                agreed.componentRequests(), ecs);
+        return "built again: the field plan changed since index template '" + agreed.name() + "' was agreed"
+               + (drift.isEmpty()
+                ? ""
+                : " (" + drift.describe() + ")");
     }
 
     // Whether the user has an example, asked in a form (otherwise the agent asks in prose "until the user says they

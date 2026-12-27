@@ -137,6 +137,8 @@ class TemplateReviews {
     /// @param components     The component templates it composes, by name.
     /// @param notes          What the template's parts came from, shown under it.
     /// @param reviewed       The review id given, or null.
+    /// @param fromPlan       True if the template was built from the field plan alone (no example): kept with it,
+    ///                       so a later plan change builds it again.
     /// @return The round to return (needs_review where no form can be asked, changes_asked where the user typed what
     /// to change), else the answer to whether it is committed, where the form asked it.
     /// @throws ToolRefusal if the pipeline isn't the build's own, or the user declines.
@@ -149,7 +151,8 @@ class TemplateReviews {
                                         final Map<String, Object> body,
                                         final Map<String, ?> components,
                                         final List<String> notes,
-                                        final Object reviewed) {
+                                        final Object reviewed,
+                                        final boolean fromPlan) {
         final PipelineDoc doc = pipelineDocs.read(pipelineUuid);
         guard.checkInBuild(context.session(), new DocRef(PipelineDoc.TYPE, doc.getUuid(), doc.getName()));
         final String devTools = IndexTemplates.devTools(name, body);
@@ -216,6 +219,12 @@ class TemplateReviews {
         agreed.put(COMPONENT_REQUESTS, IndexExamples.asRequests(composedComponents(body, components)));
         agreed.put("agreed", clock.get().truncatedTo(ChronoUnit.SECONDS).toString());
         agreed.put("dev_tools", devTools);
+        // The template built from the plan, confirmed again as it is (check_index_template with its review id),
+        // stays one built from the plan.
+        if (fromPlan || (JsonValues.truthy(kept.get(IndexTemplateAgreements.FROM_PLAN))
+                         && IndexTemplateAgreements.sameRequest(kept, devTools))) {
+            agreed.put(IndexTemplateAgreements.FROM_PLAN, true);
+        }
         IndexTemplateAgreements.putDigests(kept, agreed, digest);
         pipelineDocs.write(doc.copy().description(KeptMapping.withAgreedTemplate(doc.getDescription(), agreed))
                 .build());
@@ -308,10 +317,15 @@ class TemplateReviews {
         memory.showTemplate(devTools);
         final boolean xsltChanged = !IndexTemplateAgreements.agreedDigests(kept)
                 .contains(agreements.indexingXsltDigest(pipelineUuid));
+        // The user's own template committed in its place, or one they committed of their own, is never built again.
+        final boolean fromPlan = JsonValues.truthy(kept.get(IndexTemplateAgreements.FROM_PLAN))
+                                 && kept.get(COMMITTED_AS) == null && !JsonValues.truthy(kept.get("by_user"));
         return Optional.of(new Agreed(String.valueOf(kept.get("name")), Consent.reviewId(devTools),
                 kept.get("agreed") == null
                         ? null
-                        : String.valueOf(kept.get("agreed")), xsltChanged));
+                        : String.valueOf(kept.get("agreed")), xsltChanged, fromPlan,
+                IndexTemplateAgreements.agreedBody(kept), JsonValues.strings(kept.get("component_templates")),
+                JsonValues.strings(kept.get(COMPONENT_REQUESTS))));
     }
 
     /// @param pipelineUuid The indexing pipeline.
@@ -1112,11 +1126,23 @@ class TemplateReviews {
 
     /// An index template already agreed for an indexing pipeline's index.
     ///
-    /// @param name        The template's name.
-    /// @param reviewId    The review id of its request, kept for the session.
-    /// @param agreedAt    When it was agreed, or null.
-    /// @param xsltChanged Whether the indexing XSLT changed since it was agreed.
-    record Agreed(String name, String reviewId, String agreedAt, boolean xsltChanged) {
+    /// @param name              The template's name.
+    /// @param reviewId          The review id of its request, kept for the session.
+    /// @param agreedAt          When it was agreed, or null.
+    /// @param xsltChanged       Whether the indexing XSLT changed since it was agreed.
+    /// @param fromPlan          Whether it was built from the field plan alone (and the user committed none of their
+    ///                          own in its place): built again from the current plan.
+    /// @param body              Its body (empty if its request won't parse).
+    /// @param components        The component templates it composes, by name.
+    /// @param componentRequests Those component templates as kept with it (Dev Tools requests).
+    record Agreed(String name,
+                  String reviewId,
+                  String agreedAt,
+                  boolean xsltChanged,
+                  boolean fromPlan,
+                  Map<String, Object> body,
+                  List<String> components,
+                  List<String> componentRequests) {
 
     }
 

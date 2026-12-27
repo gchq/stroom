@@ -11903,7 +11903,18 @@ with the template's name, `review_id` and `agreed_at`, and a hint pointing at `c
 pipeline writes now (its component templates found in the build, below) and, where the indexing XSLT changed
 to code it was never agreed for, has the user confirm it again (the last 10 versions agreed with the same template
 are kept, so code reverted to one of them needs no new agreement); a new one is built
-only if the user asks (`example_template=`, or `without_example=true`). Its feed isn't required, as nothing is
+only if the user asks (`example_template=`, or `without_example=true`). Where the current field plan and the
+agreed template differ by field name (`IndexTemplateAgreements.fieldDrift`: the plan's fields neither the template,
+its kept component templates nor ecs@mappings map, and the fields it maps that the plan no longer has), the hint names
+up to 8 of each and points at `propose_index_template` with `without_example=true` (or the user's example) instead,
+as the old template would still pass the check under dynamic mapping. A template agreed from the plan alone is kept
+with `from_plan: true` in the agreed block; for it, a call with no example builds the template again from the
+current plan: the same name, body and component templates answer `already_agreed` as above (nothing asked, before
+any stepping); a different one goes through the usual check and commit form with no example question, a note
+saying the plan changed and which fields (`built again: the field plan changed since index template '<name>' was
+agreed (...)`), and is agreed with `from_plan` again. A template the user committed of their own in its place
+(`committed_as`, or one agreed `by_user`) is never built again; a template re-confirmed as it is by
+`check_index_template` keeps the flag, any other it agrees drops it. Its feed isn't required, as nothing is
 asked for or kept. A template agreed for another index (renamed since) doesn't answer it. With neither an example
 nor an agreed template, nothing is built: the reply (`agreed: false`, `needs: example_template`) says to ask the user to paste one
 and end the turn, as a template handed out unagreed would be applied without the user's conventions (otherwise a
@@ -11959,7 +11970,9 @@ and the hint hold indexing until the admin changes their templates or commits th
 another that applies over it, isn't asked again. On "Not yet" (`committed`), the hint
 has the agent wait, then call `check_index_template` with the review id. Without forms the hint has the agent ask in
 the chat. Once it applies, the hint goes on to `create_processor_filter`. `create_processor_filter` refuses an Elasticsearch pipeline without an agreed template
-for its current index and code.
+for its current index and code; where the code changed and the plan kept with the indexing XSLT has fields the agreed
+template doesn't map (`IndexTemplateAgreements.agreementProblem`), the refusal names them and points at
+`propose_index_template` rather than at confirming the old template again.
 
 * **Arguments**: `pipeline_uuid` (required); `events_stream_ids` (required); `plan` (omitted: the one kept with the
   pipeline's XSLT, else the one drafted in the session); `example_template`; `component_templates` (kept for the

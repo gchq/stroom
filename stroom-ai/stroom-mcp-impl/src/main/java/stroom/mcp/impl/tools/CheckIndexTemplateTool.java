@@ -317,7 +317,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
         }
         final TemplateReviews.Agreement gate = reviews.agree(call, context, ToolName.CHECK_INDEX_TEMPLATE.id(),
                 pipelineUuid, destination,
-                templateName, own, components, TemplateReviews.notesOf(result), reviewed);
+                templateName, own, components, TemplateReviews.notesOf(result), reviewed, false);
         if (gate.round().isPresent()) {
             return TemplateReviews.asking(gate.round().get(), result);
         }
