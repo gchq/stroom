@@ -206,9 +206,10 @@ public final class PlannedValues {
         if (why != null) {
             return Written.unknown(why);
         }
-        final List<String> leftOut = plan.standIns(Discovery.LEAVE_OUT);
+        // A stand-in chosen for some fields only applies to those, as the indexing XSLT writes them.
+        final List<String> leftOut = plan.standIns(Discovery.LEAVE_OUT, fieldName);
         final List<String> asNull = plan.isElasticsearch()
-                ? plan.standIns(Discovery.NULL)
+                ? plan.standIns(Discovery.NULL, fieldName)
                 : List.of();
         final List<List<String>> out = new ArrayList<>();
         for (final XdmNode event : events) {

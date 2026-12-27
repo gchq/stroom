@@ -551,8 +551,12 @@ final class TypePresence {
         if (!found.complete()) {
             return new Grouped(Map.of(), "by Stroom", "Stroom hadn't finished counting in time: call again");
         }
-        if (!found.errors().isEmpty()) {
-            return new Grouped(Map.of(), "by Stroom", "Stroom's errors: " + String.join("; ", found.errors()));
+        // Stroom cutting a long string in its results is how a value is shown, not an error of the count.
+        final List<Object> errors = IndexChecks.failing(found.errors());
+        if (!errors.isEmpty()) {
+            return new Grouped(Map.of(), "by Stroom", "Stroom's errors: " + String.join("; ", errors.stream()
+                    .map(String::valueOf)
+                    .toList()));
         }
         final Map<String, Row> rows = new LinkedHashMap<>();
         for (final Map<String, String> row : found.rows()) {

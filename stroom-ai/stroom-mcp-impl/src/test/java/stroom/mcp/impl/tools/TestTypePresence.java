@@ -195,6 +195,20 @@ class TestTypePresence {
                 .containsEntry("counted", "by Stroom, every document of streams [6]");
     }
 
+    @Test
+    void stroomCuttingALongStringInItsResultsIsNotAnError() {
+        // Taken for an error, a long text field left the whole count unproven.
+        final IndexSearches cutting = Mockito.mock(IndexSearches.class);
+        Mockito.when(cutting.search(any(), any(), Mockito.anyInt(), any())).thenReturn(new IndexSearches.Found(
+                List.of(Map.of("type", "all", "docs", "2", "c0", "2")),
+                List.of("Truncating string to 1000 characters: LLLL"), true));
+
+        final Map<String, Object> table = new TypePresence(cutting, null).table(BuildToolCalls.context(), DASHBOARD,
+                null, List.of(6L), null, new TypePresence.Fields(List.of("message"), List.of(), List.of()), null);
+
+        assertThat(table).doesNotContainKey("unproven").containsEntry("filled_in_every_type", List.of("message"));
+    }
+
     private Map<String, Object> check(final EventsExpectations.Sample sample, final Set<String> dropped) {
         return new TypePresence(searches, null).check(BuildToolCalls.context(), DASHBOARD, null, sample,
                 "event.code", TypePresence.fields(PLAN, null, List.of()), dropped);

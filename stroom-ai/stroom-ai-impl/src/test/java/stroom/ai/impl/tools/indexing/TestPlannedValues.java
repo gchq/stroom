@@ -105,6 +105,19 @@ class TestPlannedValues {
     }
 
     @Test
+    void aStandInChosenForSomeFieldsIsLeftOutOfThoseOnly() {
+        // Left out of every field, a stand-in the user kept for event.code was expected missing from its documents.
+        final FieldPlan plan = plan(PlannedField.of("event.code", "keyword", "EventDetail/TypeId"),
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id"))
+                .withStandIns(Map.of("Unknown", Discovery.LEAVE_OUT), Map.of("Unknown", List.of("user.name")));
+
+        final PlannedValues values = PlannedValues.of(plan, List.of(event("Unknown", "Unknown", null)));
+
+        assertThat(values.written("event.code").perEvent()).containsExactly(List.of("Unknown"));
+        assertThat(values.written("user.name").perEvent()).containsExactly(List.of());
+    }
+
+    @Test
     void aFallbacksValueGoesThroughTheValueExpressionAsTheXsltWritesIt() {
         // A source read else from another path (an action's Outcome, else a Network action's, two levels deeper):
         // the value expression is applied to whichever path gives the event its value.
