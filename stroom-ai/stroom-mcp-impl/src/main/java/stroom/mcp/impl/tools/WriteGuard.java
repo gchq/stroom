@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.docref.DocRef;
+import stroom.docstore.shared.AbstractDoc;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.explorer.api.ExplorerNodeService;
 import stroom.explorer.api.ExplorerService;
@@ -477,8 +478,9 @@ public class WriteGuard {
     /// @param type   The document's type, e.g. `XSLT`.
     /// @param name   Its name.
     /// @param build  The build.
-    /// @param copyOf The production document it is a working copy of, kept in the build's record; null for a new
-    ///               document.
+    /// @param copyOf The production document it is a working copy of, kept in the build's record with the version it
+    ///               has now ([BuildRecords#COPY_OF_VERSION], so promotion can say if it changed since); null for a
+    ///               new document.
     /// @param record True only for the build's own record ([BuildRecords#NAME]).
     /// @param role   The role subfolder to make it in, or null for the build's top.
     /// @return The document.
@@ -508,9 +510,23 @@ public class WriteGuard {
                 PermissionInheritance.DESTINATION).getDocRef();
         tag(List.of(made), TAGS);
         if (copyOf != null) {
-            buildRecordsProvider.get().update(build, made, entry -> entry.put("copy_of", copyOf));
+            final String version = versionOf(new DocRef(type, copyOf));
+            buildRecordsProvider.get().update(build, made, entry -> {
+                entry.put("copy_of", copyOf);
+                if (version != null) {
+                    entry.put(BuildRecords.COPY_OF_VERSION, version);
+                }
+            });
         }
         return made;
+    }
+
+    // A document's version, as promotion compares it (ChangedOriginals); null if it can't be read.
+    private String versionOf(final DocRef ref) {
+        return documentAccess.read(ref)
+                .filter(AbstractDoc.class::isInstance)
+                .map(doc -> ((AbstractDoc) doc).getVersion())
+                .orElse(null);
     }
 
     /// Creates a document and fills it. Stroom creates documents empty, so if filling fails the document is deleted

@@ -4993,8 +4993,9 @@ Where each document goes (`plan`):
   and helpers, apart from its pipeline. With version folders: `<feed>/<group>/<Role>/<version>`, or
   `<role root>/<feed>/<group>/<version>` for a role whose root is elsewhere.
 
-**Production changed since the copy.** `copy_pipeline` records in each working copy's build record entry the version
-its original had when copied (`BuildRecords.COPY_OF_VERSION`, `copy_of_version`). Each document to be written back
+**Production changed since the copy.** Every working copy records in its build record entry the version its original
+had when copied (`BuildRecords.COPY_OF_VERSION`, `copy_of_version`), set by `WriteGuard.create` with `copy_of`.
+`copy_pipeline`'s copies are new versions (`version_of`), never written back, so record none. Each document to be written back
 whose original's version is now different (`ChangedOriginals.said`; e.g. edited by hand in production) is overwritten
 all the same, after its backup: never a question of its own. The review lists each
 as `changed_in_production` (its hint says to tell the user), and the approval form the user confirms anyway shows
@@ -5002,7 +5003,8 @@ them in full under `changed in production since copied` (a `Consent.Listed` deta
 notes' was changed in production by john.smith on 2026-10-21 09:30 UTC since it was copied: it is overwritten, its
 earlier version kept as a backup in System/MCP Workspace/backups ('ACME notes backup <date and time>')` (who and when
 from the original's `updateUser` and `updateTimeMs`, each left out when unknown). Declined, nothing is promoted. A
-copy taken before the version was recorded has none, and is written back without saying so. Before, the user was
+copy taken before the version was recorded has none: it is listed all the same, as one that may have changed in
+production since it was copied and can't be checked, and is written back after its backup. Before, the user was
 asked to overwrite or keep production in a form of its own, answered in the chat through a `changed_originals`
 argument where it couldn't be shown; both are gone (an old `changed_originals` is dropped as an unknown argument).
 
@@ -8638,10 +8640,9 @@ nothing it matches is offered for deletion.
   * A document that `set_properties` replaces is not copied: the copy would be unused, and its renamed name could
     clash with the replacement's (v2's XSLT made first, then V1's copied and renamed to the same name, which the
     build refused).
-  * A working copy is tagged as a copy of its original (`WriteGuard.create` with the source's UUID), as are its
-    documents; a new version is recorded as `version_of` its source in the build record. Each working copy also
-    records the version its original had when copied (`BuildRecords.COPY_OF_VERSION`), so `promote_build` can ask
-    the user before writing it back over an original changed since.
+  * Every copy is a new version, recorded as `version_of` its source in the build record, as are its documents. It
+    records no `copy_of_version`: a new version is promoted beside its original, never written back over it, so
+    `promote_build` has no changed original to say.
   * Unlike `create_pipeline`, the copy is created and then written in two steps (`WriteGuard.create`, then the
     pipeline store), and `set_properties` is not checked against validation elements.
 

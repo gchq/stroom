@@ -52,8 +52,9 @@ final class ChangedOriginals {
     ///                `System/MCP Workspace/backups`.
     /// @param zone    The zone the times are said in (the user's).
     /// @return For each write-back whose original changed in production since its working copy was taken: what
-    /// changed it, by whom and when, and that it is overwritten after its backup; none when nothing changed (or it
-    /// isn't known, for a copy taken before the copied version was recorded).
+    /// changed it, by whom and when, and that it is overwritten after its backup; for one whose copied version wasn't
+    /// recorded (a copy taken before it was), that it can't be checked and may have changed; none when nothing
+    /// changed.
     List<String> said(final String build,
                       final List<PromotionLayout.Step> plan,
                       final String backups,
@@ -69,16 +70,20 @@ final class ChangedOriginals {
         return out;
     }
 
-    // What the approval says of a working copy's original changed since the copy was taken; empty if it is as it
-    // was, or the version it was copied at isn't known.
+    // What the approval says of a working copy's original changed since the copy was taken, or that it can't be
+    // checked when the version it was copied at isn't known; empty if it is as it was.
     private Optional<String> changedSinceCopied(final String build,
                                                 final DocRef copy,
                                                 final String originalUuid,
                                                 final String backups,
                                                 final ToolTimeZone zone) {
         final Object copiedVersion = buildRecords.entry(build, copy.getUuid()).get(BuildRecords.COPY_OF_VERSION);
+        final String overwritten = ": it is overwritten, its earlier version kept as a backup in " + backups + " ('"
+                                   + copy.getName() + " backup <date and time>')";
         if (copiedVersion == null) {
-            return Optional.empty();
+            return Optional.of(copy.getType() + " '" + copy.getName() + "' may have been changed in production since "
+                               + "it was copied (the version it was copied at wasn't recorded, so it can't be "
+                               + "checked)" + overwritten);
         }
         final Map<String, Object> original = writes.fields(new DocRef(copy.getType(), originalUuid));
         if (copiedVersion.equals(original.get("version"))) {
@@ -91,7 +96,6 @@ final class ChangedOriginals {
                 ? " on " + zone.format(CHANGED_AT, Instant.ofEpochMilli(ms.longValue())) + " " + zone.id()
                 : "";
         return Optional.of(copy.getType() + " '" + copy.getName() + "' was changed in production" + by + when
-                           + " since it was copied: it is overwritten, its earlier version kept as a backup in "
-                           + backups + " ('" + copy.getName() + " backup <date and time>')");
+                           + " since it was copied" + overwritten);
     }
 }

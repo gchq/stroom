@@ -1801,6 +1801,32 @@ class TestPromoteBuildTool {
         assertThat(((DocumentationDoc) world.docs.get("x-prod")).getData()).isEqualTo(NOTES_V2);
     }
 
+    @Test
+    void aWorkingCopyWithNoCopiedVersionSaysItsOriginalMayHaveChangedAndIsStillWrittenBack() {
+        // Before, a copy whose record held no copied version (an older build's) was said nothing of, so a hand
+        // edit in production was overwritten without the approval saying so.
+        final Map<String, Object> destinations = workingCopyOfAChangedOriginal();
+        world.records().update(BUILD, new DocRef(DocumentationDoc.TYPE, "x-copy", "ACME notes"),
+                entry -> entry.remove(BuildRecords.COPY_OF_VERSION));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> shown = review(destinations);
+        promote(user, destinations);
+
+        final String said = "Documentation 'ACME notes' may have been changed in production since it was copied "
+                            + "(the version it was copied at wasn't recorded, so it can't be checked): it is "
+                            + "overwritten, its earlier version kept as a backup in System/" + BuildWorld.WORKSPACE
+                            + "/backups ('ACME notes backup <date and time>')";
+        assertThat(shown.get("changed_in_production")).isEqualTo(List.of(said));
+        assertThat(user.seen()).singleElement().asString().contains(said);
+        // What is promoted and the backup are as for any write-back.
+        assertThat(((DocumentationDoc) world.docs.get("x-prod")).getData()).isEqualTo(NOTES_V2);
+        assertThat(world.nodes.values()).anySatisfy(node -> {
+            assertThat(node.name).startsWith("ACME notes backup ");
+            assertThat(((DocumentationDoc) world.docs.get(node.uuid)).getData()).isEqualTo(NOTES_BY_HAND);
+        });
+    }
+
     // A build whose working copy of production Documentation 'ACME notes' (copied at version v0) is v2, while
     // production was edited by hand since (v1, by john.smith on 2026-10-21 09:30): the destinations to promote it
     // with.

@@ -208,17 +208,11 @@ class SourceTypeRegistries {
             // The build starts work on the feed from the registry beside it: one open build per feed.
             refuseOpenBuild(feed, build, true);
         }
+        // A working copy of the registry beside the feed records the version it was copied at (WriteGuard.create).
         final DocRef made = guard.create(DocumentationDoc.TYPE, SourceTypeRegistry.docName(feed), build,
                 existing == null
                         ? null
                         : existing.doc().uuid(), false, null);
-        if (existing != null) {
-            documentAccess.read(new DocRef(DocumentationDoc.TYPE, existing.doc().uuid(), existing.doc().name()),
-                            DocumentationDoc.class)
-                    .map(DocumentationDoc::getVersion)
-                    .ifPresent(version -> records.get().update(build, made, entry ->
-                            entry.put(BuildRecords.COPY_OF_VERSION, version)));
-        }
         return write(made, text);
     }
 

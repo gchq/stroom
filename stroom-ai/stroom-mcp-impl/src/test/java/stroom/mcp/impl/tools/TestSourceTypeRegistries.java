@@ -29,14 +29,12 @@ import stroom.pipeline.shared.XsltDoc;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -79,16 +77,11 @@ class TestSourceTypeRegistries {
     }
 
     @Test
-    void aWorkingCopyOfTheRegistryBesideTheFeedRecordsTheVersionItWasCopiedAt() {
-        registries.writeRegistry(session, BUILD, FEED, promoted(), "text");
+    void theRegistryBesideTheFeedIsCopiedAsAWorkingCopyOfIt() {
+        // The working copy's record, the version it was copied at with it, is WriteGuard.create's.
+        assertThat(registries.writeRegistry(session, BUILD, FEED, promoted(), "text").uuid()).isEqualTo("copy");
 
-        @SuppressWarnings("unchecked") final ArgumentCaptor<Consumer<Map<String, Object>>> change =
-                ArgumentCaptor.forClass(Consumer.class);
-        Mockito.verify(records).update(eq(BUILD), eq(new DocRef(DocumentationDoc.TYPE, "copy", REGISTRY)),
-                change.capture());
-        final Map<String, Object> entry = new LinkedHashMap<>();
-        change.getValue().accept(entry);
-        assertThat(entry).containsEntry(BuildRecords.COPY_OF_VERSION, "v7");
+        Mockito.verify(guard).create(DocumentationDoc.TYPE, REGISTRY, BUILD, "orig", false, null);
     }
 
     @Test

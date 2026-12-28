@@ -316,6 +316,24 @@ class TestWriteGuard {
     }
 
     @Test
+    void aWorkingCopyRecordsTheVersionItsOriginalHadWhenCopied() {
+        // Before, only the source type registry's copy recorded it, so promotion couldn't say of any other working
+        // copy's original that it had changed in production since.
+        final String original = world.add(DocumentationDoc.TYPE, "ACME notes", world.folder("System/Feeds").uuid,
+                null).docRef().getUuid();
+        world.docs.put(original, ((DocumentationDoc) world.docs.get(original)).copy().version("v3").build());
+
+        final DocRef copy = guard.create(DocumentationDoc.TYPE, "ACME notes", "acme-v1", original, false, null);
+        final DocRef made = guard.create(XsltDoc.TYPE, "Acme", "acme-v1", null, false, null);
+
+        assertThat(world.records().entry("acme-v1", copy.getUuid()))
+                .containsEntry("copy_of", original)
+                .containsEntry(BuildRecords.COPY_OF_VERSION, "v3");
+        assertThat(world.records().entry("acme-v1", made.getUuid()))
+                .doesNotContainKeys("copy_of", BuildRecords.COPY_OF_VERSION);
+    }
+
+    @Test
     void aDocumentTheUserCantViewIsInNoBuild() {
         final DocRef xslt = world.inBuild("acme-v1", XsltDoc.TYPE, "Acme", "x");
         world.hidden.add("x");

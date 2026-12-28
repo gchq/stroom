@@ -54,4 +54,43 @@ class TestChangedOriginals {
         assertThat(changed.said(BUILD, plan, "System/backups", ToolTimeZone.UTC)).singleElement().asString()
                 .contains("on 2026-10-21 09:30 UTC since it was copied");
     }
+
+    @Test
+    void anOriginalAsItWasWhenCopiedIsSaidNothingOf() {
+        Mockito.when(buildRecords.entry(BUILD, "copy")).thenReturn(Map.of(BuildRecords.COPY_OF_VERSION, "v1"));
+        Mockito.when(writes.fields(new DocRef("Documentation", "prod"))).thenReturn(Map.of("version", "v1",
+                "updateUser", "john.smith"));
+        final ChangedOriginals changed = new ChangedOriginals(buildRecords, writes);
+
+        assertThat(changed.said(BUILD, writeBack(), "System/backups", ToolTimeZone.UTC)).isEmpty();
+    }
+
+    @Test
+    void aCopyWithNoRecordedVersionSaysItsOriginalCantBeChecked() {
+        // Before, a copy whose record held no copied version was said nothing of, as if its original were unchanged.
+        Mockito.when(buildRecords.entry(BUILD, "copy")).thenReturn(Map.of("copy_of", "prod"));
+        final ChangedOriginals changed = new ChangedOriginals(buildRecords, writes);
+
+        assertThat(changed.said(BUILD, writeBack(), "System/backups", ToolTimeZone.UTC)).containsExactly(
+                "Documentation 'ACME notes' may have been changed in production since it was copied (the version it "
+                + "was copied at wasn't recorded, so it can't be checked): it is overwritten, its earlier version "
+                + "kept as a backup in System/backups ('ACME notes backup <date and time>')");
+        Mockito.verifyNoInteractions(writes);
+    }
+
+    @Test
+    void onlyWriteBacksAreChecked() {
+        final ChangedOriginals changed = new ChangedOriginals(buildRecords, writes);
+        final List<PromotionLayout.Step> plan = List.of(new PromotionLayout.Step(Map.of("type", "Documentation",
+                "uuid", "new", "name", "New notes"), PromotionLayout.MOVE, "System/Feeds", null));
+
+        assertThat(changed.said(BUILD, plan, "System/backups", ToolTimeZone.UTC)).isEmpty();
+        Mockito.verifyNoInteractions(buildRecords, writes);
+    }
+
+    // A working copy of production Documentation 'ACME notes' written back over it.
+    private static List<PromotionLayout.Step> writeBack() {
+        return List.of(new PromotionLayout.Step(Map.of("type", "Documentation", "uuid", "copy", "name",
+                "ACME notes"), PromotionLayout.WRITE_BACK, "prod", null));
+    }
 }
