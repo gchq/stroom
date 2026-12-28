@@ -46,7 +46,6 @@ import stroom.ai.impl.tools.indexing.TemplateMappings;
 import stroom.ai.impl.tools.indexing.UnreadValues;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.query.IndexSearches;
-import stroom.ai.impl.tools.query.IndexSearches.Found;
 import stroom.ai.impl.tools.query.MisleadingSearches;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamSummaries;
@@ -116,6 +115,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     static final String COLUMNS_KEY = "columns";
     // The tick list's title in the form.
     private static final String COLUMNS_TITLE = "Columns";
+    // What a verification's last call, out of time, counted by stream and event type, carried to the next call.
+    private static final String STREAM_COUNTS = "by_stream_and_type";
     static final String EXACT_ARG = "exact";
     static final String TIME_RANGE_ARG = "time_range";
     static final String DASHBOARD_NAME_ARG = "dashboard_name";
@@ -509,20 +510,12 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             fields = DashboardColumns.defaults(indexPlan, timeField, listed);
         }
         indexFields.refuseColumnsNotInIndex(source, fields, pipeline);
-        // The window starts at the sample's earliest event: found by searching its streams first, oldest first, saving
-        // nothing. Otherwise the dashboard's own table, newest first, reads the 100 newest, and the window hides a
-        // third of the sample's events.
+        // The window starts at the sample's earliest event, saving nothing. Otherwise the dashboard's own table, newest
+        // first, reads the 100 newest, and the window hides a third of the sample's events.
         final IndexChecks.Dashboard probe = IndexChecks.Dashboard.unsaved(name,
                 IndexChecks.dashboardConfig(source, fields, timeField, null)).oldestFirst();
-        final Found sample = indexSearches.search(context, probe.probe(IndexChecks.byStream(streamIds)), 1,
-                "Finding the earliest event of streams " + ToolText.repr(streamIds) + " in "
-                + NullSafe.nonBlankStringElse(index.indexName(), index.name()));
-        final String window = timeField == null
-                ? null
-                : IndexChecks.windowStart(sample.rows().stream()
-                        .map(row -> row.get(timeField))
-                        .filter(time -> time != null)
-                        .toList());
+        final String window = checks.earliestWindow(context, probe, streamIds, timeField,
+                NullSafe.nonBlankStringElse(index.indexName(), index.name()));
         final Map<String, Object> design = IndexChecks.design(fields, timeField, window, streamIds);
         final String reason = stringArg(call, FIELDS_REASON_ARG);
         if (reason != null && !checked.columns().isEmpty()) {
@@ -599,10 +592,21 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             final String unproven = counted == null || counted.total() != null
                     ? null
                     : counted.said();
+            final Collection<String> fieldsListed = typed.isEmpty()
+                    ? listed
+                    : typed.keySet();
+            final TypePresence presence = new TypePresence(indexSearches, esql);
+            // On Lucene, the by-type table's one search grouped by stream gives each stream's documents too.
+            final TypePresence.StreamCounts byStream = keptPlan.isPresent() && index.elastic() == null
+                    ? streamCounts(context, presence, searchedWith, keptPlan.get(), streamIds, fieldsListed, expected,
+                    pipeline)
+                    : null;
             final Map<String, Object> found = checks.runTestSearches(context, searchedWith, streamIds, expected,
                     exact, timeRange, retries, searches, pipeline, events, unproven, counted == null
                             ? List.of()
-                            : counted.partial());
+                            : counted.partial(), byStream != null && byStream.counted()
+                            ? byStream.documents()
+                            : null);
             expectedDocumentsSaid(found, counted, givenExpected);
             expectationsSaid(found, events);
             valuesLeftOut(found, events, plans.removedSources(build, keptPlan.orElse(null)));
@@ -624,11 +628,13 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                 }
             }
             if (keptPlan.isPresent()) {
-                byType(found, context, searchedWith, source, index, keptPlan.get(), events, streamIds, typed.isEmpty()
-                        ? listed
-                        : typed.keySet());
+                byType(found, context, presence, searchedWith, source, index, keptPlan.get(), events, streamIds,
+                        fieldsListed, byStream);
             }
             partial(found);
+            if (finished(found)) {
+                checks.finished(context, searchedWith.source().getUuid(), streamIds, expected, pipeline);
+            }
             return found;
         });
         // The link to give the user (so they needn't ask for it); an unsaved dashboard has none.
@@ -946,14 +952,15 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     @SuppressWarnings("unchecked")
     private void byType(final Map<String, Object> found,
                         final ToolCallContext context,
+                        final TypePresence presence,
                         final IndexChecks.Dashboard dashboard,
                         final DocRef source,
                         final Index index,
                         final FieldPlan plan,
                         final EventsExpectations.Sample events,
                         final List<Long> streamIds,
-                        final Collection<String> listed) {
-        final TypePresence presence = new TypePresence(indexSearches, esql);
+                        final Collection<String> listed,
+                        final TypePresence.StreamCounts byStream) {
         final String typeField = TypePresence.typeField(plan);
         final TypePresence.Fields fields = TypePresence.fields(plan, listed, unstored(source));
         final DocRef elastic = index.elastic() == null
@@ -970,7 +977,43 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         found.put(TypePresence.KEY, presence.table(context, dashboard, elastic, streamIds, typeField, fields,
                 events == null || !events.any() || typeField == null
                         ? null
-                        : events.eventTypes(typeField)));
+                        : events.eventTypes(typeField), byStream));
+    }
+
+    // The documents of the streams counted by stream and event type in one Stroom search: kept from this
+    // verification's last call, which ran out of time, where it counted them (or found they can't be counted within a
+    // search's wait), so the next call carries on rather than counting them again; null where there are too many
+    // groups for one search, so the table and the documents check count as before.
+    private TypePresence.StreamCounts streamCounts(final ToolCallContext context,
+                                                   final TypePresence presence,
+                                                   final IndexChecks.Dashboard dashboard,
+                                                   final FieldPlan plan,
+                                                   final List<Long> streamIds,
+                                                   final Collection<String> listed,
+                                                   final long expected,
+                                                   final String pipeline) {
+        final Map<String, Object> carried = checks.carried(context, dashboard.source().getUuid(), streamIds, expected,
+                pipeline);
+        if (carried.get(STREAM_COUNTS) instanceof final TypePresence.StreamCounts kept) {
+            return kept;
+        }
+        final TypePresence.StreamCounts counts = presence.byStream(context, dashboard, streamIds,
+                TypePresence.typeField(plan), TypePresence.fields(plan, listed, unstored(dashboard.source())).queried(),
+                expected);
+        if (counts != null && counts.unproven() == null) {
+            carried.put(STREAM_COUNTS, counts);
+        }
+        return counts;
+    }
+
+    /// Whether a verification's call finished: no check left to run, and the by-type table not left for a call made
+    /// again to count. What it carried for a next call is then forgotten.
+    ///
+    /// @param found The checks' result, with the by-type table.
+    /// @return True if nothing is left for a call made again.
+    static boolean finished(final Map<String, Object> found) {
+        return !found.containsKey("unfinished")
+               && !(found.get(TypePresence.KEY) instanceof final Map<?, ?> table && table.containsKey("unproven"));
     }
 
     // The values the Events read hold that the plan leaves out (UnreadValues): a field empty where another path that

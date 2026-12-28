@@ -196,6 +196,87 @@ class TestTypePresence {
     }
 
     @Test
+    void oneSearchGroupedByStreamGivesTheTableAndEachStreamsDocuments() {
+        // Counted type by type, then each long stream on its own, Lucene read every document of the streams a dozen
+        // times over.
+        final List<String> many = new ArrayList<>();
+        IntStream.rangeClosed(1, 10).forEach(n -> IntStream.rangeClosed(1, n).forEach(i -> many.add(event("T" + n,
+                "user" + i, i % 2 == 0
+                        ? "10.0.0." + i
+                        : null, null))));
+        index.indexAsPlanned(PLAN, 6L, many, id -> true);
+        index.indexAsPlanned(PLAN, 7L, mixed(), id -> true);
+        final TypePresence.Fields fields = TypePresence.fields(PLAN, null, List.of());
+        final TypePresence presence = new TypePresence(searches, null);
+        final Set<String> read = Set.of("T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "4625");
+
+        final TypePresence.StreamCounts counted = presence.byStream(BuildToolCalls.context(), DASHBOARD,
+                List.of(6L, 7L, 8L), "event.code", fields.queried(), 59L);
+        final Map<String, Object> table = presence.table(BuildToolCalls.context(), DASHBOARD, null,
+                List.of(6L, 7L, 8L), "event.code", fields, read, counted);
+
+        assertThat(counted.counted()).isTrue();
+        // Stream 8 has no documents, so no group.
+        assertThat(counted.documents()).containsExactlyInAnyOrderEntriesOf(Map.of(6L, 55L, 7L, 4L));
+        assertThat(index.searched).hasSize(1);
+        assertThat(table).containsEntry("counted", "by Stroom, every document of streams [6, 7, 8]");
+        // The same table as its own searches give.
+        final Map<String, Object> searched = presence.table(BuildToolCalls.context(), DASHBOARD, null,
+                List.of(6L, 7L, 8L), "event.code", fields, read);
+        assertThat(index.searched).hasSizeGreaterThan(2);
+        assertThat(table.get("table")).isEqualTo(searched.get("table"));
+        for (final String key : List.of("filled_in_every_type", "types_not_shown", "flags", "next")) {
+            assertThat(table.get(key)).as(key).isEqualTo(searched.get(key));
+        }
+        assertThat(table.get("types_not_shown")).isEqualTo(2);
+    }
+
+    @Test
+    void groupsTooManyForOneSearchAreCountedAsBefore() {
+        final IndexSearches wide = Mockito.mock(IndexSearches.class);
+        final List<Map<String, String>> rows = new ArrayList<>();
+        IntStream.range(0, TypePresence.MOST_TYPES).forEach(n -> rows.add(Map.of("type", "t" + n, "stream", "6",
+                "docs", "1")));
+        Mockito.when(wide.search(any(), any(), Mockito.anyInt(), any())).thenReturn(new IndexSearches.Found(rows,
+                List.of(), true));
+
+        assertThat(new TypePresence(wide, null).byStream(BuildToolCalls.context(), DASHBOARD, List.of(6L),
+                "event.code", List.of(), 10L)).isNull();
+    }
+
+    @Test
+    void aCountStroomCantFinishWithinASearchsWaitIsSaidTooLongNotCallAgain() {
+        // Cut off at a search's wait, the table said "call again" on every call, and no call could finish it.
+        final IndexSearches slow = Mockito.mock(IndexSearches.class);
+        final long[] now = {0L};
+        final long[] takes = {IndexSearches.SEARCH_WAIT.toNanos()};
+        Mockito.when(slow.search(any(), any(), Mockito.anyInt(), any())).thenAnswer(inv -> {
+            now[0] += takes[0];
+            return new IndexSearches.Found(List.of(), List.of(), false);
+        });
+        final TypePresence presence = new TypePresence(slow, null, () -> now[0]);
+        final TypePresence.Fields fields = new TypePresence.Fields(List.of("user.name"), List.of(), List.of());
+
+        final TypePresence.StreamCounts tooLong = presence.byStream(BuildToolCalls.context(), DASHBOARD,
+                List.of(6L), "event.code", fields.queried(), 1_000_000L);
+
+        assertThat(tooLong.counted()).isFalse();
+        assertThat(tooLong.unproven()).isNull();
+        assertThat(tooLong.tooLong()).contains("1,000,000 expected").contains("60 s")
+                .contains("calling again won't finish it");
+        assertThat(presence.table(BuildToolCalls.context(), DASHBOARD, null, List.of(6L), "event.code", fields, null,
+                tooLong)).containsKey("too_long").doesNotContainKeys("unproven", "table");
+        // Cut short by the call's own time: a call made again has the time.
+        takes[0] = IndexSearches.SEARCH_WAIT.toNanos() / 3;
+        final TypePresence.StreamCounts cut = presence.byStream(BuildToolCalls.context(), DASHBOARD, List.of(6L),
+                "event.code", fields.queried(), 1_000_000L);
+        assertThat(cut.tooLong()).isNull();
+        assertThat(cut.unproven()).contains("call again");
+        assertThat(presence.table(BuildToolCalls.context(), DASHBOARD, null, List.of(6L), "event.code", fields, null,
+                cut)).containsKey("unproven").doesNotContainKey("too_long");
+    }
+
+    @Test
     void stroomCuttingALongStringInItsResultsIsNotAnError() {
         // Taken for an error, a long text field left the whole count unproven.
         final IndexSearches cutting = Mockito.mock(IndexSearches.class);

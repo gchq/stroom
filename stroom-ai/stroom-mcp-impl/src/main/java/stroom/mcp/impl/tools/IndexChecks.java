@@ -109,6 +109,15 @@ class IndexChecks {
     private static final String EVERY_EVENT = "every event";
     // How long ES|QL may take to count the long streams.
     private static final Duration ESQL_TIME_LIMIT = Duration.ofSeconds(60);
+    // Later than any event's time, so a search for one before it finds any with a time.
+    private static final Instant FAR_FUTURE = Instant.parse("3000-01-01T00:00:00Z");
+    // The earliest 30-day period searched for the earliest event; an event before it is found by a sorted search.
+    private static final long OLDEST_PERIOD = Math.floorDiv(Math.floorDiv(
+            Instant.parse("1000-01-01T00:00:00Z").getEpochSecond(), 86_400L), 30L);
+    // The most searches made to find the earliest event's 30-day period, before a sorted search.
+    private static final int MOST_PERIOD_SEARCHES = 64;
+    // How documents counted beforehand by stream were counted.
+    private static final String GROUPED_COUNT = "by the search grouped by stream and event type (by_type's)";
     /// The columns kept hidden on a verification dashboard, for its text pane and for tracing hits.
     static final List<String> IDS = List.of("StreamId", "EventId");
     /// Where a promoted verification dashboard's time range starts: the last 7 days, through the end of today.
@@ -499,6 +508,168 @@ class IndexChecks {
         return WINDOW.format(Instant.ofEpochSecond((days - Math.floorMod(days, 30L)) * 86_400L));
     }
 
+    /// Where the verification dashboard's time range starts: the streams' earliest event, rounded back to a 30-day
+    /// boundary as [#windowStart(Collection)] rounds it. On an Elastic Index, by ES|QL's `MIN` of the time field
+    /// where it can be used. Otherwise (Lucene, or ES|QL refused) by searches of the streams' documents before a
+    /// 30-day boundary, each stopping at its first hit, narrowing down the 30 days the earliest event is in: a few
+    /// searches however many documents the streams have, where a search sorted oldest first read every one of them to
+    /// sort them (over 30 s for a million). Where one of those searches can't tell, the streams are searched oldest
+    /// first.
+    ///
+    /// @param context   The call.
+    /// @param dashboard The dashboard searched through, its table sorted oldest first on the time field.
+    /// @param streamIds The streams.
+    /// @param timeField The index's time field, or null.
+    /// @param label     The index, as the user knows it.
+    /// @return The start, e.g. `2026-09-01T00:00:00.000Z`, or null with no time field or no document with a time.
+    String earliestWindow(final ToolCallContext context,
+                          final Dashboard dashboard,
+                          final List<Long> streamIds,
+                          final String timeField,
+                          final String label) {
+        if (timeField == null) {
+            return null;
+        }
+        final String doing = "Finding the earliest event of streams " + ToolText.repr(streamIds) + " in " + label;
+        final List<String> byEsql = esqlEarliest(dashboard.source(), streamIds, timeField);
+        if (byEsql != null) {
+            return windowStart(byEsql);
+        }
+        final Probed probed = earliestPeriod(context, dashboard, streamIds, timeField, doing);
+        if (probed.known()) {
+            return probed.time() == null
+                    ? null
+                    : WINDOW.format(probed.time());
+        }
+        final Found sample = indexSearches.search(context, dashboard.probe(byStream(streamIds)), 1, doing);
+        return windowStart(sample.rows().stream()
+                .map(row -> row.get(timeField))
+                .filter(Objects::nonNull)
+                .toList());
+    }
+
+    // The streams' earliest time by ES|QL's MIN, as one time (none when no document has one); null where ES|QL can't
+    // be used (a Lucene index, no Elasticsearch module, or the query refused).
+    private List<String> esqlEarliest(final DocRef source, final List<Long> streamIds, final String timeField) {
+        if (esql == null || source == null || !ElasticIndexDoc.TYPE.equals(source.getType())) {
+            return null;
+        }
+        try {
+            final ElasticEsql.Result result = esql.query(ElasticEsql.Request.builder()
+                    .index(source)
+                    .pipeline("| STATS earliest = MIN(`" + timeField.replace("`", "``") + "`)")
+                    .filter(byStream(streamIds))
+                    .limit(1)
+                    .timeLimit(ESQL_TIME_LIMIT)
+                    .build());
+            final int column = result.columns().stream().map(ElasticEsql.Column::name).toList().indexOf("earliest");
+            final List<String> times = new ArrayList<>();
+            for (final List<Object> row : result.rows()) {
+                final Object value = column < 0
+                        ? null
+                        : row.get(column);
+                if (value instanceof final Number millis) {
+                    times.add(Instant.ofEpochMilli(millis.longValue()).toString());
+                } else if (value != null) {
+                    times.add(String.valueOf(value));
+                }
+            }
+            return times;
+        } catch (final ToolTimeoutException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Earliest event of streams {} not found by ES|QL: {}", streamIds,
+                    e.getMessage()), e);
+            return null;
+        }
+    }
+
+    // The start of the 30-day period holding the streams' earliest time (null when no document has a time), by
+    // searches each asking for one document before a boundary: one found moves the latest period known to hold a
+    // document back to its own, none found moves the earliest period that might hold one forward, each step back
+    // twice as far as the last, then halving. Not known when a search can't tell, or the times go back further than
+    // OLDEST_PERIOD.
+    private Probed earliestPeriod(final ToolCallContext context,
+                                  final Dashboard dashboard,
+                                  final List<Long> streamIds,
+                                  final String timeField,
+                                  final String doing) {
+        final Probed first = anyBefore(context, dashboard, streamIds, timeField, FAR_FUTURE, doing);
+        if (!first.known() || first.time() == null) {
+            return first;
+        }
+        int searched = 1;
+        // A document is known in a period at or before latest; none before the start of earliest.
+        long latest = period(first.time());
+        long earliest;
+        long step = 1;
+        while (true) {
+            final long boundary = Math.max(latest + 1 - step, OLDEST_PERIOD);
+            final Probed before = anyBefore(context, dashboard, streamIds, timeField, periodStart(boundary), doing);
+            searched++;
+            if (!before.known() || searched > MOST_PERIOD_SEARCHES) {
+                return Probed.UNKNOWN;
+            }
+            if (before.time() == null) {
+                earliest = boundary;
+                break;
+            }
+            if (boundary == OLDEST_PERIOD || period(before.time()) >= boundary) {
+                return Probed.UNKNOWN;
+            }
+            latest = period(before.time());
+            step *= 2;
+        }
+        while (earliest < latest) {
+            final long middle = earliest + (latest - earliest + 1) / 2;
+            final Probed before = anyBefore(context, dashboard, streamIds, timeField, periodStart(middle), doing);
+            searched++;
+            if (!before.known() || searched > MOST_PERIOD_SEARCHES) {
+                return Probed.UNKNOWN;
+            }
+            if (before.time() == null) {
+                earliest = middle;
+            } else if (period(before.time()) >= middle) {
+                return Probed.UNKNOWN;
+            } else {
+                latest = period(before.time());
+            }
+        }
+        return new Probed(true, periodStart(earliest));
+    }
+
+    // One document of the streams with a time before the one given, read unsorted, so the search stops at it: its
+    // time; none, when Stroom finished finding none; not known otherwise.
+    private Probed anyBefore(final ToolCallContext context,
+                             final Dashboard dashboard,
+                             final List<Long> streamIds,
+                             final String timeField,
+                             final Instant before,
+                             final String doing) {
+        final Probe probe = dashboard.unsorted()
+                .probe(scoped(byStream(streamIds), term(timeField, Condition.LESS_THAN, WINDOW.format(before))))
+                .withColumns(List.of(column(timeField)), 1);
+        final Found found = indexSearches.search(context, probe, 1, doing);
+        for (final Map<String, String> row : found.rows()) {
+            final Instant at = instant(row.get(timeField), true);
+            if (at != null && at.isBefore(before)) {
+                return new Probed(true, at);
+            }
+        }
+        return found.rows().isEmpty() && found.complete() && failing(found.errors()).isEmpty()
+                ? Probed.NONE
+                : Probed.UNKNOWN;
+    }
+
+    // The 30-day period an instant is in, counted from the epoch.
+    private static long period(final Instant at) {
+        return Math.floorDiv(Math.floorDiv(at.getEpochSecond(), 86_400L), 30L);
+    }
+
+    private static Instant periodStart(final long period) {
+        return Instant.ofEpochSecond(period * 30L * 86_400L);
+    }
+
     // --------------------------------------------------------------------------------
     // The test searches.
     // --------------------------------------------------------------------------------
@@ -630,6 +801,43 @@ class IndexChecks {
                                         final EventsExpectations.Sample events,
                                         final String unproven,
                                         final List<EventsExpectations.ReadPart> partial) {
+        return runTestSearches(context, dashboard, streamIds, expected, exact, timeRange, retries, searches,
+                pipelineUuid, events, unproven, partial, null);
+    }
+
+    /// As the other, with each stream's documents already counted whole, as one search grouped by stream counted them
+    /// for the by-type table ([TypePresence#byStream]): the documents check's first count takes them rather than
+    /// searching each long stream again. A count that falls short is made again by Stroom while the index catches up.
+    ///
+    /// @param context      The call.
+    /// @param dashboard    The verification dashboard (saved or not).
+    /// @param streamIds    The Events streams indexed.
+    /// @param expected     The documents expected of the streams counted whole.
+    /// @param exact        Exact-match checks, each `{field, value, expected?}`.
+    /// @param timeRange    `{field, from, to, expected}`, or null.
+    /// @param retries      Retries while the index catches up.
+    /// @param searches     Any other searches.
+    /// @param pipelineUuid The indexing pipeline, or null.
+    /// @param events       The Events read for the counts, or null when there is no plan to read them by.
+    /// @param unproven     Why the documents expected can't be counted, or null when they can.
+    /// @param partial      The streams counted over their first events only.
+    /// @param wholeCounts  Each stream's documents, counted by a search Stroom finished (a stream with none left
+    ///                     out), or null to count them here.
+    /// @return As the other gives.
+    /// @throws ToolTimeoutException if the call is cancelled.
+    Map<String, Object> runTestSearches(final ToolCallContext context,
+                                        final Dashboard dashboard,
+                                        final List<Long> streamIds,
+                                        final long expected,
+                                        final List<Map<String, String>> exact,
+                                        final Map<String, Object> timeRange,
+                                        final int retries,
+                                        final List<SearchCheck> searches,
+                                        final String pipelineUuid,
+                                        final EventsExpectations.Sample events,
+                                        final String unproven,
+                                        final List<EventsExpectations.ReadPart> partial,
+                                        final Map<Long, Long> wholeCounts) {
         final EventsExpectations.Sample counted = events != null && events.any()
                 ? events
                 : null;
@@ -639,15 +847,18 @@ class IndexChecks {
         final ExpressionOperator byStream = byStream(streamIds);
         // Checks that passed earlier in the session, of these streams in this index as the same code wrote them,
         // aren't run again: otherwise, on a long stream, a call that outlasts the user's token leaves the next one
-        // to start from the start. The documents are always counted again: a few counts, and the index may have been
-        // dropped or emptied since.
+        // to start from the start. The documents are counted again, as the index may have been dropped or emptied
+        // since, unless the call before ran out of time after they passed: then the next call carries on from them,
+        // rather than spending its time on the same counts again.
         final Map<String, Map<String, Object>> passed = passedChecks(context, dashboard.source().getUuid(),
                 streamIds, expected, pipelineUuid);
+        final Map<String, Object> carried = carried(context, dashboard.source().getUuid(), streamIds, expected,
+                pipelineUuid);
         final List<String> unfinished = new ArrayList<>();
         final List<Map.Entry<String, Supplier<Map<String, Object>>>> planned = new ArrayList<>();
         planned.add(Map.entry(DOCUMENTS, () -> unproven == null
                 ? documents(context, unsorted, streamIds, expected, retries, label, progress,
-                NullSafe.list(partial))
+                NullSafe.list(partial), wholeCounts)
                 : documentsUnproven(context, unsorted, streamIds, unproven, label)));
         for (final Map<String, String> item : exact) {
             planned.add(Map.entry("exact " + item.get("field") + "=" + item.get("value"),
@@ -670,12 +881,23 @@ class IndexChecks {
                 final Map<String, Object> earlier = new LinkedHashMap<>(passed.get(key));
                 earlier.put("checked", "earlier in this session");
                 checks.add(earlier);
+            } else if (DOCUMENTS.equals(key) && carried.get(DOCUMENTS) instanceof final Map<?, ?> kept) {
+                // Counted in the last call, and traced there unless it still holds the rows to trace.
+                final Map<String, Object> earlier = new LinkedHashMap<>();
+                kept.forEach((name, value) -> earlier.put(String.valueOf(name), value));
+                earlier.put("checked", "counted in this verification's last call, which ran out of time");
+                checks.add(earlier);
             } else if (PipelineStepping.timeIsUp()) {
                 unfinished.add(key);
             } else {
                 final Map<String, Object> made = new LinkedHashMap<>(check.getValue().get());
                 made.put("_key", key);
                 checks.add(made);
+                if (DOCUMENTS.equals(key) && Boolean.TRUE.equals(made.get("pass"))) {
+                    // Counted, not yet traced: kept with its rows, so a call that runs out of time tracing it leaves
+                    // the next only the trace.
+                    carried.put(DOCUMENTS, new LinkedHashMap<>(made));
+                }
             }
         }
         if (NullSafe.isNonBlankString(pipelineUuid)) {
@@ -687,9 +909,15 @@ class IndexChecks {
             check.remove("_rows");
             check.remove("_spec");
             final Object key = check.remove("_key");
-            if (key != null && !DOCUMENTS.equals(key) && Boolean.TRUE.equals(check.get("pass"))) {
+            if (DOCUMENTS.equals(key)) {
+                carryDocuments(carried, check, unfinished);
+            } else if (key != null && Boolean.TRUE.equals(check.get("pass"))) {
                 passed.put(String.valueOf(key), new LinkedHashMap<>(check));
             }
+        }
+        if (unfinished.isEmpty()) {
+            // Never kept past a call that finished: the index may be dropped or emptied before the next.
+            carried.remove(DOCUMENTS);
         }
         final Map<String, Object> result = new LinkedHashMap<>();
         // A check the Events can't give the count of doesn't count either way (an expectation the index answered for
@@ -705,10 +933,23 @@ class IndexChecks {
                                + PipelineStepping.timeLimit(context).map(limit -> limit.toSeconds() + " s")
                                        .orElse("none") + ") ran out, with " + unfinished.size() + " check(s) "
                                + "still to run: call verify_index again with the same arguments. The checks that "
-                               + "passed are kept for this session, so only the rest run; each call has its own "
+                               + "passed, and the documents once counted, are kept, so only the rest run; each "
+                               + "call has its own "
                                + "time, so there is nothing for the user to do.");
         }
         return result;
+    }
+
+    // The documents check, made in this call, kept for the next should this one run out of time: passed and traced,
+    // whole; left untraced as time ran out, as counted (with its rows to trace); failed, not at all.
+    private static void carryDocuments(final Map<String, Object> carried,
+                                       final Map<String, Object> check,
+                                       final List<String> unfinished) {
+        if (Boolean.TRUE.equals(check.get("pass"))) {
+            carried.put(DOCUMENTS, new LinkedHashMap<>(check));
+        } else if (!unfinished.contains(DOCUMENTS)) {
+            carried.remove(DOCUMENTS);
+        }
     }
 
     /// The checks that passed earlier in this session (never another session's, nor another user's), of these
@@ -726,18 +967,68 @@ class IndexChecks {
                                                   final List<Long> streamIds,
                                                   final long expected,
                                                   final String pipelineUuid) {
+        return verificationKey(context, indexUuid, streamIds, expected, pipelineUuid)
+                .map(memory::passedChecks)
+                .orElseGet(HashMap::new);
+    }
+
+    /// What a call of this verification that ran out of time finished (of these streams in this index as the
+    /// indexing pipeline's current XSLT wrote them, in this session), for the next call to carry on from: the
+    /// documents check once it passed, and the documents counted by stream and event type. Never a count Stroom
+    /// hadn't finished. Kept only until a call of the verification finishes ([#finished]); nowhere without a
+    /// pipeline.
+    ///
+    /// @param context      The call, whose session the store is kept for.
+    /// @param indexUuid    The index doc.
+    /// @param streamIds    The streams verified.
+    /// @param expected     The documents expected.
+    /// @param pipelineUuid The indexing pipeline, or null.
+    /// @return What it finished, by part: a store the call adds to.
+    Map<String, Object> carried(final ToolCallContext context,
+                                final String indexUuid,
+                                final List<Long> streamIds,
+                                final long expected,
+                                final String pipelineUuid) {
+        return verificationKey(context, indexUuid, streamIds, expected, pipelineUuid)
+                .map(memory::carried)
+                .orElseGet(HashMap::new);
+    }
+
+    /// Forgets what this verification carried between calls ([#carried]), as a call of it has finished: calling it
+    /// again counts the documents again.
+    ///
+    /// @param context      The call.
+    /// @param indexUuid    The index doc.
+    /// @param streamIds    The streams verified.
+    /// @param expected     The documents expected.
+    /// @param pipelineUuid The indexing pipeline, or null.
+    void finished(final ToolCallContext context,
+                  final String indexUuid,
+                  final List<Long> streamIds,
+                  final long expected,
+                  final String pipelineUuid) {
+        verificationKey(context, indexUuid, streamIds, expected, pipelineUuid).ifPresent(memory::forgetCarried);
+    }
+
+    // The session, the index, the streams, the documents expected, the pipeline and its indexing XSLT's digest; none
+    // without a pipeline, as there is no code to go by.
+    private Optional<String> verificationKey(final ToolCallContext context,
+                                             final String indexUuid,
+                                             final List<Long> streamIds,
+                                             final long expected,
+                                             final String pipelineUuid) {
         if (NullSafe.isBlankString(pipelineUuid)) {
-            return new HashMap<>();
+            return Optional.empty();
         }
         try {
             final String code = agreements.indexingXsltDigest(pipelineUuid);
             final String session = context.session().kind() + " " + context.session().id();
-            return memory.passedChecks(session + "\n" + indexUuid + "\n" + new TreeSet<>(streamIds) + "\n" + expected
-                                       + "\n" + pipelineUuid + "\n" + code);
+            return Optional.of(session + "\n" + indexUuid + "\n" + new TreeSet<>(streamIds) + "\n" + expected
+                               + "\n" + pipelineUuid + "\n" + code);
         } catch (final RuntimeException e) {
             // Kept for convenience: without it, every check runs.
             LOGGER.debug(() -> LogUtil.message("Passed checks not kept: {}", e.getMessage()));
-            return new HashMap<>();
+            return Optional.empty();
         }
     }
 
@@ -757,12 +1048,16 @@ class IndexChecks {
                                           final int retries,
                                           final String label,
                                           final CallProgress progress,
-                                          final List<EventsExpectations.ReadPart> partial) {
+                                          final List<EventsExpectations.ReadPart> partial,
+                                          final Map<Long, Long> wholeCounts) {
         final Map<Long, Long> sizes = streamEvents(streamIds);
         Map<String, Object> complete = Map.of();
         Object last = null;
         for (int attempt = 0; attempt <= retries; attempt++) {
-            complete = completeness(context, dashboard, streamIds, sizes, expected, label, partial);
+            // The counts made beforehand are the first count only: one that falls short is made again.
+            complete = completeness(context, dashboard, streamIds, sizes, expected, label, partial, attempt == 0
+                    ? wholeCounts
+                    : null);
             // Waited for only while the index catches up: not when Stroom couldn't finish counting (waiting doesn't
             // make it count faster), nor once two counts in a row found the same.
             final boolean unproven = complete.containsKey("unproven")
@@ -1104,6 +1399,30 @@ class IndexChecks {
                                      final long expected,
                                      final String label,
                                      final List<EventsExpectations.ReadPart> partial) {
+        return completeness(context, dashboard, streamIds, sizes, expected, label, partial, null);
+    }
+
+    /// As the other, with each stream's documents already counted whole by one search grouped by stream
+    /// ([TypePresence#byStream]): those counts are taken for the streams counted whole (a stream missing from them
+    /// has none), rather than a search of each long stream, about 3 s for each 100,000 documents on Lucene.
+    ///
+    /// @param context     The call.
+    /// @param dashboard   The verification dashboard.
+    /// @param streamIds   The streams.
+    /// @param sizes       Each stream's events, or null for one whose count isn't known.
+    /// @param expected    The documents expected of the streams not in `partial`.
+    /// @param label       The index, as the user knows it.
+    /// @param partial     The streams counted over their first events only.
+    /// @param wholeCounts Each stream's documents, counted by a search Stroom finished, or null to count them here.
+    /// @return As the other gives.
+    Map<String, Object> completeness(final ToolCallContext context,
+                                     final Dashboard dashboard,
+                                     final List<Long> streamIds,
+                                     final Map<Long, Long> sizes,
+                                     final long expected,
+                                     final String label,
+                                     final List<EventsExpectations.ReadPart> partial,
+                                     final Map<Long, Long> wholeCounts) {
         final Set<Long> readOnly = new LinkedHashSet<>();
         partial.forEach(part -> readOnly.add(part.streamId()));
         final Map<Long, Long> large = new LinkedHashMap<>();
@@ -1119,17 +1438,25 @@ class IndexChecks {
         final List<Object> errors = new ArrayList<>();
         if (!rest.isEmpty()) {
             final long want = expected - large.values().stream().mapToLong(Long::longValue).sum();
-            parts.add(countedPart(context, dashboard, rest, List.of(), null, want, errors,
-                    "Counting the documents of streams " + ToolText.repr(rest) + " in " + label));
+            parts.add(wholeCounts == null
+                    ? countedPart(context, dashboard, rest, List.of(), null, want, errors,
+                    "Counting the documents of streams " + ToolText.repr(rest) + " in " + label)
+                    : groupedPart(rest, null, want, wholeCounts));
         }
         // A long stream counted whole, on its own: counted by its ends, an index missing all between them passed.
-        final Map<Long, Long> byElasticsearch = large.isEmpty()
+        final Map<Long, Long> byElasticsearch = large.isEmpty() || wholeCounts != null
                 ? null
                 : esqlCounts(dashboard, large.keySet());
-        large.forEach((stream, n) -> parts.add(byElasticsearch == null
-                ? countedPart(context, dashboard, List.of(stream), List.of(), EVERY_EVENT, n, errors,
-                "Counting stream " + stream + "'s documents in " + label)
-                : esqlPart(stream, n, byElasticsearch.getOrDefault(stream, 0L))));
+        large.forEach((stream, n) -> {
+            if (wholeCounts != null) {
+                parts.add(groupedPart(List.of(stream), EVERY_EVENT, n, wholeCounts));
+            } else if (byElasticsearch != null) {
+                parts.add(esqlPart(stream, n, byElasticsearch.getOrDefault(stream, 0L)));
+            } else {
+                parts.add(countedPart(context, dashboard, List.of(stream), List.of(), EVERY_EVENT, n, errors,
+                        "Counting stream " + stream + "'s documents in " + label));
+            }
+        });
         for (final EventsExpectations.ReadPart part : partial) {
             parts.add(countedPart(context, dashboard, List.of(part.streamId()), List.of(
                             term("EventId", Condition.LESS_THAN_OR_EQUAL_TO, String.valueOf(part.read()))),
@@ -1168,7 +1495,10 @@ class IndexChecks {
             how.add("streams of more than " + ToolText.thousands(FULL_COUNT) + " events each counted whole"
                     + (byElasticsearch == null
                     ? ""
-                    : " by Elasticsearch (ES|QL)"));
+                    : " by Elasticsearch (ES|QL)")
+                    + (wholeCounts == null
+                    ? ""
+                    : " " + GROUPED_COUNT));
         }
         if (!partial.isEmpty()) {
             how.add("a stream longer than the events read under drop_when by the events read (EventId up to them) "
@@ -1238,6 +1568,25 @@ class IndexChecks {
         final Map<String, Object> part = new LinkedHashMap<>();
         part.put("streams", List.of(stream));
         part.put("of", EVERY_EVENT + ", counted by Elasticsearch");
+        part.put("expected", want);
+        part.put("returned", held);
+        part.put("pass", held == want);
+        return part;
+    }
+
+    // A part of the documents check taken from the documents counted beforehand by stream (a stream missing from them
+    // has none).
+    private static Map<String, Object> groupedPart(final List<Long> streams,
+                                                   final String of,
+                                                   final long want,
+                                                   final Map<Long, Long> wholeCounts) {
+        final long held = streams.stream().mapToLong(stream -> wholeCounts.getOrDefault(stream, 0L)).sum();
+        final Map<String, Object> part = new LinkedHashMap<>();
+        part.put("streams", streams);
+        if (of != null) {
+            part.put("of", of);
+        }
+        part.put("counted", GROUPED_COUNT);
         part.put("expected", want);
         part.put("returned", held);
         part.put("pass", held == want);
@@ -1949,6 +2298,14 @@ class IndexChecks {
                     ? ""
                     : String.valueOf(map.get("value")), count, null);
         }
+    }
+
+    // What a search for a document before a time found: whether it could tell, and the time found (the earliest
+    // period's start), or null for none.
+    private record Probed(boolean known, Instant time) {
+
+        private static final Probed NONE = new Probed(true, null);
+        private static final Probed UNKNOWN = new Probed(false, null);
     }
 
     /// A verification dashboard, as its searches read it: the index its query is on, and its table.

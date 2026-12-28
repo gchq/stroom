@@ -12202,7 +12202,10 @@ Verifies indexed events through Stroom, not by querying the backend. It makes a 
 doc (`<index doc name>-VERIFY`, always: `dashboard_name` is no longer taken, a different one is answered with
 `dashboard_name_ignored`; role folder Indexing, `WriteGuard.createFilled`) once the user confirms its
 columns: a query on the time field from the sample's earliest event (rounded back to a 30-day boundary) through the
-end of today, run on open; a table of the user's fields, newest first, with `StreamId` and `EventId` as hidden
+end of today, run on open (the earliest found by ES|QL's `MIN` on an Elastic Index where it can be used, else by
+searches each stopping at its first document before a 30-day boundary, narrowing down the period, and by a search
+sorted oldest first only where those can't tell: `IndexChecks.earliestWindow`; sorted, Stroom read every document
+of the streams, over 30 s for a million); a table of the user's fields, newest first, with `StreamId` and `EventId` as hidden
 columns; and a text pane on the selected row's record, with stepping and no extraction pipeline. It is laid out as
 Stroom's UI lays one out (sized panes, the config's own size, constraints, model version and time range): without
 them the search API ran the dashboard but the UI showed it empty. The build's verification dashboard of the index
@@ -12227,7 +12230,8 @@ Then the test searches (`IndexChecks.runTestSearches`), each of the sample's str
 index may hold millions of other documents (a check of the whole index answered for them, and sorting made Stroom
 read every match): every document of the streams (the count must match the documents expected, retried every 5 s
 while the index catches up, stopping early when two counts agree or Stroom couldn't finish counting; never kept as
-passed from an earlier call); an exact match per `exact` item; the time range (counted from the Events read,
+passed from an earlier call, except that a call that ran out of time leaves the next the documents check it counted,
+traced or with its hit still to trace, never a count Stroom hadn't finished: `IndexChecks.carried`); an exact match per `exact` item; the time range (counted from the Events read,
 `Sample.inTime`: one holding none of them, or that can't be counted, is `independent: false`); and any further
 `searches`. Each exact match and search (EQUALS with
 wildcards, NOT_EQUALS, IN, and number ranges) is counted from the Events themselves (`EventsExpectations`,
@@ -12275,14 +12279,19 @@ with the events that hold one as the Events give them through the plan (dates an
 value held as the index holds it (`TypePresence.expected`: Stroom's Lucene indexing trims each value and leaves out
 one left empty, so a value of spaces is held by none; Elasticsearch's leaves out only an empty value, so a value of
 spaces is held and found by `IS NOT NULL`; no indexing writes an empty string): a mismatch fails, one on a field in `dropped_fields` is noted. `by_type` is the same count over every document of the
-streams: the type list first, then a table (fields as rows, types as columns: `all`, a count, or `-`; the
+streams (on Lucene one Stroom search grouped by stream and event type, `TypePresence.byStream`, run before the
+documents check, which takes each stream's documents from it rather than a search of each long stream; one Stroom
+can't finish within a search's 60 s is `too_long`, saying so and the documents expected, rather than "call again",
+which wouldn't finish it either; too many groups for one search's 10,000 rows are counted as before, the type list,
+then the table, and each long stream on its own): the type list first, then a table (fields as rows, types as columns: `all`, a count, or `-`; the
 documents first) for the 8 commonest types and every type not among the events read, never dropping a rare one
 (`types_not_shown` counts the rest); fields filled in every type are listed, not tabled. Its `flags` are only a field
 empty in every document (or not listed by the index) and a type not among the events read: findings for the user,
 not failures. The agent shows the table under a heading and asks at most one question on the flags. A stream of more
 than 10,000 events is counted whole on its own, so a count that falls short names the stream: on an Elastic Index by Elasticsearch, with one ES|QL
 query (`STATS n = COUNT(*) BY StreamId`, the core `ElasticEsql`), else through Stroom (by its first and last 1,000
-and none past its last, an index missing everything between them passed). A documents count Stroom hadn't finished in
+and none past its last, an index missing everything between them passed); on Lucene with a kept plan, from the
+by-type search grouped by stream, a count that falls short made again by Stroom while the index catches up. A documents count Stroom hadn't finished in
 time (one that hasn't already found more than expected) is `unproven`: `independent: false`, neither passing nor
 failing, and never the pass a run needs besides the documents; call again to count it. A count that found too many,
 or another count of the documents that falls short, still fails the check. Under drop_when, `drop_when` reports what it left out of the events read by
@@ -12371,6 +12380,9 @@ with no searches; nothing is marked verified.
 * **Notes**: it runs within the session's time limit for a long call: checks not reached are listed as
   `unfinished`, and `next` says to call again with the same arguments, as the checks that passed are kept for the
   session (an hour, keyed by index, streams, expected count and the indexing XSLT's digest), so only the rest run.
+  What a call that ran out of time finished of the documents (the documents check once counted, and on Lucene the
+  by-type search grouped by stream, or its `too_long`) is carried to the next call under the same key, and forgotten
+  once a call finishes (`IndexingMemory.carried`), so a verification that finished counts the documents again.
   Without the Stepping permission each traced check fails with its reason. An exact value showing several values
   (`retry, timeout`) that finds nothing is explained, as the index holds each on its own.
 

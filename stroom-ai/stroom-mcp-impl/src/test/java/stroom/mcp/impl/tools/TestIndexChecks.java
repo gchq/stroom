@@ -46,6 +46,7 @@ import stroom.query.api.Column;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
+import stroom.query.api.Sort;
 import stroom.security.api.SecurityContext;
 import stroom.util.shared.NullSafe;
 
@@ -706,10 +707,18 @@ class TestIndexChecks {
 
         assertThat(second.get("passed")).isEqualTo(true);
         assertThat(second).doesNotContainKey("unfinished");
-        // Only host.name searched again: user.name passed in the first call. The documents are always counted again.
+        // Only host.name searched again: user.name passed in the first call, and the documents, counted in it, are
+        // carried on from (the first call ran out of time).
         assertThat(doing.stream().filter(said -> said != null && said.contains("Searching")).toList())
                 .containsExactly("Searching web-v1: host.name = ws01");
-        assertThat(checked(second)).containsExactly(null, "earlier in this session", null);
+        assertThat(doing).noneSatisfy(said -> assertThat(said).startsWith("Counting the documents"));
+        assertThat(checked(second)).containsExactly("counted in this verification's last call, which ran out of time",
+                "earlier in this session", null);
+        // That call finished: a third counts the documents again.
+        doing.clear();
+        assertThat(checked(checks.runTestSearches(steppingWorld.context(), dashboard(), List.of(6L), 3, exact, null,
+                0, List.of(), "p"))).containsExactly(null, "earlier in this session", "earlier in this session");
+        assertThat(doing).anySatisfy(said -> assertThat(said).startsWith("Counting the documents of streams [6]"));
     }
 
     @Test
@@ -757,6 +766,179 @@ class TestIndexChecks {
         assertThat(documentsCheck(partial).get("pass")).isEqualTo(true);
         index.docs.add(Map.of("StreamId", List.of("7"), "EventId", List.of("50001")));
         assertThat(documentsCheck(partial).get("pass")).isEqualTo(false);
+    }
+
+    @Test
+    void documentsCountedBeforehandByStreamAreTakenRatherThanCountingEachStream() {
+        // Each long stream was counted in a search of its own, on Lucene about 3 s for each 100,000 documents, after
+        // the by-type table's search had already read every one of them.
+        final AtomicInteger counts = new AtomicInteger();
+        answer(probe -> {
+            if (counting(probe)) {
+                counts.incrementAndGet();
+                return found(List.of(Map.of("All", "all", "Count", streamsOf(probe.expression()).contains("9")
+                        ? "50000"
+                        : "3")), true);
+            }
+            return found(List.of(), true);
+        });
+        events(Map.of(6L, 3L, 9L, 50_000L));
+
+        final Map<?, ?> check = groupedDocumentsCheck(Map.of(6L, 3L, 9L, 50_000L), 0);
+
+        assertThat(check.get("pass")).isEqualTo(true);
+        assertThat(counts.get()).isZero();
+        assertThat(String.valueOf(check.get("how"))).contains("each counted whole by the search grouped by stream");
+        final List<Object> countedBy = new ArrayList<>();
+        ((List<?>) check.get("parts")).forEach(part -> countedBy.add(((Map<?, ?>) part).get("counted")));
+        assertThat(countedBy).containsOnly("by the search grouped by stream and event type (by_type's)");
+        // A stream with no documents isn't among the groups: none counted, so the check fails.
+        assertThat(groupedDocumentsCheck(Map.of(6L, 3L), 0).get("pass")).isEqualTo(false);
+        assertThat(counts.get()).isZero();
+        // Short of documents: counted again by Stroom while the index catches up.
+        final Map<?, ?> caughtUp = groupedDocumentsCheck(Map.of(6L, 3L, 9L, 49_000L), 1);
+        assertThat(caughtUp.get("pass")).isEqualTo(true);
+        assertThat(counts.get()).isEqualTo(2);
+        assertThat(slept).containsExactly(IndexChecks.CATCH_UP);
+    }
+
+    private Map<?, ?> groupedDocumentsCheck(final Map<Long, Long> wholeCounts, final int retries) {
+        return (Map<?, ?>) ((List<?>) checks.runTestSearches(steppingWorld.context(), dashboard(), List.of(6L, 9L),
+                50_003, List.of(), null, retries, List.of(), null, null, null, List.of(), wholeCounts)
+                .get("checks")).getFirst();
+    }
+
+    @Test
+    void aDocumentsCountStroomHadNotFinishedIsNeverCarriedToTheNextCall() {
+        // Unproven is neither a pass nor a failure: carried, it would pass the next call without being counted.
+        final AtomicInteger counts = new AtomicInteger();
+        answer(probe -> {
+            if (counting(probe)) {
+                counts.incrementAndGet();
+                return found(List.of(Map.of("All", "all", "Count", "1")), false);
+            }
+            if (doing.getLast() != null && doing.getLast().contains("host.name")) {
+                pauseMs(400);
+            }
+            return found(List.of(), true);
+        });
+        events(Map.of(6L, 3L));
+        final List<Map<String, String>> exact = List.of(Map.of("field", "user.name", "value", "alice"),
+                Map.of("field", "host.name", "value", "ws01"), Map.of("field", "source.ip", "value", "10.0.0.1"));
+
+        final Map<String, Object> first = ToolDeadline.run(Duration.ofMillis(300), () -> checks.runTestSearches(
+                steppingWorld.context(), dashboard(), List.of(6L), 3, exact, null, 0, List.of(), "p"));
+        assertThat(first).containsKey("unfinished");
+        final Map<String, Object> second = checks.runTestSearches(steppingWorld.context(), dashboard(), List.of(6L),
+                3, exact, null, 0, List.of(), "p");
+
+        assertThat(counts.get()).isEqualTo(2);
+        assertThat(checked(second).getFirst()).isNull();
+        assertThat(((Map<?, ?>) ((List<?>) second.get("checks")).getFirst()).get("unproven")).isNotNull();
+    }
+
+    @Test
+    void whatAVerificationCarriesIsKeptForItsSessionUntilACallOfItFinishes() {
+        checks.carried(session("s1"), "i", List.of(6L, 7L), 9, "p").put("part", "done");
+
+        assertThat(checks.carried(session("s1"), "i", List.of(7L, 6L), 9, "p")).containsEntry("part", "done");
+        assertThat(checks.carried(session("s2"), "i", List.of(6L, 7L), 9, "p")).isEmpty();
+        assertThat(checks.carried(session("s1"), "i", List.of(6L, 7L), 10, "p")).isEmpty();
+        checks.finished(session("s1"), "i", List.of(6L, 7L), 9, "p");
+        assertThat(checks.carried(session("s1"), "i", List.of(6L, 7L), 9, "p")).isEmpty();
+        // Without a pipeline, there is no code to key it by: nothing is kept.
+        checks.carried(session("s1"), "i", List.of(6L), 9, null).put("part", "done");
+        assertThat(checks.carried(session("s1"), "i", List.of(6L), 9, null)).isEmpty();
+    }
+
+    @Test
+    void theEarliestEventIsFoundBySearchesEachStoppingAtItsFirstHit() {
+        // Sorted oldest first, the search read every document of the streams to sort them: over 30 s for a million.
+        final FakeIndex index = new FakeIndex();
+        index.answer(indexSearches);
+        final List<String> times = List.of("2026-11-20T10:00:00.000Z", "2026-06-03T08:00:00.000Z",
+                "2024-02-29T23:59:59.000Z", "2025-12-31T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
+        for (int i = 0; i < times.size(); i++) {
+            index.docs.add(Map.of("StreamId", List.of("6"), "EventId", List.of(String.valueOf(i + 1)), "@timestamp",
+                    List.of(times.get(i))));
+        }
+        // Another stream's earlier event is no part of the window.
+        index.docs.add(Map.of("StreamId", List.of("99"), "EventId", List.of("1"), "@timestamp",
+                List.of("2019-01-01T00:00:00.000Z")));
+
+        final String window = checks.earliestWindow(steppingWorld.context(), dashboard().oldestFirst(), List.of(6L),
+                "@timestamp", "web-v1");
+
+        assertThat(window).isEqualTo(IndexChecks.windowStart(times)).isEqualTo("2024-02-17T00:00:00.000Z");
+        // A few searches, every one for a document before a boundary: none sorted over every document.
+        assertThat(index.searched).hasSizeBetween(2, 12).allSatisfy(expression -> assertThat(
+                timeBound(expression)).isNotNull());
+        // No document with a time: none.
+        assertThat(checks.earliestWindow(steppingWorld.context(), dashboard().oldestFirst(), List.of(7L),
+                "@timestamp", "web-v1")).isNull();
+        assertThat(checks.earliestWindow(steppingWorld.context(), dashboard().oldestFirst(), List.of(6L), null,
+                "web-v1")).isNull();
+    }
+
+    @Test
+    void theEarliestEventIsSearchedOldestFirstWhereASearchCantTell() {
+        answer(probe -> probe.columns().stream().anyMatch(column -> column.getSort() != null)
+                ? found(List.of(Map.of("@timestamp", "2026-03-05T00:00:00.000Z")), true)
+                : found(List.of(), false));
+
+        final String window = checks.earliestWindow(steppingWorld.context(), dashboard().oldestFirst(), List.of(6L),
+                "@timestamp", "web-v1");
+
+        assertThat(window).isEqualTo("2026-02-06T00:00:00.000Z");
+        assertThat(asked.getLast().columns().stream()
+                .map(Column::getSort)
+                .filter(sort -> sort != null)
+                .map(Sort::getDirection)
+                .toList()).containsExactly(Sort.SortDirection.ASCENDING);
+    }
+
+    @Test
+    void onElasticsearchTheEarliestEventIsEsqlsMinElseFoundByStroomsSearches() {
+        final ElasticEsql esql = Mockito.mock(ElasticEsql.class);
+        final List<ElasticEsql.Request> queried = new ArrayList<>();
+        Mockito.when(esql.query(Mockito.any())).thenAnswer(inv -> {
+            queried.add(inv.getArgument(0));
+            return ElasticEsql.Result.builder()
+                    .columns(List.of(new ElasticEsql.Column("earliest", "date")))
+                    .rows(List.of(List.of("2025-07-04T12:00:00.000Z")))
+                    .build();
+        });
+        checks.setEsql(esql);
+        final FakeIndex index = new FakeIndex();
+        index.answer(indexSearches);
+        index.docs.add(Map.of("StreamId", List.of("6"), "EventId", List.of("1"), "@timestamp",
+                List.of("2026-01-10T00:00:00.000Z")));
+
+        assertThat(checks.earliestWindow(steppingWorld.context(), dashboard().oldestFirst(), List.of(6L),
+                "@timestamp", "web-v1")).isEqualTo(IndexChecks.windowStart(List.of("2025-07-04T12:00:00.000Z")));
+        assertThat(queried.getFirst().pipeline()).isEqualTo("| STATS earliest = MIN(`@timestamp`)");
+        assertThat(index.searched).isEmpty();
+        // ES|QL refused: found by Stroom's searches.
+        Mockito.when(esql.query(Mockito.any())).thenThrow(new ElasticEsql.Refusal(ElasticEsql.Reason.CLUSTER_TOO_OLD,
+                "too old"));
+        assertThat(checks.earliestWindow(steppingWorld.context(), dashboard().oldestFirst(), List.of(6L),
+                "@timestamp", "web-v1")).isEqualTo(IndexChecks.windowStart(List.of("2026-01-10T00:00:00.000Z")));
+        assertThat(index.searched).isNotEmpty();
+    }
+
+    // The time a search's @timestamp LESS_THAN term bounds it by, or null for none.
+    private static String timeBound(final ExpressionItem item) {
+        if (item instanceof final ExpressionOperator operator) {
+            return NullSafe.list(operator.getChildren()).stream()
+                    .map(TestIndexChecks::timeBound)
+                    .filter(bound -> bound != null)
+                    .findFirst()
+                    .orElse(null);
+        }
+        final ExpressionTerm term = (ExpressionTerm) item;
+        return "@timestamp".equals(term.getField()) && term.getCondition() == ExpressionTerm.Condition.LESS_THAN
+                ? term.getValue()
+                : null;
     }
 
     private Map<?, ?> documentsCheck(final List<EventsExpectations.ReadPart> partial) {

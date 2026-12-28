@@ -45,6 +45,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongSupplier;
 
 /// The planned fields filled in, by event type, as the index holds them: verify_index's presence check, comparing
 /// each field's documents with a value, type by type, with the events read that hold one as the Events hold it
@@ -75,15 +76,29 @@ final class TypePresence {
     private static final String DOCUMENTS = "docs";
     private static final String TYPE = "type";
     private static final List<String> IDS = List.of("StreamId", "EventId");
+    private static final String STREAM = "stream";
+    // A search that ran this close to its whole wait was stopped by the wait, not by the call's time.
+    private static final Duration WAIT_SLACK = Duration.ofSeconds(1);
 
     private final IndexSearches searches;
     private final ElasticEsql esql;
+    private final LongSupplier nanoClock;
 
     /// @param searches Stroom's searches of the index.
     /// @param esql     ES|QL on an Elastic Index's index, or null where Stroom has no Elasticsearch module.
     TypePresence(final IndexSearches searches, final ElasticEsql esql) {
+        this(searches, esql, System::nanoTime);
+    }
+
+    /// As the other, with the clock timing a search given, for tests.
+    ///
+    /// @param searches  Stroom's searches of the index.
+    /// @param esql      ES|QL on an Elastic Index's index, or null.
+    /// @param nanoClock The time now, in nanoseconds.
+    TypePresence(final IndexSearches searches, final ElasticEsql esql, final LongSupplier nanoClock) {
         this.searches = searches;
         this.esql = esql;
+        this.nanoClock = nanoClock;
     }
 
     /// @param plan The plan kept with the indexing XSLT.
@@ -224,11 +239,37 @@ final class TypePresence {
                               final String typeField,
                               final Fields fields,
                               final Set<String> eventTypes) {
+        return table(context, dashboard, elastic, streamIds, typeField, fields, eventTypes, null);
+    }
+
+    /// As the other, from the documents already counted by stream and event type ([#byStream]) where they were
+    /// counted: no search of its own.
+    ///
+    /// @param context    The call.
+    /// @param dashboard  The dashboard searched through.
+    /// @param elastic    The Elastic Index doc, or null for a Lucene index.
+    /// @param streamIds  The streams verified.
+    /// @param typeField  The field holding each event's type, or null to count all together.
+    /// @param fields     The fields to count.
+    /// @param eventTypes The event types among the events read, or null when none were read.
+    /// @param counted    The documents counted by stream and event type, or null to count them here.
+    /// @return As the other gives, and `too_long` where Stroom couldn't count them within a search's wait.
+    Map<String, Object> table(final ToolCallContext context,
+                              final IndexChecks.Dashboard dashboard,
+                              final DocRef elastic,
+                              final List<Long> streamIds,
+                              final String typeField,
+                              final Fields fields,
+                              final Set<String> eventTypes,
+                              final StreamCounts counted) {
         final ExpressionOperator streams = IndexChecks.byStream(streamIds);
         final String doing = "Counting each event type's fields in streams " + ToolText.repr(streamIds);
         final Map<String, Object> out = new LinkedHashMap<>();
         if (typeField != null) {
             out.put("type_field", typeField);
+        }
+        if (counted != null) {
+            return fromStreamCounts(out, counted, streamIds, typeField, fields, eventTypes);
         }
         final List<String> shown;
         final Grouped presence;
@@ -261,25 +302,64 @@ final class TypePresence {
             out.put("unproven", presence.unproven());
             return out;
         }
+        return tabled(out, fields, shown, presence.rows(), totals, notShown, eventTypes, typeField);
+    }
+
+    // The table from the documents counted by stream and event type: every type's row, those shown picked from them.
+    private static Map<String, Object> fromStreamCounts(final Map<String, Object> out,
+                                                        final StreamCounts counted,
+                                                        final List<Long> streamIds,
+                                                        final String typeField,
+                                                        final Fields fields,
+                                                        final Set<String> eventTypes) {
+        out.put("counted", "by Stroom, every document of streams " + ToolText.repr(streamIds));
+        if (counted.tooLong() != null) {
+            out.put("too_long", counted.tooLong());
+            return out;
+        }
+        if (counted.unproven() != null) {
+            out.put("unproven", counted.unproven());
+            return out;
+        }
+        final List<String> shown = typeField == null
+                ? List.of(ALL)
+                : shown(counted.types(), eventTypes);
+        final Map<String, Row> rows = new LinkedHashMap<>();
+        shown.forEach(type -> rows.put(type, counted.types().getOrDefault(type, Row.EMPTY)));
+        final int notShown = typeField == null
+                ? 0
+                : counted.types().size() - shown.size();
+        return tabled(out, fields, shown, rows, Row.sum(counted.types().values()), notShown, eventTypes, typeField);
+    }
+
+    // The table, the fields filled in every type, the types not shown and the flags, put in the table's result.
+    private static Map<String, Object> tabled(final Map<String, Object> out,
+                                              final Fields fields,
+                                              final List<String> shown,
+                                              final Map<String, Row> presence,
+                                              final Row totals,
+                                              final int notShown,
+                                              final Set<String> eventTypes,
+                                              final String typeField) {
         final List<String> filled = new ArrayList<>();
         final List<String> rows = new ArrayList<>();
         for (final String field : fields.queried()) {
             final boolean everyType = totals.documents() > 0 && totals.present(field) == totals.documents()
-                                      && shown.stream().allMatch(type -> filledIn(presence.rows(), type, field));
+                                      && shown.stream().allMatch(type -> filledIn(presence, type, field));
             if (everyType) {
                 filled.add(field);
             } else {
                 rows.add(field);
             }
         }
-        out.put("table", markdown(shown, presence.rows(), rows));
+        out.put("table", markdown(shown, presence, rows));
         if (!filled.isEmpty()) {
             out.put("filled_in_every_type", filled);
         }
         if (notShown > 0) {
             out.put("types_not_shown", notShown);
         }
-        final List<String> flags = flags(fields, totals, shown, presence.rows(), eventTypes, typeField);
+        final List<String> flags = flags(fields, totals, shown, presence, eventTypes, typeField);
         if (!flags.isEmpty()) {
             out.put("flags", flags);
         }
@@ -450,6 +530,90 @@ final class TypePresence {
 
     // Each group's documents and those holding each field: by ES|QL on an Elastic Index where it can be used, else
     // by one grouped Stroom search.
+    /// Every document of the streams counted by Stroom in one search grouped by stream and event type: the by-type
+    /// table's counts ([#table] takes them), and each stream's documents, which the documents check takes rather than
+    /// counting each long stream in a search of its own. Each search reads every document (about 3 s for each 100,000
+    /// on Lucene), so one search does the work of a dozen.
+    ///
+    /// @param context   The call.
+    /// @param dashboard The dashboard searched through.
+    /// @param streamIds The streams verified.
+    /// @param typeField The field holding each event's type, or null to count all together.
+    /// @param fields    The fields to count.
+    /// @param expected  The documents the streams should hold, said where they can't be counted in time, or null.
+    /// @return The counts; or, as Stroom hadn't finished, why (`too_long` where it ran its whole wait, so a call
+    ///         made again won't finish it either); null where the groups are too many for one search's rows (then
+    ///         counted as before).
+    StreamCounts byStream(final ToolCallContext context,
+                          final IndexChecks.Dashboard dashboard,
+                          final List<Long> streamIds,
+                          final String typeField,
+                          final List<String> fields,
+                          final Long expected) {
+        final List<Column> columns = new ArrayList<>(stroomColumns(typeField, fields));
+        columns.add(Column.builder().id("mcp-stream").name(STREAM).expression("${StreamId}").group(0)
+                .visible(true).build());
+        final long started = nanoClock.getAsLong();
+        final Found found = searches.search(context, dashboard.unsorted().probe(IndexChecks.byStream(streamIds))
+                .withColumns(columns, MOST_TYPES), MOST_TYPES, "Counting the documents of streams "
+                                                              + ToolText.repr(streamIds) + " by event type");
+        final Duration took = Duration.ofNanos(nanoClock.getAsLong() - started);
+        if (!found.complete()) {
+            if (took.compareTo(IndexSearches.SEARCH_WAIT.minus(WAIT_SLACK)) >= 0) {
+                return new StreamCounts(Map.of(), Map.of(), null, "Stroom couldn't count every document of streams "
+                        + ToolText.repr(streamIds) + (expected == null
+                        ? ""
+                        : " (" + ToolText.thousands(expected) + " expected)")
+                        + " by event type within a search's " + IndexSearches.SEARCH_WAIT.toSeconds()
+                        + " s, so the table is left out: calling again "
+                        + "won't finish it either. The checks don't depend on it.");
+            }
+            return new StreamCounts(Map.of(), Map.of(), "Stroom hadn't finished counting in time: call again", null);
+        }
+        final List<Object> errors = IndexChecks.failing(found.errors());
+        if (!errors.isEmpty()) {
+            return new StreamCounts(Map.of(), Map.of(), "Stroom's errors: " + String.join("; ", errors.stream()
+                    .map(String::valueOf)
+                    .toList()), null);
+        }
+        if (found.rows().size() >= MOST_TYPES) {
+            return null;
+        }
+        final Map<String, Row> types = new LinkedHashMap<>();
+        final Map<Long, Long> documents = new LinkedHashMap<>();
+        for (final Map<String, String> row : found.rows()) {
+            final Long stream = streamId(row.get(STREAM));
+            if (stream == null) {
+                // A count of the documents of no stream known: the streams' counts can't be taken from it.
+                return null;
+            }
+            final String type = typeField == null
+                    ? ALL
+                    : typeOf(NullSafe.isBlankString(row.get(TYPE))
+                            ? List.of()
+                            : List.of(row.get(TYPE)));
+            final Map<String, Long> present = new LinkedHashMap<>();
+            for (int i = 0; i < fields.size(); i++) {
+                present.put(fields.get(i), number(row.get("c" + i)));
+            }
+            final long docs = number(row.get(DOCUMENTS));
+            types.merge(type, new Row(docs, present), Row::plus);
+            documents.merge(stream, docs, Long::sum);
+        }
+        return new StreamCounts(types, documents, null, null);
+    }
+
+    private static Long streamId(final String value) {
+        if (NullSafe.isBlankString(value)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.strip().replace(",", ""));
+        } catch (final NumberFormatException e) {
+            return null;
+        }
+    }
+
     private Grouped count(final ToolCallContext context,
                           final IndexChecks.Dashboard dashboard,
                           final DocRef elastic,
@@ -700,6 +864,25 @@ final class TypePresence {
     /// @param unproven Why they aren't all counted, or null when they are.
     record Grouped(Map<String, Row> rows, String by, String unproven) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The documents of the streams counted by stream and event type ([#byStream]).
+    ///
+    /// @param types     By event type (or [#ALL]), every type's row.
+    /// @param documents By stream, its documents (a stream with none left out); empty when not counted.
+    /// @param unproven  Why they aren't counted (a call made again may), or null.
+    /// @param tooLong   Why they can't be counted: Stroom ran a search's whole wait (a call made again won't
+    ///                  either), or null.
+    record StreamCounts(Map<String, Row> types, Map<Long, Long> documents, String unproven, String tooLong) {
+
+        /// @return True when Stroom counted them all.
+        boolean counted() {
+            return unproven == null && tooLong == null;
+        }
     }
 
 

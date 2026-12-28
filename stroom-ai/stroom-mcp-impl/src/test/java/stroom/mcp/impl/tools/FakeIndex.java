@@ -41,7 +41,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 
 /// An index held in memory for verify_index's tests: each search's own expression evaluated over its documents
 /// (StreamId and EventId ranges, EQUALS, IN, BETWEEN, AND, OR, NOT), so what the checks scope decides what is found;
-/// a table grouped as Stroom groups one (count() and sum(if(isNull(...), 0, 1)) per group) answered too.
+/// a table grouped as Stroom groups one (count() and sum(if(isNull(...), 0, 1)) per group, the group's key every
+/// group column's value) answered too.
 final class FakeIndex {
 
     private static final Pattern PRESENCE = Pattern.compile("sum\\(if\\(isNull\\(\\$\\{(.+)}\\), 0, 1\\)\\)");
@@ -116,15 +117,17 @@ final class FakeIndex {
         return new Found(rows, List.of(), true);
     }
 
-    // A table grouped on its group column: count() and the presence sums per group.
+    // A table grouped on its group columns: count() and the presence sums per group.
     private static Found grouped(final List<Column> columns, final List<Map<String, List<String>>> hit) {
-        final Column group = columns.stream().filter(column -> column.getGroup() != null).findFirst().orElseThrow();
-        final Matcher byField = FIELD.matcher(group.getExpression());
-        final Map<String, List<Map<String, List<String>>>> groups = new LinkedHashMap<>();
+        final List<Column> group = columns.stream().filter(column -> column.getGroup() != null).toList();
+        final Map<List<String>, List<Map<String, List<String>>>> groups = new LinkedHashMap<>();
         for (final Map<String, List<String>> doc : hit) {
-            final String key = byField.matches()
-                    ? String.join(", ", doc.getOrDefault(byField.group(1), List.of()))
-                    : group.getExpression().replace("\"", "");
+            final List<String> key = group.stream().map(column -> {
+                final Matcher byField = FIELD.matcher(column.getExpression());
+                return byField.matches()
+                        ? String.join(", ", doc.getOrDefault(byField.group(1), List.of()))
+                        : column.getExpression().replace("\"", "");
+            }).toList();
             groups.computeIfAbsent(key, k -> new ArrayList<>()).add(doc);
         }
         final List<Map<String, String>> rows = new ArrayList<>();
@@ -132,8 +135,8 @@ final class FakeIndex {
             final Map<String, String> row = new LinkedHashMap<>();
             for (final Column column : columns) {
                 final Matcher presence = PRESENCE.matcher(column.getExpression());
-                if (column == group) {
-                    row.put(column.getName(), key);
+                if (group.contains(column)) {
+                    row.put(column.getName(), key.get(group.indexOf(column)));
                 } else if ("count()".equals(column.getExpression())) {
                     row.put(column.getName(), String.valueOf(members.size()));
                 } else if (presence.matches()) {

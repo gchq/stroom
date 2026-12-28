@@ -132,6 +132,17 @@ class TestVerifyIndexTool {
     }
 
     @Test
+    void aCallIsFinishedWithNoCheckLeftAndNoByTypeTableLeftForACallMadeAgain() {
+        // What a call carries to the next is forgotten only once a call finished: forgotten after a call that ran
+        // out of time, the next started again from the start, and never finished.
+        assertThat(VerifyIndexTool.finished(Map.of("passed", true))).isTrue();
+        assertThat(VerifyIndexTool.finished(Map.of("unfinished", List.of("exact user.name=alice")))).isFalse();
+        assertThat(VerifyIndexTool.finished(Map.of(TypePresence.KEY, Map.of("unproven", "call again")))).isFalse();
+        // Too long for a search's wait: a call made again won't finish it either.
+        assertThat(VerifyIndexTool.finished(Map.of(TypePresence.KEY, Map.of("too_long", "left out")))).isTrue();
+    }
+
+    @Test
     void documentsBeyondTheDashboardsRowsAreSaid() {
         // The user, sent to the dashboard to check 2,457 documents, saw 1,000 rows.
         final Map<String, Object> searched = Map.of("checks", List.of(

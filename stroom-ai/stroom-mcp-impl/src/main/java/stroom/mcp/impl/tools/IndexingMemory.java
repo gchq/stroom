@@ -67,6 +67,7 @@ class IndexingMemory {
     private final Map<String, List<Long>> planStreams = bounded();
     private final Map<String, Map<String, Object>> planExamples = bounded();
     private final Map<String, Timed<Map<String, Map<String, Object>>>> passed = bounded();
+    private final Map<String, Timed<Map<String, Object>>> carried = bounded();
     private final Map<String, ShownPlan> shownPlans = bounded();
     private final Map<String, String> confirmedPlans = bounded();
 
@@ -405,6 +406,30 @@ class IndexingMemory {
         final Map<String, Map<String, Object>> checks = new ConcurrentHashMap<>();
         passed.put(key, new Timed<>(checks, now()));
         return checks;
+    }
+
+    /// What a verification that ran out of time finished, for the next call of it to carry on from rather than do
+    /// again: e.g. a documents check that passed, or the documents counted by stream and event type. Kept by session,
+    /// as [#passedChecks] is, and only until a call of the verification finishes ([#forgetCarried]): a verification
+    /// that finished counts the documents again when called again.
+    ///
+    /// @param key The session, the index, the streams, the documents expected, the pipeline and its code's digest.
+    /// @return What it finished, by part; changes to it are kept for [#PASSED_TTL].
+    Map<String, Object> carried(final String key) {
+        final Timed<Map<String, Object>> found = carried.get(key);
+        if (found != null && fresh(found, PASSED_TTL)) {
+            return found.value();
+        }
+        final Map<String, Object> parts = new ConcurrentHashMap<>();
+        carried.put(key, new Timed<>(parts, now()));
+        return parts;
+    }
+
+    /// Forgets what a verification carried between calls, once a call of it has finished.
+    ///
+    /// @param key As [#carried].
+    void forgetCarried(final String key) {
+        carried.remove(key);
     }
 
     private String user() {
