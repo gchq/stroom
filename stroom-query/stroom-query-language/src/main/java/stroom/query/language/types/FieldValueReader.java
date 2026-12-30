@@ -24,7 +24,7 @@ import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValIp;
 import stroom.util.shared.NullSafe;
 
-/// Reads the text of a value of a field of the types that `types-and-comparisons.md` gave fields in stage 4: a
+/// Reads the text of a value of a field of these types of "What a source declares" in `types-and-comparisons.md`: a
 /// duration, a decimal, a day and an IP address. Each is read by [TextReader], the one reader of its type, so a value
 /// is read as a cast of it is.
 public final class FieldValueReader {

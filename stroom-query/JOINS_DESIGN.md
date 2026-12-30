@@ -42,7 +42,7 @@ Case 1 written as a query:
 ```text
 from "Windows events"
 left join "HR Users" as hr on UserId = hr.Username
-where EventTime > day() - 7d
+where EventTime > startOfDay() - 7d
 select EventTime, UserId, hr.Department, hr.Manager
 ```
 
@@ -128,7 +128,7 @@ where <field> in (from <source> [where ...] select <k>)
 where <field> not in (from <source> [where ...] select <k>)
 
 // windowed event-to-event join (stage 7)
-join <source> as <alias> on <a> = <b> within <duration> [after | before] <time field>
+join <source> as <alias> on <a> = <b> within <size> (after | before) <time field>
 ```
 
 | Join | Also written | Rows out | Joined fields |
@@ -156,7 +156,7 @@ Rules:
 - **Key matching.** Keys compare exactly and case-sensitively. A blank or null key never matches, as in SQL.
   Changed by #4047 (2026-12-17): keys match as `=` compares them, by kind, so text `'5'` doesn't match number `5`,
   and blank text is a value, so matches; only nulls and errors never match. See
-  `stroom-query-language/docs/types-and-comparisons.md`, "Grouping and joining".
+  `stroom-query-language/docs/types-and-comparisons.md`, "Join keys" in "Sorts, grouping and joins".
 - **First-source names.** When the first source has an alias, `UserId` and `logon.UserId` both work. A bare name means the first source when names clash.
 - **Chained joins.** A join's keys may use the first source and any earlier join's fields, so user to department to cost centre is three lines. A key from an earlier join cannot be pushed down.
 - **Fan-out.** One left row matching many right rows produces one row per match, within the existing result store limits. A warning is shown once a left row matches more than 1,000 right rows.
@@ -225,6 +225,15 @@ In a windowed join the left side is the anchor and is bounded instead of the rig
 4. As built, rows do not stream: the right search runs to completion, capped at the join limit, and then every joined row is given at once, with unmatched anchors for `left join` and `anti join` and matched ones for `semi join`. Over the cap the query fails before any row is given. Streaming `join` and `semi join` rows as the right rows arrive is left for later, as it means probing inside the right search on every node.
 
 A windowed join with no window is refused with a message suggesting one.
+
+Changed by #4047 (2026-12-30), to follow the time types: the size after `within` is a duration, as `10m` or `7d`, or a period, as `P1D` or `P1M`. See [`stroom-query-language/docs/types-and-comparisons.md`](stroom-query-language/docs/types-and-comparisons.md).
+
+- **The size** is a positive constant. A period with several parts of one sign, as `P1M1D`, is a size here; one of mixed signs is refused.
+- **The anchor** is the time field that the clause names, a field of the first source, the left side of the join.
+- **The window.** With `after` it runs from the anchor to the anchor plus the size, and with `before` from the anchor minus the size to the anchor. Only the far bound is worked out, as `+` and `-` are: for a period it is `addPeriod(anchor, p)` with `after` and `addPeriod(anchor, -p)` with `before`, on the calendar of the context zone, so `within P1M after` ends on the same day of the next month, clamped to the month's end.
+- **A date anchor** takes a period: a duration beside an anchor that is a date is refused, with the hint `within P1D`.
+- **The ends.** Both ends of the window are included: a row of the joined source matches where its time is at or after the near bound and at or before the far one, so a row at the very time of the anchor, and one exactly the size from it, both match. This differs from a `window` and a bucket of rounding, which hold their start and not their end.
+- **Upgrade.** A saved `within` was a step on a UTC clock, and now steps in the context zone. `d` and `w` were 24 and 168 hours, and stay durations, exact and silent. `M` and `y` become `P…M` and `P…Y`, with a warning on the Saved Query Problems screen, save inside a rule or report, where UTC stays the zone and the step is unchanged.
 
 A query with a windowed join has only that one join line, and neither side may be a bracketed query yet.
 

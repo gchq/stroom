@@ -2,6 +2,8 @@
 
 Snapshot of the design document, last updated 2026-11-19
 
+Changed on 2026-12-30 to follow the time types of #4047: a window's size, advance and offset are each a duration or a period, counted as `floor()` counts. The agreed design and decisions 24 to 30 below say how; the rules themselves are in [`stroom-query-language/docs/types-and-comparisons.md`](stroom-query-language/docs/types-and-comparisons.md). The sections on the old clause, the options and the earlier decisions are history, and keep the spellings of their time.
+
 ## Summary
 
 The `window` clause only gives sensible results when `advance` equals the window size, and even then it has boundary, alignment and error-handling faults. With a smaller `advance` it does not produce hopping windows at all: most rows carry one populated period and the rest are empty.
@@ -309,7 +311,7 @@ Option A closes the bug issues but leaves `advance` as a word that only accepts 
 `window` only buckets time, and `lag` and `lead` read other windows wherever an expression is allowed. Forward projection stays as the mechanism underneath. The old clause is removed, not kept alongside. Agreed 19 November 2026.
 
 ```
-window <time field> by <size> [advance <slide>] [offset <duration>]
+window <time field> by <size> [advance <slide>] [offset <offset>]
 
 lag(<aggregate>, <n> [, <default>])
 lead(<aggregate>, <n> [, <default>])
@@ -321,7 +323,7 @@ An example:
 
 ```
 from Events
-window EventTime by 1d
+window EventTime by P1D
 eval today     = count()
 eval yesterday = lag(count(), 1)
 group by UserId
@@ -332,17 +334,38 @@ select windowStart() as Day, UserId, today, yesterday
 ### The clause
 
 - Without `advance` the windows are tumbling: each event is in one window.
-- With `advance` they are hopping: a window starts every slide, and an event is in every window that covers it. The size must be a whole multiple of the slide.
+- With `advance` they are hopping: windows start on the multiples of the slide, each runs for the size from its start, and an event is in every window that covers it. The size is a whole number of slides, and a slide is not more than the size. A period slide must be in the same part as its size, days and weeks being one part and months and years the other: `by P1W advance P1D` and `by P1Y advance P1M` are allowed, and `by P1M advance P1D` is refused, as a month is not a whole number of days.
 - A window includes its start and excludes its end.
-- Fixed sizes (seconds to hours) are whole multiples of the size from midnight in the zone's standard time, its time with no daylight saving. So an hour window breaks on the local hour in every zone, and a 24 hour window is always 24 hours, on local midnight in winter and an hour off in summer. Calendar sizes (days, weeks, months, years) follow the calendar in the query's time zone; weeks start on Monday. `offset` moves the start.
-- Alignment uses the query's time zone, and UTC where a rule has none.
+- The size, the slide and the offset are each a duration, as `5m`, `1h` or `1d`, or a period, as `P1D`, `P1W`, `P1M` or `P1Y`. The size and the slide are sizes as `floor()` takes them: more than zero, and a period with only one of months or days, so `P1M1D` is refused. There is no smallest size; the limit on the copies of one event (decisions 11 and 20) is what guards against a small slide.
+- Windows are counted as `floor()` counts multiples: `window Time by S offset O` counts exactly as `floor(Time, S, origin + O)`, where the origin is the one that `floor()` counts from when none is given. There is no `origin` keyword.
+- A duration size is counted on the timeline, with no zone, from Monday 1970-01-05T00:00Z. So `by 1h` breaks on the UTC hour, which is half past the local hour in a zone such as India's, `by 1d` is always 24 hours from UTC midnight, and `by 1w` starts on Monday in UTC.
+- A period size follows the local calendar: days and weeks from Monday 1970-01-05, so weeks start on Monday, months from January 1970 and years from 1970.
+- The calendar is that of the context zone: the zone set in the query text, else the user's preference for a search, or a rule's or report's own zone, and UTC when nothing sets it. A rule or report never takes a user's preference, and nothing takes the server's zone.
 - Rows are grouped by window as well as by the query's `group by`. Nothing is added to the table: the query selects `windowStart()` or `windowEnd()` if it wants them. The time field keeps its meaning.
 
-* `1d` is a calendar day, 23 or 25 hours long when the clocks change; `24h` is always 24 hours.
-* An `advance` may be in a smaller unit where the units divide exactly: a year by months (`by 1y advance 1M`), a week by days or less (`by 1w advance 1d`), a day by hours or less. Months and years cannot advance by weeks, days or less.
-* `7d` counts every seven days from 1 January 1970, so it starts on Thursdays; `1w` is the calendar week from Monday. `offset` moves either.
-* A positive `offset` moves starts later: `by 1d offset 6h` runs 06:00 to 06:00. Negative values are accepted.
+* `P1D` is the local day, 23 or 25 hours long when the clocks change; `1d` is `24h`, always 24 hours.
+* An `advance` is of the same kind as its size. A period beside a period is allowed where the two are in the same part, as `by P1Y advance P1M` and `by P1W advance P1D`, and `by P1M advance P1D` is refused. A duration advance beside a period size is refused, with a hint to write the size as a duration: `by 24h advance 1h`.
+* There is one count, so `7d` and `1w` no longer differ: both are 168 hours from Monday 1970-01-05 in UTC, and `P7D` and `P1W` are both local weeks from Monday. A week from another day takes an offset, as `by P1W offset P6D` for weeks from Sunday.
+* An `offset` moves starts later. Beside a duration size it is a duration: `by 1h offset 15m`. Beside a period size it is a period, so days work beside months: `by P1M offset P14D` starts each window on the 15th, and `by P1Y offset P3M` on 1 April. Beside a period size it may also be a time of day, a duration from `0s` up to, not including, `24h`: `by P1D offset 6h` runs 06:00 to 06:00 on the local clock, every day.
+* A negative `offset` is refused, with the positive spelling as the hint, as `18h` for `-6h` beside a size of a day. So is one that isn't less than its size, where the two can be compared.
+* An offset has one of these forms only, so a week from Sunday at 06:00 can't be written as a window: use `floor()` with a datetime origin.
 * The clause is allowed in a bracketed query and with an ordinary join. It is refused on a query with an event-to-event join.
+
+### Upgrading saved window clauses
+
+Clauses saved before the time types are rewritten when Stroom is upgraded, so that their windows stay where they were. The rules are with the other upgrade rules in [`types-and-comparisons.md`](stroom-query-language/docs/types-and-comparisons.md), under window clauses, and what can't be rewritten exactly is listed on the Saved Query Problems screen ([`SAVED_QUERY_PROBLEMS_DESIGN.md`](SAVED_QUERY_PROBLEMS_DESIGN.md)). In outline:
+
+- A size, advance or offset in `d`, `w`, `M` or `y` becomes `P…D`, `P…W`, `P…M` or `P…Y`, as old windows of these sizes followed the local calendar: `by 1d` becomes `by P1D`. One in `ms` to `h` stays a duration.
+- A size of n days was counted from 1 January 1970, and is now counted from Monday 5 January 1970. It takes an offset that keeps its boundaries, `by PnD offset PkD` where k is (a − (4 mod a)) mod a, and a is the advance in days, or n if there is none, as the windows start on the multiples of a: `by 7d` becomes `by P7D offset P3D`, `by 3d` becomes `by P3D offset P2D`, and `by 6d advance 3d` becomes `by P6D advance P3D offset P2D`. Where a is 1, 2 or 4 days none is needed, as for `by 7d advance 1d`, which becomes `by P7D advance P1D`, and nor is one for a size in `w`, which was already counted from that Monday: `by 1w` becomes `by P1W`. Each is exact and silent.
+- A saved offset in days or weeks beside such a size is added to k, and reduced mod a: `by 7d offset 1d` becomes `by P7D offset P4D`.
+- A saved offset in `ms` to `h` beside such a size stays as it is, and the size stays a period, where k, so reduced, is 0 and the offset is less than 24 hours: `by 7d advance 1d offset 1h` becomes `by P7D advance P1D offset 1h`, exact and silent. Where k isn't 0 it can't be written beside a period size, so the size is written as a duration, by the rule for such a window below: `by 7d offset 1h` becomes `by 168h offset 73h`. So it is where the offset is 24 hours or more, which is not a time of day: `by 1w offset 30h` becomes `by 168h offset 30h`, and `by 2d offset 30h` becomes `by 48h offset 30h`. These are silent in a rule or report, and a warning elsewhere.
+- A saved offset that is negative, or isn't less than its size, becomes the positive offset, less than the size, that gives the same windows, silently where that is exact, as it always is beside a size in `ms` to `w`; otherwise it is listed as an error.
+- A saved offset in `ms` to `h` beside a size of months or years stays as it is where it is less than 24 hours, as the reading of a clock: `by 1M offset 6h` becomes `by P1M offset 6h`, exact and silent.
+- A window whose offset has no form is listed as an error, and is one of a size of months or years only: `by 1M offset -1d`, which counted back from the first of the month, and `by 1M offset 36h`, which is both days and a time of day.
+- A saved offset of days beside a size of months or years becomes a period of days: `by 1M offset 14d` becomes `by P1M offset P14D`. The old start was the first of the month with that many days added, and the new one is that day of the month or of the year, held to the end of a month that lacks it. The two are the same, and the rewrite is exact and silent, below 28 days where a, the advance, or the size if there is none, is in months, and below 59 days where a is in years. Otherwise the rewrite is made and is listed as a warning, as for `by 1M offset 30d` and for `by 1y advance 1M offset 30d`, whose windows start in every month.
+- A size in `d` or `w` with an advance in `ms` to `h` is written as a duration, as a duration advance beside a period size is refused: `by 1d advance 1h` becomes `by 24h advance 1h`.
+- A window whose new size is a duration, whether for its own unit, its advance or its offset, starts on the multiples of a, its advance, or its size if it has none. Those were counted from the start of 1 January 1970 and are now counted from 96 hours later, so it takes an added offset of (a − (96h mod a)) mod a, which is nothing wherever a divides 96 hours: `by 1h` and `by 5m` stay as they are, and `by 7h` becomes `by 7h offset 2h`. That is save a size written in `w`, which takes none and keeps its saved offset, as weeks were already counted from Monday 1970-01-05. A saved offset is added to it and reduced: `by 7h offset 1h` becomes `by 7h offset 3h`.
+- The old count of a size in `ms` to `h` was from local standard midnight, and the new one is from UTC hours. The two differ in zones whose offset isn't a multiple of a, so such a window carries a warning, as `by 1h` does, save where its starts are the same in every zone, as for `by 5m`. A size in `d` or `w` that is written as a duration also differs when the clocks change, as its old windows followed the local day and its new ones are always whole multiples of 24 hours, and that too is a cause of the warning. In a rule or report, which ran in UTC, nothing differs, and it is silent.
 
 ### The functions
 
@@ -407,7 +430,7 @@ A bare name on the right of a `having` comparison is read as a column if an eval
 
 ### Follow-up (#6077)
 
-A review of the merged work found that a scheduled rule using `lag` could never fire: with a range of `day() - 1d` to `day()`, the day before the range was not searched, so yesterday was left out on every run, and nothing said why. A rule run on a schedule now judges each window once, in the run whose time range holds the time the window is ready: the end of the window, or the end of the last window it reads with `lead`. The rule searches from the start of the earliest window it judges, less its furthest `lag`, so a range that does not line up with the windows, or that `lag` reads before, no longer drops windows. Runs whose ranges follow on from each other judge each window once. This needs a time range with a start, on the field of the window; without one, each run judges every window that has ended, as before.
+A review of the merged work found that a scheduled rule using `lag` could never fire: with a range of `startOfDay() - P1D` to `startOfDay()` (then written `day() - 1d` to `day()`), the day before the range was not searched, so yesterday was left out on every run, and nothing said why. A rule run on a schedule now judges each window once, in the run whose time range holds the time the window is ready: the end of the window, or the end of the last window it reads with `lead`. The rule searches from the start of the earliest window it judges, less its furthest `lag`, so a range that does not line up with the windows, or that `lag` reads before, no longer drops windows. Runs whose ranges follow on from each other judge each window once. This needs a time range with a start, on the field of the window; without one, each run judges every window that has ended, as before.
 
 The search back applies to the whole query, so a join or bracketed query is searched over the same longer range, and the rows of a window that `lag` reads join as they would in a query over that range. A `limit` in the query applies to the rows the rule judges, not to the store, so the rows searched only for `lag` do not take the place of judged rows.
 
@@ -431,11 +454,11 @@ Kusto has no named window types. "Tumbling", "hopping" and "session" do not appe
 
 | Kusto use | Kusto form | Design | How, or why not |
 | --- | --- | --- | --- |
-| Fixed buckets | `summarize … by bin(t, 1d)` | Yes | `window t by 1d` |
+| Fixed buckets | `summarize … by bin(t, 1d)` | Yes | `window t by 1d`, or `by P1D` for local days |
 | Bucket origin and calendar starts | [`bin_at`](https://learn.microsoft.com/en-us/kusto/query/bin-at-function), [`startofweek`](https://learn.microsoft.com/en-us/kusto/query/startofweek-function), `startofmonth` | Yes | `offset`, and calendar sizes. The first day of the week needs a rule; Kusto uses Sunday |
 | Earlier or later bucket's aggregate | `prev`, [`next`](https://learn.microsoft.com/en-us/kusto/query/next-function) on summarised rows | Yes | `lag(agg, n)`, `lead(agg, n)`. Per group and by time, which Kusto's are not |
 | Overlapping windows | Copy-and-summarise tutorial; `sliding_window_counts` | Yes | `advance` |
-| Moving sum, count, average or percentile | [`series_fir`](https://learn.microsoft.com/en-us/kusto/query/series-fir-function), [`rolling_percentile`](https://learn.microsoft.com/en-us/kusto/query/rolling-percentile-plugin) | Yes | A hopping window is one: `by 7d advance 1d` is a 7-day moving aggregate per day |
+| Moving sum, count, average or percentile | [`series_fir`](https://learn.microsoft.com/en-us/kusto/query/series-fir-function), [`rolling_percentile`](https://learn.microsoft.com/en-us/kusto/query/rolling-percentile-plugin) | Yes | A hopping window is one: `by P7D advance P1D` is a 7-day moving aggregate per day |
 | Distinct count over a look-back | `sliding_window_counts`, [`active_users_count`](https://learn.microsoft.com/en-us/kusto/query/active-users-count-plugin) | Partly | A distinct-count aggregate in a hopping window. "Active in at least N periods" is not covered |
 | Previous or next event, not bucket | `prev(col)` on raw sorted rows | No | `lag` here reads a bucket's aggregate. Time since a user's last event needs rows in order |
 | Running total | [`row_cumsum(term, restart)`](https://learn.microsoft.com/en-us/kusto/query/row-cumsum-function) | No | Needs every earlier bucket, not a fixed number of them |
@@ -465,8 +488,8 @@ Eight Kusto uses are outside this work. Three can be reached later on the projec
 | --- | --- | --- | --- | --- |
 | 1 | Compare with a run of earlier windows; anomaly against a baseline | `series_fir`, `series_decompose_anomalies` | Projection | `lagRange(agg, from, to)` gives the aggregate over windows `from` to `to` back, e.g. `lagRange(count(), 1, 7) / 7` for a seven-window average. Add `stddev` the same way for "more than three deviations above the baseline". No array type and no decomposition |
 | 2 | Active in at least N of the last M periods | `active_users_count` | Projection | `lagCount(agg, from, to)` counts how many of those windows have a non-zero aggregate. `having lagCount(count(), 1, 7) >= 3` then says "seen on three of the last seven days" |
-| 3 | Running total inside a fixed span | `row_cumsum` with a restart | Projection | A cumulative window type, as Flink's `CUMULATE`: `window t by 1M cumulate 1d` gives month-to-date per day. An event belongs to every step after it within the span, so it can be assigned from the event alone |
-| 4 | Gap-filled series | `make-series default=` | Read time | `window t by 1d fill 0` creates the missing buckets for each group between the first and last bucket of the searched range when rows are read. Needed before "stopped" can be detected for a group with no later events at all |
+| 3 | Running total inside a fixed span | `row_cumsum` with a restart | Projection | A cumulative window type, as Flink's `CUMULATE`: `window t by P1M cumulate P1D` gives month-to-date per day. An event belongs to every step after it within the span, so it can be assigned from the event alone |
+| 4 | Gap-filled series | `make-series default=` | Read time | `window t by P1D fill 0` creates the missing buckets for each group between the first and last bucket of the searched range when rows are read. Needed before "stopped" can be detected for a group with no later events at all |
 | 5 | Previous or next event | `prev`, `next` on raw sorted rows | Ordered rows | Row functions `previous(expr, n, default)` and `next(expr, n, default)`, valid in a query that declares an order: `sequence by <time field>` after `group by`. Evaluated per group in time order over a view's rows |
 | 6 | Unbounded running total, row number, rank | `row_cumsum`, `row_number`, `row_rank_dense` | Ordered rows | `runningSum(expr)`, `rowNumber()` and `rank()` under the same `sequence by` clause. State is carried per group and saved with the view so a rule can continue between runs |
 | 7 | Sessions | `row_window_session`, `session_count` | Ordered rows | A session window type with Kusto's two limits: `window t session gap 5m max 1h`. The row's time becomes the session start. Count, duration and sessions-per-bucket follow from ordinary aggregates |
@@ -517,6 +540,18 @@ Three points were revised on 19 November 2026 after the code review of stage 1.
 | 21 | `advance` units, replacing decision 15 | Allowed where the units divide exactly: years by months, weeks by days or less, days by hours or less. Months and years against weeks, days or less stay refused |
 | 22 | `7d` against `1w` | Left as two rules: `7d` counts from 1 January 1970 (Thursdays), `1w` is the calendar week from Monday |
 | 23 | Alignment of fixed sizes | Counted from midnight in the zone's standard time, not from the UTC epoch, so `1h` breaks on the local hour in half-hour zones |
+
+Seven points were revised on 30 December 2026 to follow the time types of #4047. Where an earlier decision above differs, these hold.
+
+| # | Question | Decision |
+| --- | --- | --- |
+| 24 | Sizes, replacing decision 16 | Size, advance and offset are each a duration or a period. `by P1D` is the local day of 23 or 25 hours; `by 1d` is 24 hours. No smallest size |
+| 25 | Time zone, replacing decision 6 | The context zone: the zone set in the query text, else the user's preference for a search or a rule's or report's own zone, else UTC |
+| 26 | Alignment of duration sizes, replacing decision 23 | Counted on the timeline from Monday 1970-01-05T00:00Z, as `floor()` counts, and not from local standard midnight, so `1h` breaks on the UTC hour |
+| 27 | `7d` against `1w`, replacing decision 22 | One count, so the two no longer differ. A week from another day takes an offset |
+| 28 | `advance`, replacing decision 21 | Of the same kind as its size: `by P1Y advance P1M`, `by P1W advance P1D`, `by 24h advance 1h`. A duration advance beside a period size is refused |
+| 29 | `offset`, replacing decision 17 | A duration beside a duration size. Beside a period size a period, as `by P1M offset P14D`, or a time of day under 24 hours, as `by P1D offset 6h`. A negative one is refused, and so is one not less than its size. No `origin` keyword |
+| 30 | Saved clauses | Rewritten at upgrade to keep their windows, see Upgrading saved window clauses |
 
 ## Sources
 

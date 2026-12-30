@@ -72,7 +72,7 @@ public class QuickFilterTooltipUtil {
                                            : "") +
                                    "where the values contain the text input, ignoring case.";
         // All this help content needs to match what the server actually does. The authority is
-        // the "Quick filters" section of stroom-query-language/docs/types-and-comparisons.md,
+        // "The grammar of a filter" section of stroom-query-language/docs/types-and-comparisons.md,
         // which FilterReader reads by, for the match types below, and the surface's ConditionSet
         // for whether the resulting condition is honoured.
         //

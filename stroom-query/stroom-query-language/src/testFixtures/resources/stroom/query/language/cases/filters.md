@@ -1,6 +1,6 @@
 # Quick filters and column filters
 
-The table of cases of how quick filters and column filters are read, from "Quick filters" and "Column filters" in
+The table of cases of how quick filters and column filters are read, from "Quick and column filters" in
 `stroom-query-language/docs/types-and-comparisons.md`. The list has the fields `name`, which a term with no name looks
 in, `type`, `status`, which can only be equal or not, and `created`, a date. **Reads** is the expression that is
 read: `and(…)`, `or(…)` and `not(…)`, and a term as its field, its condition and its value. A filter that is refused

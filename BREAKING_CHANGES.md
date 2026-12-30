@@ -10,19 +10,23 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 * Comparisons in expressions are exact and compare values of one kind. A number is compared by its exact value, so
   `0.1 + 0.2 = 0.3` is false, text by its characters, with case, so `'10' < '9'` and `'Z' < 'a'`, and a date with a
-  datetime as its midnight in the time zone of the query. Values of two kinds, such as text and a number, are refused
-  when the expression is compiled, with the cast to use, or are an error for the row where their types aren't known
-  until then, so `'5' = 5`, which was true, is now refused. A period of days is compared with a duration as 24
-  hours a day, so `Age > 1d`, where `Age` is a duration, such as the task manager's, still works, but a period of
-  months or years has no fixed length, so `Age > 1M` is refused. A period and a boolean have no order, so
-  `1M < 2M` and `true < false` are refused. The types of
-  fields are those that each data source declares, and a value of a field used as a type that it isn't, such as a
-  text field used as a number, is refused when the expression is compiled, as is a query parameter, `param('x')`,
-  where a type other than text is needed.
+  datetime as the start of its day in the context time zone, which is the zone that the query sets, or else that of
+  the user's preferences. Values of two kinds, such as text and a number, are refused when the expression is compiled,
+  with the cast to use, or are an error for the row where their types aren't known until then, so `'5' = 5`, which was
+  true, is now refused. A duration, such as `1d`, which is 24 hours, and a period, such as `P1D`, which is a calendar
+  day, are two kinds, and neither is a number, so the task manager's `Age`, which is now a duration, where it was a
+  number of milliseconds, is compared as `Age > 1d`, and `Age > P1D` and `Age > 86400000` are refused. A duration has
+  no months or years, so `Age > 1M` is refused, with the advice to write the period `P1M`, which a duration isn't
+  compared with either. A period and a
+  boolean have no order, so `P1M < P2M` and `true < false` are refused. Constant text that is compared with a named
+  field or column of dates, datetimes, durations or periods is read as that type, as in
+  `EventTime > '2024-07-01T00:00:00Z'`, and is refused when the expression is compiled if it can't be. The types of
+  fields are those that each data source declares, and a value of a field used as a type that it isn't, such as a text
+  field used as a number, is refused when the expression is compiled, as is a query parameter, `param('x')`, where a
+  type other than text is needed.
 
-  **Review expressions and `where` conditions that compare durations with months or years**, e.g. change
-  `Age > 1M` to `Age > 30d`, and those that compare text with numbers, e.g. change `x = 5` of a text field to
-  `toLong(x) = 5`.
+  **Review expressions and `where` conditions that compare text with numbers**, e.g. change `x = 5` of a text field
+  to `toLong(x) = 5`.
 
 * A comparison with a null is null, as in SQL, and a condition that is null keeps no row. A comparison with a written
   null, such as `x = null()`, `x != null`, `x in (1, null)`, `x between null and 10`, `case(null, …)` and
@@ -73,32 +77,59 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
   **Review Solr terms and retention rules** that rely on either.
 
-* The Meta Store's `Duration` field is a duration, where it was a number of milliseconds, though a term can still
-  give it in milliseconds, and the field type `Date` is shown as `Datetime`, though configuration that names it
+* The Meta Store's `Duration` field, the task manager's `Age` and the `Precision ms` of an SQL statistic are
+  durations, where each was a number of milliseconds, and a number is never a duration, so `Duration > 1000` and
+  `Age > 86400000` are refused. The field type `Date` is shown as `Datetime`, though configuration that names it
   `Date` still works. IP address fields hold IPv6 addresses too.
 
-  **Review expressions that use the Meta Store's `Duration` as a number**, e.g. change `Duration / 1000` to
-  `Duration / 1s`.
+  The upgrade rewrites what is saved, silently: a number in a term of such a field becomes a duration, as
+  `Duration > 1000` becomes `Duration > 1s` and `Age > 86400000` becomes `Age > 1d`, and the field used as a number
+  becomes `Duration / 1ms`, `Age / 1ms` or `${Precision ms} / 1ms`.
 
-* Date terms, such as `EventTime > day() - 1w`, and the ends of time ranges are read by the grammar of expressions,
-  where they aren't a datetime that can be read as it is. In the terms of dashboards, processor filters, rules and
-  API clients, and in time ranges, any expression of no fields that gives a datetime can be used, as in
-  `floorTime(now(), 1h)`, and so can a StroomQL `where` clause. A date is its midnight in the time zone of the
-  query. These are refused:
-  * Milliseconds, as in `1719820800000`, and a number added to a datetime, as in `day() + 5000`. Write
-    `fromEpoch(1719820800000, 'ms')`, or give the number a unit, as in `day() + 5000ms`.
-  * A period and a duration in one literal, as in `now() - 1d2h`, and a literal of parts with spaces between them,
-    as in `now() - 1d 2h`. Write `now() - 1d - 2h`.
-  * A datetime in quotes in a date term, as in `'2024-07-01T00:00:00Z'`. Take the quotes off. In a StroomQL
-    `where` clause it is text, which the data source reads as it did before.
-  * A time zone in brackets after a datetime, as in `2024-07-01T00:00:00Z[Europe/London]`. Write its offset.
+  **Review what API clients send for the Meta Store's `Duration`, the task manager's `Age` and an SQL statistic's
+  `Precision ms`**, e.g. change `Duration > 1000` to `Duration > 1s`, `Age > 86400000` to `Age > 1d`, and
+  `Duration / 1000` to `Duration / 1s`.
 
-  A period added to a datetime follows the calendar in the time zone of the query, even if the datetime is written
-  with an offset, so `2024-06-30T23:30:00Z + 5M` in London is 00:30 on 1 December, where it was 23:30 on
-  30 November.
+* Date terms, such as `EventTime > day() - 1w`, and the ends of time ranges are read by the grammar of expressions. In
+  the terms of dashboards, processor filters, rules and API clients, and in time ranges, any expression of no fields
+  that gives a datetime can be used, as in `floor(now(), 1h)`, and so can a StroomQL `where` clause. Text in quotes
+  that is compared with a field of dates, datetimes, durations or periods is read as the field's type when the query
+  is checked, where each data source read it as the search ran, so `EventTime > '2024-07-01T00:00:00Z'` still works,
+  and text that can't be read is refused before the search runs. A step with a fraction, as in `now() - 1.5h`, and
+  one of parts with spaces between them, as in `now() - 1d 2h`, are still refused: write `now() - 1h30m` and
+  `now() - 1d2h`. These have changed:
+  * A date or a datetime with no quotes, as in `EventTime > 2024-07-01T00:00:00.000Z`, is refused, as there are no
+    date or datetime literals. Put it in quotes, or write `datetime('2024-07-01T00:00:00Z')` or `date('2024-07-01')`.
+  * Text with no offset, as in `'2024-07-01T00:00:00'`, is read in the context time zone. The Meta Store, annotations,
+    processor tasks, index shards, credentials, reference data and the Task Manager read it in UTC.
+  * Text of a date alone against a datetime field, as in `EventTime > '2024-07-01'`, which failed the search, is the
+    start of that day in the context time zone.
+  * A zone in brackets after a datetime, as in `'2024-07-01T00:00+02:00[Europe/Paris]'`, is read, as before, but its
+    offset must now be one that the zone has at that time.
+  * Milliseconds, as in `EventTime > 1719820800000`, and a number added to a datetime, as in `now() + 5000`, are
+    refused. Write `fromEpoch(1719820800000 * 1ms)`, or give the number a unit, as in `now() + 5000ms`.
+  * `day()` and the other starts of the current second, minute, hour, week, month and year are written `startOfDay()`
+    and the like, as below, and are in the context time zone, where they were in UTC.
+  * A step of months or years, as in `now() - 1M` and `now() - 1y`, is refused, as `M` and `y` are no longer units of
+    a duration. Write a period, as in `now() - P1M`, which steps the calendar of the context time zone, where it
+    stepped that of UTC. A step of days or weeks after `now()`, as in `now() - 1d`, is 24 or 168 hours, as before.
 
-  **Review date terms and time ranges** that are saved in dashboards, queries, processor filters and rules, and the
-  terms that API clients send.
+  The upgrade rewrites saved terms and time ranges so that each finds what it found. These rewrites are silent: a
+  datetime with no quotes becomes `datetime('…')`; text with no offset has `Z` added on the sources that read it in
+  UTC; `day() - 1w` becomes `startOfDay('UTC') - 1w`; `now() - 1M` becomes `addPeriod(now(), -P1M, 'UTC')`; and a step
+  after the text of a datetime keeps its old result, which went by the calendar of the text's own zone, so
+  `'2024-03-30T12:00' + 1d` becomes `datetime('2024-03-30T12:00') + P1D`, and `'2024-03-30T12:00Z' + 1M` becomes
+  `addPeriod(datetime('2024-03-30T12:00Z'), P1M, 'UTC')`. Text in a `where` term whose offset disagrees with its zone
+  in brackets, as `'2024-03-01T10:00+05:00[Europe/Paris]'`, has the brackets dropped, with a warning, as the text was
+  probably a mistake. Text that Stroom did not read before, such as that of a date
+  alone, is left as it is and listed as a warning where it is now read, as it goes from matching nothing to a real
+  comparison, and as an error where it isn't. A number of milliseconds in a `where` term or a time range, which failed
+  the search, is listed as an error, and one in a `filter` or `having` term, which ran, becomes `fromEpoch(n * 1ms)`,
+  silently. A term of a source that read in UTC whose value is a parameter that is only given when the query runs is
+  listed as a warning.
+
+  **Review the date terms and time ranges that API clients send**, and those that the Saved Query Problems screen
+  lists after the upgrade.
 
 * The expressions of the API, in search requests, processor filters, rules and dashboards, can hold two new things,
   which a client that reads expressions must know or skip:
@@ -139,8 +170,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 * A conditional formatting rule matches as a column filter does. A term compares a column's values as its format
   reads them, Number, Date Time, Duration or Text, and what is typed is read by the format too, a datetime by the
-  format's pattern first, so that `> 01/07/2024` works on a column shown as `dd/MM/yyyy`. A column with no format
-  compares each value as its own type. Case is ignored unless the condition says, `*` and `?` are wildcards of `=`,
+  format's pattern first, so that `> 01/07/2024` works on a column shown as `{day}/{month}/{year}`. A column with no
+  format compares each value as its own type. Case is ignored unless the condition says, `*` and `?` are wildcards of `=`,
   `!=` finds a row with no value, and `=` compares a value that can't be read as the format, as `N/A` in a column of
   numbers, with the text that the column shows. A rule that can't be worked out, as one with `>` and a value that
   can't be read as its column's format, matches nothing, and is reported, where it failed the whole table; one
@@ -182,19 +213,19 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
     condition one of any other kind, below.
   * A value worked out as a decimal, as `1e20 * 100`, is written out in full, where it was written with an
     exponent.
-  * A period of months or years, as in `Elapsed > 1M`, is refused, as a field can't be compared with one. A
-    period of days is compared as that many 24-hour days, as before.
+  * A duration has no months or years, so `Elapsed > 1M` is refused, with the advice to write the period `P1M`,
+    which a duration can't be compared with. `1d` and `1w` are durations of 24 and 168 hours, as before.
   * `where` takes a field compared with a value. The value can be any expression of no fields, as in
-    `EventTime > floorTime(now(), 1h)` or `Size = 2 * 1024`. A condition of any other kind, such as
+    `EventTime > floor(now(), 1h)` or `Size = 2 * 1024`. A condition of any other kind, such as
     `lowerCase(UserId) = 'a'`, `UserId = Other` or `UserId in~ ('a')`, is taken by `where` as a condition item,
     which a source that tests each row itself, such as Plan B, a Data Connection, the searchables and analytic
     rules, works out for each row, and an index, Elasticsearch, Solr, a SQL statistic and the stores of Stroom's own
     data refuse, with the reason. Such a search used to end with no rows and no error. `filter` and `having` take
     it too, where it was refused. Its `param()` and functions of the current user are given their values by the
     search.
-  * The value of a term that StroomQL makes is a literal, as `'a'`, `10`, `90m` or `('a', 'b')`, as the API says
+  * The value of a term that StroomQL makes is a literal, as `'a'`, `10`, `1h30m` or `('a', 'b')`, as the API says
     above, other than one that is a parameter, as `param('Feed')`, which is plain text, as it has no type of its
-    own. A duration that is worked out is written in one unit, as `90m` for `1h + 30m`. Text with `${` in it, as
+    own. A duration that is worked out is written in the short form, as `1h30m` for `1h + 30m`. Text with `${` in it, as
     `UserId = '${env}'`, is as it is written: its term is marked as one that takes no parameters (`takesParams`
     false in the API), so that a dashboard's parameters are never written into it.
 
@@ -203,18 +234,20 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 * Expressions are read by a new grammar, in `eval`, `select`, `having` and the columns of dashboards:
   * A parameter, as `${env}`, in the expression of a dashboard table's column is replaced by its value as StroomQL
-    would read it if it were written there: a number, `true` or `false`, a date or a duration as it is, and anything
-    else as text in quotes, so `${env}` with `env=prod` is the text `'prod'`. A value already in single quotes, as
-    `'prod'`, is kept as it is, and one shaped as a number or date that StroomQL would refuse, as a whole number too
-    large for a long or `2024-02-30`, is text. It used to be pasted in as it was, in quotes only if it had a space,
+    would read it if it were written there: a number, `true` or `false`, or a duration as it is, and anything else as
+    text in quotes, so `${env}` with `env=prod` is the text `'prod'`. A date is never pasted in bare, as there are no
+    date literals: it is text, which is read as a date where it is compared with a field of dates, and is written
+    `date('${day}')` elsewhere. A value already in single quotes, as
+    `'prod'`, is kept as it is, and one shaped as a number that StroomQL would refuse, as a whole number too
+    large for a long, is text. It used to be pasted in as it was, in quotes only if it had a space,
     which the new grammar would read as the name of a field. A parameter that held the
     name of a field, to choose a column's field, is now that name as text; write the field's name in the expression.
   * A whole number written in an expression is a long, so `1 + 2` is the long 3 and `typeOf(1 + 2)` is `long`, where
     it was a double. `5 / 2` is still 2.5. A whole number too large for a long is refused, so write it with a point,
     as in `12345678901234567890.0`.
   * A number that starts with a 0 and another digit (`07`), a number with a point and nothing after it (`5.`), and a
-    literal with a letter or digit straight after it (`5L`, `1d2h`, `1.5d`) are refused, as is a date or time that
-    there isn't, such as `2024-02-30`, and text with an escape that isn't one, as in `'C:\Users'`, which is written
+    literal with a letter or digit straight after it (`5L`, `1h30`) are refused, as is a duration with a fraction
+    (`1.5d`), and text with an escape that isn't one, as in `'C:\Users'`, which is written
     `"""C:\Users"""` or `'C:\\Users'`.
   * A comparison of a comparison, as in `a = b = true()` or `a < b < c`, is refused. Write `(a = b) = true()`, or
     `a < b and b < c`.
@@ -239,80 +272,229 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   **Review expressions and filters that match the text of very small or very large numbers**, e.g. one that compares
   `toString(x)` with `'0.0000001'`.
 
-* Functions and operators no longer read text as a number, a date, a duration or a boolean: only the casts, `to…()`,
-  and `parse…()` read text. A constant of a type that a function doesn't take is refused when the expression is
-  parsed, with the cast that would make it one, and a value of a row of such a type is an error for the row. So
-  `'5' * 2`, `getYear('2024-07-01')`, `if('true', 1, 2)`, `round(x, '2')`, `ago('1d')` and
-  `floorTime(x, 'PT1H')` are refused, and `getYear(Field)` of a field of text is an error for each row. A number is no
-  longer read as milliseconds since the epoch by a function of dates, such as `getYear(1719820800000)` or
-  `formatDate(Millis)`, nor as milliseconds by a function of durations, such as `formatDuration(5000)`, nor read by
-  `parseDate()`, `parseDuration()` or `parseISODuration()`. `parseDate()` of a datetime is refused too, where it
-  read the datetime's text back. `+` joins text only to text, so `'a' + 5` and `'a' + true()` are refused, and text
-  joined to a null is null, where the null was left out. A total, an average, a standard deviation or a variance of a
-  column leaves out text, where it read text that was a number, and `average(a, b)` of text is an error. An origin of `floor()`,
-  `ceiling()` and `round()` is a date or a datetime, and a multiple to round to is a duration or a period. Blank text
-  given to a function other than a cast is text, where it was null. The text functions, such as `upperCase()` and
-  `substring()`, still take a value of any type, as `concat()` does. The help of each function lists the types that
-  each of its arguments takes.
+* Functions and operators no longer read text as a number, a date, a datetime, a duration, a period or a boolean. Text
+  becomes a number or a boolean only by a cast, `to…()`. It becomes a date, a datetime, a duration or a period only by
+  `parseDate()`, `parseDatetime()`, `parseDuration()` and `parsePeriod()`, which read the text of each row, by
+  `date('…')` and `datetime('…')`, which read constant text when the expression is parsed, and where constant text is
+  compared with a named field of the type. A constant of a type that a function doesn't take is refused when the
+  expression is parsed, with what would make it one, and a value of a row of such a type is an error for the row. So
+  `'5' * 2`, `if('true', 1, 2)` and `round(x, '2')` are refused. A number is no longer read as milliseconds since the
+  epoch by a function of datetimes, such as
+  `formatDatetime(Millis)`, nor as milliseconds by a function of durations, such as `formatDuration(5000)`, nor read
+  by `parseDatetime()` or `parseDuration()`. `parseDatetime()` of a datetime is refused too, where `parseDate()` read
+  the datetime's text back. `+` joins text only to text, so `'a' + 5` and `'a' + true()` are refused, and text joined
+  to a null is null, where the null was left out. A total, an average, a standard deviation or a variance of a column
+  leaves out text, where it read text that was a number, and `average(a, b)` of text is an error. An origin of
+  `floor()`, `ceiling()` and `round()` is a date, a datetime or a duration, and a size to round to is a duration or a
+  period. Blank text given to a function other than a cast is text, where it was null. The text functions, such as
+  `upperCase()` and `substring()`, still take a number or a boolean, as `concat()` does, but a date, a datetime, a
+  duration or a period that is joined to text, given to `concat()` or to any other function that takes text, or given
+  to `toString()`, is refused, with the advice to use `formatDate(x)`, `formatDatetime(x)`, `formatDuration(x)` or
+  `formatPeriod(x)`, as its text depends on a pattern, and a datetime's on a zone. The help of each function lists the
+  types that each of its arguments takes.
 
-  **Cast text that is read as another type**, e.g. change `getYear(Field)` to `getYear(toDateTime(Field))`,
-  `'5' * 2` to `toLong('5') * 2`, `floorTime(x, 'PT1H')` to `floorTime(x, 1h)` or
-  `floorTime(x, toDuration('PT1H'))`, `floor(x, param('by'))` to `floor(x, toDuration(param('by')))`, a number of
-  milliseconds such as `getYear(Millis)` to `getYear(fromEpoch(Millis, 'ms'))`, `formatDuration(Millis)` to
-  `formatDuration(Millis * 1ms)`, `parseDuration(Seconds, 's')` to `Seconds * 1s`, an origin such as
-  `'2024-04-01'` to `toDate('2024-04-01')`, `parseDate(EventTime)` of a datetime to `EventTime`, and `'a' + x` to
-  `concat('a', x)`.
+  The upgrade rewrites the saved uses of datetimes and durations. `toString(EventTime)`, and a datetime joined to text
+  or given to a function that takes text, becomes `formatDatetime()` with the pattern and zone of the old text,
+  silently, and those of a duration become `formatDuration(Elapsed)`, with a warning, as its text has changed, as
+  below. Constant text that was read as a datetime or a duration is written as one, silently. A text field that an
+  expression compared with a datetime or a duration is read with `parseDatetime(Text, 'iso', 'UTC')` or
+  `parseDuration(Text)`, with a warning, as text that couldn't be read sorted last and is now an error for the row.
+  Two text fields that were compared as dates where both could be read, as in `TextA > TextB`, are now compared as
+  text, which the upgrade can't see and doesn't list.
+
+  **Cast or read text that is used as another type**, e.g. change `'5' * 2` to `toLong('5') * 2`,
+  `formatDuration(Millis)` to `formatDuration(Millis * 1ms)`, `parseDate(EventTime)` of a datetime to `EventTime`, and
+  `'a' + x` to `concat('a', x)`.
+
+* A date and a datetime have no literal, and a duration and a period are each written in a form that can't be taken
+  for the other:
+  * A date or a datetime with no quotes, as `2024-07-01` or `2024-07-01T00:00:00.000Z`, is refused, with or without
+    its leading zeros. Write `date('2024-07-01')` or `datetime('2024-07-01T00:00:00Z')`, whose text is read when the
+    query is checked, or text in quotes compared with a field of the type. `2024 - 7 - 1`, with spaces, is arithmetic.
+  * A duration is whole numbers with the units `w`, `d`, `h`, `m`, `s`, `ms`, `us` and `ns`, in lower case, largest
+    first and each once, as `1h30m` and `1d2h`. A day is always 24 hours and a week 168. A fraction, as in `1.5h`, is
+    refused: write `1h30m`. The units of months and years, `M` and `y`, are gone, so `1M` and `1y` are refused, with
+    the period to write.
+  * A period, of calendar years, months, weeks and days, is written as ISO 8601 writes one, in upper case, as `P1D`,
+    `P2W`, `P3M` and `P1Y`. It has no fixed length, so it is never compared with, added to or made into a duration:
+    `P1D` is a calendar day, which is 23 or 25 hours long where the clocks change, and `1d` is 24 hours. A period
+    added to a datetime, as in `Time + P1M`, steps the calendar of the context time zone, and is
+    `addPeriod(Time, P1M)`, which can name another zone.
+  * `PT1H` with no quotes is refused, with the advice to write `1h`, and a field whose name has the shape of a period
+    or of an ISO duration, such as `P1D`, is written `${P1D}`.
+  * Text that `parseDuration()` reads follows the same rules, so `1.5h`, `5 m`, with a space, and ISO text with days,
+    as `P1D`, which were read, are errors for the row. ISO text is read to the nanosecond, where it was cut to the
+    millisecond, so `PT0.0005S` is `500us`, where it was nothing.
+
+  The upgrade rewrites what is saved, silently: a datetime with no quotes becomes `datetime('…')`, a constant duration
+  is written in the new form, as `Elapsed > '1.5h'` becomes `Elapsed > 1h30m`, and a field named like a period is put
+  in `${…}`. A step of months or years in a date term is rewritten as above.
+
+  **Review the queries and terms that API clients send**, and feeds whose text of durations has fractions, spaces or
+  days in ISO form.
+
+* `formatDate()` and `parseDate()` now write and read a date, a day with no time. A datetime is written by the new
+  `formatDatetime()` and read by the new `parseDatetime()`. `formatDate()` refuses a datetime, and `parseDate()` never
+  gives one, so text with a time in it is an error for the row. A pattern is written with named parts in braces, as
+  `'{year}-{month}-{day} {hour}:{minute}'`, where it was one of Java's, as `'yyyy-MM-dd HH:mm'`. A Java pattern has no
+  braces, and is refused, with its braced form as advice where it has one. With no zone, a datetime is written, and
+  text with no offset is read, in the context time zone, where both were in UTC. A day that the month doesn't have,
+  which a pattern moved to the month's last day, and an hour of 24, which `HH` read as the next day's midnight, are
+  now errors for the row.
+
+  The upgrade rewrites every saved use, so that each gives what it gave: `formatDate()` becomes `formatDatetime()` and
+  `parseDate()` becomes `parseDatetime()`, each letter of a constant pattern becomes the part that writes and reads
+  the same text, and `'UTC'` is given where no zone was. `formatDate(x)` with no pattern becomes
+  `formatDatetime(x, '{year}-{month}-{day}T{hour}:{minute}:{second:.3}{offset:basic}', 'UTC')`, `parseDate(x)` becomes
+  `parseDatetime(x, 'iso', 'UTC')`, and a pattern of a date alone becomes `startOfDay(parseDate(x, pattern), 'UTC')`.
+  These are silent. A pattern that has no braced form is listed as an error: one with the week letters `w`, `Y` or
+  `e`, as the old weeks weren't ISO weeks, one with an offset of hours alone, `X` or `x`, one padded wider than its
+  part, as `pppd`, and one that isn't constant. More is read than before: names of months and days in any case, a day
+  of one digit, and, by `parseDate(x)` with no pattern, text with no offset, which is read in UTC.
+
+  **Review expressions written from habit after the upgrade.** `parseDate(x)` with no pattern now gives a date, and
+  isn't refused: write `parseDatetime(x)` for a datetime.
+
+* The functions that gave the start of the current day, hour and the like, and those that rounded to one, are
+  replaced:
+  * `day()`, `week()`, `month()` and `year()` with no argument are refused, with the advice to write `startOfDay()`,
+    `startOfWeek()`, `startOfMonth()` and `startOfYear()`, each of which takes a datetime, which is `now()` if left
+    out, and a zone. `hour()` is `startOfHour()`, and `minute()` and `second()` are `floor(now(), 1m)` and
+    `floor(now(), 1s)`. They were in UTC in a date term and in the user's zone in an expression, and are in the
+    context time zone in both, unless a zone is given, as in `startOfDay('UTC')`.
+  * With an argument these names now give a part of a date or a datetime, so `day(x)` is the day of the month, as
+    `year(x)`, `month(x)`, `hour(x)`, `minute(x)`, `second(x)`, `dayOfWeek(x)`, `dayOfYear(x)` and `weekOfYear(x)` are
+    its other parts. There is no `week(x)`.
+  * `floorDay()`, `ceilingHour()`, `roundMonth()` and the others of their family, and `floorTime()`, `ceilingTime()`
+    and `roundTime()`, are removed. `floor(x, size)`, `ceiling(x, size)` and `round(x, size)` take a duration, which
+    is counted in real time, with no zone, or a period, which is counted on the calendar of the context time zone, or
+    of a zone that is given. So `floor(Time, P1D)` is the start of the local day, and `floor(Time, 1d)` is midnight in
+    UTC. The new `floorClock()` and `ceilingClock()` round to readings of the local clock, as in
+    `floorClock(Time, 6h)`. `round()` goes up at a tie, where `roundDay()` and its like went down.
+  * `isWeekend(x)` is removed. Write `dayOfWeek(x) >= 6`.
+  * `parseISODuration()` and `formatISODuration()` are removed. `parseDuration()` reads ISO text, and
+    `formatDuration(d, 'iso')` writes it.
+
+  The upgrade rewrites every saved use. `day()` becomes `startOfDay('UTC')` in a date term and `startOfDay()` in an
+  expression; `floorDay(x)` becomes `floor(x, P1D)`, and likewise for a week, a month and a year; `floorHour(x)`
+  becomes `x - timeOfDay(x) % 1h`, which keeps to the local hour; each `round…()` becomes an `if()` that goes down at
+  a tie; `floorTime(x, 'PT5M')` becomes `floor(x, 5m)`; `isWeekend(x)` becomes `dayOfWeek(x) >= 6`; and
+  `parseISODuration(x)` becomes `parseDuration(x)`. These are silent, and give what they gave, other than at a
+  midnight that the clocks skip or repeat, as in Beirut and Havana, and on Lord Howe Island and the Chatham Islands,
+  whose clocks change by other than a whole hour, or at a time not on the hour, and other than in the first pass of an
+  hour that the clocks repeat, where the old `ceilingTime()` and `roundTime()` could land an hour late, which was a
+  fault, and isn't kept. These are rewritten with a warning, as
+  the result differs where the clocks change: `floorTime()`, `ceilingTime()` and `roundTime()` by a size that divides
+  a day but not an hour, such as `'PT6H'`, which become `floorClock(x, 6h)` and the like, and `roundTime()` by more
+  than one day, such as `'P7D'`. So is `formatISODuration(d)`, which becomes `formatDuration(d, 'iso')`, as a negative
+  is now `-PT1H30M`, where it was `PT-1H-30M`, and a part of a second `PT1.500S`, where it was `PT1.5S`. Any other
+  size, such as `'PT7M'` or `'PT5H'`, and a size that isn't constant, have no new form, and are listed as errors.
+
+  **Review the expressions that API clients send**, and those that the Saved Query Problems screen lists after the
+  upgrade.
 
 * The values that `if()` and `case()` give, and those given to `max(a, b)` and `min(a, b)`, must be of one type, with
-  the widening of arithmetic: a long widens to a decimal or a double, a decimal to a double, and a date to a date and
-  time. Constants that aren't of one type, such as `if(x, 1, 'none')`, are refused when the expression is parsed, and
-  a value of a row that doesn't fit the constants, such as a number from `if(x, Count, 'none')`, is an error for the
-  row. `max(a, b)` and `min(a, b)` of values that aren't of one type, such as a duration and a period
-  (`max(90m, 1d)`), are refused, or an error for the row. A whole number written in the expression, such as the `0`
-  of `if(x, Count, 0)` or `max(Count, 0)`, is now a long, so `Count` is no longer made a double. `case()` now works
-  out only the tests up to the one that matches and the result it gives, so an error in another is no longer the
-  result, and a test that is a number matches a number of another type of the same value, so `case(Count, 1, 'one',
-  'other')` matches the long 1. `if()` of a null condition gives its third value, where it gave null.
+  the widening of arithmetic: a long widens to a decimal or a double, and a decimal to a double. A date widens to a
+  datetime only where the two are compared, by `in` and `between` too, so a date and a datetime as the values of
+  `if()`, `case()` or `coalesce()`, or in one list, are refused, with the advice to write `startOfDay(Day)`. Constants
+  that aren't of one type, such as `if(x, 1, 'none')`, are refused when the expression is parsed, and a value of a row
+  that doesn't fit the constants, such as a number from `if(x, Count, 'none')`, is an error for the row. `max(a, b)`
+  and `min(a, b)` of values that aren't of one type, such as a number and text, are refused, or an error for the row.
+  `max(a, b)` and `min(a, b)` no longer take datetimes or durations: the largest and smallest of dates, datetimes or
+  durations in a row are given by the new `greatest(a, b)` and `least(a, b)`, which give null if any value is null. A
+  whole number written in the expression, such as the `0` of `if(x, Count, 0)` or `max(Count, 0)`, is now a long, so
+  `Count` is no longer made a double. `case()` now works out only the tests up to the one that matches and the result
+  it gives, so an error in another is no longer the result, and a test that is a number matches a number of another
+  type of the same value, so `case(Count, 1, 'one', 'other')` matches the long 1. `if()` of a null condition gives its
+  third value, where it gave null.
+
+  The upgrade rewrites a saved `max(a, b)` or `min(a, b)` of datetimes or durations to `greatest(a, b)` or
+  `least(a, b)`, with a warning, as a null is treated otherwise, and lists one that mixes a datetime with a duration
+  as an error.
 
   **Review expressions whose branches mix types**, e.g. change `if(x, Count, 'none')` to
-  `if(x, toString(Count), 'none')`, and `max(90m, 1d)` to `max(90m, toDuration(1d))`.
+  `if(x, toString(Count), 'none')`, and `if(x, Day, EventTime)` to `if(x, startOfDay(Day), EventTime)`.
 
-* `typeOf()` of a date and time, such as `now()`, is now `datetime` and not `date`. `date` is the name of a new type,
-  for a day with no time.
+* `typeOf()` of a datetime, such as `now()`, is now `datetime` and not `date`. `date` is the name of a new type, for a
+  day with no time, and `duration` and `period` are those of the other two. The upgrade rewrites a saved test of it
+  against constant text with `=`, `!=` or `in`, as `typeOf(x) = 'date'` becomes `typeOf(x) = 'datetime'`, silently,
+  and lists any other use of its result as a warning.
 
-  **Review expressions that compare `typeOf()` with `'date'`**, e.g. change `typeOf(x) = 'date'` to
-  `typeOf(x) = 'datetime'`.
+  **Review expressions that API clients send that compare `typeOf()` with `'date'`**, e.g. change `typeOf(x) = 'date'`
+  to `typeOf(x) = 'datetime'`.
 
   A whole number is a `long` and a fraction a `double`, however it is stored, so `typeOf()` of an integer, short or
-  byte, such as `toInteger()` gives, is now `long`, and of a float `double`, and `isLong()` and `isDouble()` are
-  true for them. `isInteger()` is deprecated: use `isLong()`.
+  byte, such as `toInteger()` gives, is now `long`, and of a float `double`, and `isLong()` and `isDouble()` are true
+  for them. `isInteger()` is deprecated: use `isLong()`.
 
-* A date and time and a duration are no longer numbers, so `isNumber()` of one is false. `toLong()`, `toDouble()`,
-  `toInteger()` and `toBoolean()` of one are an error, as is arithmetic that mixes one with a plain number, such as
-  `EventTime / 1000`, `EventTime + 1000` and `1h + 1000`, and a duration with a period, such as `1d + 2h`. `sum()` of dates and times is an error, `average()` of
-  them is a date and time, and `stDev()` of them and `variance()` of durations are null. A period, such as `1d`, is no
-  longer a number either: `toLong()`, `toDouble()`, `toInteger()` and `toBoolean()` of one are an error, as is
-  `1d ^ 2`, a period is no longer a condition, as in `if(1d, 'a', 'b')`, and `variance()` of periods is null.
+* A datetime and a duration are no longer numbers of milliseconds, so `isNumber()` of one is false. `toLong()`,
+  `toDouble()`, `toInteger()` and the other casts to a number refuse a date, a datetime, a duration and a period, with
+  what to write, as does arithmetic that mixes one with a plain number, such as `EventTime / 1000`, `EventTime + 1000`
+  and `1h + 1000`, a comparison of one with a number, such as `EventTime > 1700000000000`, and a duration with a
+  period, such as `P1D + 2h`. A datetime less a datetime, as in `EndTime - StartTime`, is a duration, where it was a
+  number. A datetime becomes a number through `sinceEpoch(x)`, which gives a duration, and a duration by dividing by a
+  unit, as in `Elapsed / 1ms`; a number becomes a duration by multiplying by a unit, as in `n * 1s`, and a datetime by
+  `fromEpoch(n * 1ms)`. `sum()` of datetimes is refused, `average()` of them is a datetime, `stDev()` of datetimes or
+  of durations is a duration, and `variance()` of either is refused. A period is not a number either, nor a condition,
+  as in `if(P1D, 'a', 'b')`.
 
-  **Review expressions that use a date, duration or period as a number of milliseconds**, e.g. change `EventTime / 1000` to
-  `toEpoch(EventTime, 's')`, `toLong(EventTime)` to `toEpoch(EventTime, 'ms')`, `Elapsed / 1000` to `Elapsed / 1s`,
-  `1h + 1000` to `1h + 1s`, `1d + 2h` to `toDuration(1d) + 2h` and `toLong(1d)` to `toDuration(1d) / 1ms`.
+  The upgrade rewrites each saved use, by the types of its fields, so that the old arithmetic is done with the same
+  numbers. Where the result was a number, a datetime becomes `sinceEpoch(x) / 1ms` and a duration `x / 1ms`, so
+  `EventTime + 1000` becomes `sinceEpoch(EventTime) / 1ms + 1000`, `EndTime - StartTime` becomes
+  `(EndTime - StartTime) / 1ms`, `average(Elapsed)` becomes `average(Elapsed / 1ms)` and `toLong(EventTime)` becomes
+  `floor(sinceEpoch(EventTime) / 1ms)`. Where a number was used as a datetime or a duration, it becomes
+  `fromEpoch(n * 1ms)` or `n * 1ms`, so `EventTime > 1700000000000` becomes
+  `EventTime > fromEpoch(1700000000000 * 1ms)`. These are silent. These are rewritten with a warning: `toInteger()` of
+  a datetime or a duration, as its old value was cut to 32 bits; a datetime compared with a duration, as
+  `Time > Elapsed` becomes `sinceEpoch(Time) > Elapsed`, which was probably a mistake; and `sum()` of datetimes, which
+  gave the datetime itself for a group of one value. A cast of the text that a format function gives is listed as a
+  warning, with what to write. A cast of a text field no longer reads text that holds a date or a duration, which the
+  upgrade can't see and doesn't list.
 
-* `toDate()` now gives a date, a day with no time, and the new `toDateTime()` gives a date and time, as
-  `toDate()` did. Text given to `toDate()` must be a day, such as `2024-07-01`. Arithmetic with a date, such as
-  `toDate(x) + 1d`, is an error until it is added later in this version.
+  **Review expressions that use a datetime or a duration as a number of milliseconds**, e.g. change `EventTime / 1000`
+  to `sinceEpoch(EventTime) / 1s`, `toLong(EventTime)` to `sinceEpoch(EventTime) / 1ms`, `Elapsed / 1000` to
+  `Elapsed / 1s` and `1h + 1000` to `1h + 1s`.
 
-  Each cast now reads text in one way for its type, and gives null for text that it can't read, as `toLong('5.7')`,
-  `toLong('1h')`, `toBoolean('a')`, `toDuration('1000')`, `toDateTime('1719824400000')` and `toPeriod('1 d')` now do.
-  Before, some of them were an error, `toBoolean('a')` was false, and text of a number of milliseconds was read as
-  a duration or a date. `toDuration()` and `toDateTime()` of a number are errors. `toLong()` of a number that
-  doesn't fit is null, as `toInteger()` is of one that doesn't fit an integer, where before it was the largest
-  integer. A constant that can't be cast, such as `toLong('abc')`, is reported when the expression is parsed.
-  `toInteger()` and `toFloat()` are deprecated: use `toLong()` and `toDouble()`.
+* `stDev()` and `variance()` are now the sample figures, which divide by one less than the number of values, where
+  they divided by the number of values. The new `stDevP()` and `varianceP()` give the population figures, as they did.
+  The upgrade rewrites every saved `stDev()` to `stDevP()` and every `variance()` to `varianceP()`, silently, so each
+  gives the figure that it gave, and those of datetimes or durations, which were a number of milliseconds, become
+  `stDevP(Elapsed / 1ms)` and `stDevP(sinceEpoch(Time) / 1ms)`.
 
-  **Review expressions that use `toDate()` and the casts of text and numbers**, e.g. change `toDate(x)` to
-  `toDateTime(x)` where its time is wanted, `toDuration(Millis)` to `Millis * 1ms`, `toDateTime(Millis)` to
-  `fromEpoch(Millis, 'ms')`, and `toLong(x)` of text with a fraction to `toLong(toDouble(x))`.
+  **Review expressions written after the upgrade, and those that API clients send**: write `stDevP()` and
+  `varianceP()` for the figures that `stDev()` and `variance()` gave.
+
+* `formatDuration(d)` now gives the short form of a duration, from days down, as `1h30m`, `1d1h` and `0s`, which
+  `parseDuration()` reads back, where it gave one unit, scaled and rounded, as `1.5h`. A duration that is shown with
+  no format is written the same way. `formatDuration(d, pattern)` takes a pattern, as `'{h} hours, {m} minutes'`, or a
+  style, as `'iso'`. It no longer takes text or a number.
+
+  No pattern writes the old rounded text, so the upgrade lists every saved `formatDuration(d)` as a warning, as it
+  does `toString()` of a duration and a duration joined to text, which become `formatDuration(d)`. Text and a number
+  given to it become `formatDuration(parseDuration(x))` and `formatDuration(n * 1ms)`, with the same warning.
+
+  **Review whatever reads or matches the text of durations**, such as filters, conditional formatting rules and the
+  readers of downloaded results.
+
+* Each cast now reads text in one way for its type, and gives null for text that it can't read, as `toLong('5.7')`,
+  `toLong('1h')` and `toBoolean('a')` now do. Before, some of them were an error, `toBoolean('a')` was false, and text
+  of a date or a duration was read as its number of milliseconds. `toLong()` of a number that doesn't fit is null, as
+  `toInteger()` is of one that doesn't fit an integer, where before it was the largest integer. A constant that can't
+  be cast, such as `toLong('abc')`, is reported when the expression is parsed. `toInteger()` and `toFloat()` are
+  deprecated: use `toLong()` and `toDouble()`.
+
+  No cast makes a date, a datetime, a duration or a period. A date is made by `date('2024-07-01')`, `date(y, m, d)` or
+  `date(EventTime)`, which gives the day of a datetime in the context time zone, a datetime by
+  `datetime('2024-07-01T10:00:00Z')`, `startOfDay(Day)` or `atTime(Day, 9h)`, a duration by `duration(h, m, s)` or by
+  multiplying by a unit, as in `Millis * 1ms`, and a period by `period(y, m, d)`. `date()` and `datetime()` take
+  constant text only: the text of a field is read by `parseDate()`, `parseDatetime()`, `parseDuration()` and
+  `parsePeriod()`, which are an error for a row whose text can't be read.
+
+  The upgrade writes a saved cast of constant text that holds a datetime as its old value, as
+  `toLong('2024-03-01T10:00:00Z')` becomes `sinceEpoch(datetime('2024-03-01T10:00:00Z')) / 1ms`, silently.
+
+  **Review expressions that cast text and numbers**, e.g. change `toLong(x)` of text with a fraction to
+  `toLong(toDouble(x))`, and `toLong(x)` of text that holds a datetime to `sinceEpoch(parseDatetime(x)) / 1ms`.
 
 * Arithmetic of whole numbers now gives a long, exactly, where before every result was a double: `typeOf(Count + 1)`
   is `long`, and adding one to the largest long is an error rather than a rounded double. Dividing longs still gives
@@ -325,9 +507,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   **Review expressions and formats that rely on arithmetic giving a double**, e.g. a comparison of `typeOf()` with
   `'double'`. A long and a double of the same value are shown the same.
 
-* Dates and times are now from the year 1 to 9999, and durations up to the difference of any two of them. Both are
-  held to the nanosecond. A value outside that range, such as `makeDate(10000, 1, 1)` or `fromEpoch(1e15, 's')`, is
-  now an error, where before it was a date up to the year 292 million.
+* Dates and datetimes are now from the year 1 to 9999, and a duration can be up to about 292 billion years. Datetimes
+  and durations are held to the nanosecond, where they were whole milliseconds. A value outside the range, such as
+  `date(10000, 1, 1)` or `fromEpoch(1e15 * 1s)`, is now refused, or an error for the row, where before it was a date
+  up to the year 292 million. The upgrade cuts a saved constant with a part of a millisecond to the millisecond, as it
+  was read, silently, and lists constant text with a year outside the range as an error. A part of a millisecond that
+  comes from data, which was cut, is now kept.
 
   **Review data that uses dates far in the past or future to mean none**, e.g. `9999-12-31` is still in range, but a
   sentinel of the largest number of milliseconds is not.
@@ -361,8 +546,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   **Review uses of `sum()` that count booleans**, e.g. change `sum(a = b)` to `sum(if(a = b, 1, 0))`.
 
 * A day that its month doesn't have, such as `2024-02-30T10:00:00Z`, is no longer a date. Previously it was changed to
-  the last day of the month. This is so wherever ISO 8601 dates are read, other than by the date functions of XSLT when
-  they are given a pattern.
+  the last day of the month. This is so wherever ISO 8601 dates are read, other than by the date functions of XSLT
+  when they are given a pattern. In queries and expressions an hour of 24, as in `2024-03-01T24:00:00Z`, which was
+  read as the next day's midnight, and a point with no digits after it, as in `2024-03-01T10:00:00.Z`, are no longer
+  read either.
+
+  The upgrade rewrites such text where it is a constant of a saved query: a day that the month doesn't have becomes
+  the last day of the month, as it was read, so `'2024-02-30T10:00:00Z'` becomes `'2024-02-29T10:00:00Z'`, with a
+  warning, as it was probably a mistake; an hour of 24 becomes the next day's `00:00`, and the point is dropped, both
+  silently. Such text in a field, which an expression read, is now an error for the row, which the upgrade can't see
+  and doesn't list.
 
   **Review feeds whose data could have such dates.** A header of received data, such as `EffectiveTime`, is kept as it
   was sent, and data receipt rules treat it as having no time. That is before every date, so it matches `<`, `<=` and
@@ -370,18 +563,88 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   error, and so is a record of statistics or Plan B. A reference data lookup for such a time gives a warning and finds
   nothing.
 
-* An analytic rule or a report runs in a time zone, set on its Settings tab, or else that of the preferences of the
-  user it runs as, UTC where that is Local. Its query's dates, `day()` and periods are read in it, its cron schedule
-  is read in it, so `0 9 *` is nine o'clock in that zone, and the dates in its detections' values, report files, file
-  names and emails are written in it, with the zone's offset. They were all UTC. The time of a detection
-  (`DetectTime`) stays UTC. The config property
-  `stroom.analytics.timezone`, which only the dates of detections were written in, is removed. A datetime with no
-  format, wherever it is shown, is written in the time zone of its settings with its offset, where it was always
-  written in UTC.
+* An analytic rule or a report runs in a time zone of its own, which is the context time zone of its query: the zone
+  that the text of its query sets, or else the one set on its Settings tab, or else UTC. It never takes the zone of
+  the preferences of the user that it runs as, nor that of the server. Its query's dates, `startOfDay()` and periods
+  are read in it, its cron schedule is read in it, so `0 9 *` is nine o'clock in that zone, and the dates in its
+  detections' values, report files, file names and emails are written in it, with the zone's offset. They were all
+  UTC, and a rule or report that is upgraded keeps UTC, so its results don't change: the upgrade rewrites its query as
+  it does any other, but adds no `'UTC'` to stand for the old default. A scheduled rule or report uses its scheduled
+  time as `now()`, so running it again for the same time gives the same result. The time of a detection (`DetectTime`)
+  stays UTC. The config property `stroom.analytics.timezone`, which only the dates of detections were written in, is
+  removed.
 
-  **Review rules and reports whose run-as user has a time zone other than UTC or Local**, and set UTC on those that
-  must stay as they were, and **remove `stroom.analytics.timezone` from config files**, setting its zone on the rules
-  instead.
+  **Set a zone on the rules and reports that should follow a local calendar**, and **remove
+  `stroom.analytics.timezone` from config files**, setting its zone on the rules instead.
+
+* A datetime that is shown with no format function, as in a column of the General format, a download or a list, is
+  written in the context time zone, always with `Z` or its offset, as `2024-03-01T10:00:00+01:00`, where it was fixed
+  text in UTC with three digits of a fraction, as `2024-03-01T09:00:00.000Z`. The instant is the same, and the new
+  text reads back to it, so the upgrade rewrites nothing for it, and lists only the ticks of such a column, as below.
+  Text that no query makes, such as an audit record, stays in UTC with `Z`.
+
+  **Review whatever reads or matches the text of datetimes that are shown with no format**, such as the readers of
+  downloaded results.
+
+* A time zone that is written in a query is `'UTC'`, a fixed offset, as `'+01:00'`, or the name of a place in the tz
+  database, as `'Europe/London'`, spelled exactly. Every other spelling is refused when the query is checked, with the
+  one to use: `'GMT'`, `'Z'` and `'Etc/UTC'`, for `'UTC'`; `'+0100'` and `'GMT+1'`, for `'+01:00'`; `'Etc/GMT+1'`, for
+  `'-01:00'`, as the sign of an `Etc` name is reversed; and names such as `'CET'`, `'EST'`, `'EST5EDT'` and `'BST'`,
+  which don't say which place's clock changes they follow. A blank constant zone, `''`, which meant UTC, is refused,
+  and a blank or null zone from a field gives null. This is so for the zone of a Date Time column format and of a
+  user's preferences too, which are picked in the three forms only. A zone in data, as in brackets after the text of a
+  datetime, is read more widely, so `[GMT]` is read.
+
+  The upgrade rewrites a saved constant zone to the spelling to use. A fixed offset, however it was spelled, and a
+  blank are silent, as `'+0400'` becomes `'+04:00'`, `'Etc/GMT+1'` becomes `'-01:00'` and `''` becomes `'UTC'`. Any
+  other name becomes the place that it links to in the tz database, as `'CET'` becomes `'Europe/Brussels'`, with a
+  warning. `'EST5EDT'`, `'CST6CDT'`, `'MST7MDT'` and `'PST8PDT'` become `'America/New_York'`, `'America/Chicago'`,
+  `'America/Denver'` and `'America/Los_Angeles'`, with a warning that results differ for datetimes before 1967.
+  `'Factory'`, a name that the tz database doesn't have, and an offset with seconds, as `'+01:00:15'`, are listed as
+  errors. The zone of a user's preferences has no row on the Saved Query Problems screen, so it is changed at the
+  upgrade and the change is logged.
+
+  **Review the zones that API clients send**, and the rules, reports and column formats whose zone the upgrade lists.
+
+* The size, advance and offset of a `window` clause are durations or periods, and mean what they mean elsewhere, so
+  `by 1d` is 24 hours from midnight in UTC, and a local day is `by P1D`. Sizes in `d`, `w`, `M` and `y` followed the
+  local calendar, and those of hours and less were counted from local midnight. Windows are counted as `floor()`
+  counts, a duration in real time from Monday 5 January 1970 in UTC, where it was from 1 January 1970, and a period on
+  the calendar of the context time zone. An advance is of the same kind as its size, so `by P1D advance 1h` is
+  refused, with the advice to write `by 24h advance 1h`. An offset that is negative, or isn't less than its size, is
+  refused, and there is no smallest size.
+
+  The upgrade rewrites saved windows so that they start where they did:
+  * A size, advance or offset in `d`, `w`, `M` or `y` becomes a period, as `window Time by 1d` becomes
+    `window Time by P1D`, with the offset that keeps its starts where one is needed, as `by 7d` becomes
+    `by P7D offset P3D`, and `by 1w` becomes `by P1W`. The offset goes by the advance where there is one, as windows
+    start on its multiples, so `by 7d advance 1d` becomes `by P7D advance P1D`. This is silent for a size and an
+    advance, and for an offset of days or weeks beside a size of days or weeks, as `by 7d offset 1d` becomes
+    `by P7D offset P4D`.
+  * An offset of hours or less beside a size of days or weeks is kept as it is, silently, where the size needs no
+    offset of days and the offset is less than 24 hours, as `by 7d advance 1d offset 1h` becomes
+    `by P7D advance P1D offset 1h`. Otherwise the size is written as a duration, as `by 7d offset 1h` becomes
+    `by 168h offset 73h`, and `by 1w offset 30h` becomes `by 168h offset 30h`.
+  * A size in `d` or `w` with an advance of hours or less is written as a duration, as `by 1d advance 1h` becomes
+    `by 24h advance 1h`.
+  * A window whose new size is a duration, whether for its own unit, its advance or its offset, is given the offset
+    that keeps its starts, as `by 7h` becomes `by 7h offset 2h`. This is silent in a rule or report, which keeps UTC,
+    and where the starts are the same in every zone, as for `by 5m`. Elsewhere it is listed as a warning, as `by 1h`
+    and `by 168h offset 73h` are, as the windows are now counted from the hours of UTC, which aren't those of a zone
+    whose offset isn't a whole number of hours, and a size that was of local days no longer follows the clocks when
+    they change.
+  * A saved offset that is negative, or isn't less than its size, becomes the offset that gives the same windows,
+    silently, where there is one, and is listed as an error where there isn't. Only a size of months or years can
+    have an offset with no form, as `by 1M offset -1d` and `by 1M offset 36h` do.
+  * An offset of days beside a size of months or years becomes a period of days, as `by 1M offset 14d` becomes
+    `by P1M offset P14D`. This is silent below 28 days where the windows start by months, and below 59 where they
+    start by years, and is otherwise listed as a warning, as `by 1M offset 30d` is.
+
+  The `within` of a join takes a duration or a period, and a period is stepped on the calendar of the context time
+  zone, where it was UTC's. The upgrade leaves `d` and `w`, which were and are 24 and 168 hours, and rewrites `M` and
+  `y` to periods, as `P1M`, with a warning, other than in a rule or report.
+
+  **Review `window` clauses written after the upgrade that should follow local days**: write `by P1D`, not `by 1d`.
 
 * The quick filters above lists, such as the explorer, users, API keys, dependencies, annotations and properties, read
   `and` and `or` as Splunk's search bar does: `not` first, then `or`, then `and` and a space, so `a and b or c` is
@@ -397,15 +660,34 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   `and` coming first.
 
 * The filter box below a column's heading reads what is typed as the quick filters do, by the column's format: plain
-  text finds text that contains it and a number, date or duration equal to it, so `5` no longer finds `15` in a
-  column of numbers, `*` and `?` are wildcards only of `=`, `>` puts text in the order of text, ignoring case, and
-  `==` on a column of durations compares durations. A mistake is said at the box, and the table shows no rows until
-  it is put right. The ticks of a column's values are of the text that the column shows, so values shown alike are
-  one tick, and match it exactly; ticks saved before still match the values they were of. Include and exclude are
-  ignored on a column that totals, such as `count()`, with a warning, as it has no value before grouping.
+  text finds text that contains it and a number, date or duration equal to it, so `5` no longer finds `15` in a column
+  of numbers, `*` and `?` are wildcards only of `=`, `>` puts text in the order of text, ignoring case, and `==` on a
+  column of durations compares durations. A mistake is said at the box, and the table shows no rows until it is put
+  right. The ticks of a column's values are of the text that the column shows, so values shown alike are one tick, and
+  match it exactly. Include and exclude are ignored on a column that totals, such as `count()`, with a warning, as it
+  has no value before grouping.
 
-  **Review dashboards and queries whose column filters relied on plain text finding part of a number**, using `=`
-  with wildcards, such as `=*5*`, where they did.
+  What is typed in the box of a column of datetimes or durations is read as that type. Text of a datetime with no
+  offset is read in the zone that the column is shown in, which is that of its format, or else the context time zone,
+  where it was the user's zone. Times that are relative, as in `> now() - 1d` and `> startOfDay() - 1w`, can be used.
+  The box of a Duration column reads the short form, as `1h30m`, and ISO text, as `PT1H30M`, and nothing else. The
+  pattern of a Date Time format is written in braces, as `{day}/{month}/{year}`, where it was one of Java's, as
+  `dd/MM/yyyy`.
+
+  The upgrade rewrites what is saved in a column, and lists what may have changed on the Saved Query Problems screen:
+  * A value of a filter box, or of a conditional formatting rule, that was read as a date term is rewritten as one,
+    silently, so `day() - 1w` becomes `startOfDay('UTC') - 1w`. Text with no offset in the box of a column whose
+    format names a zone, which was read in the user's zone, is listed as a warning.
+  * A value that was matched as text against a column of datetimes or durations, which matched the old text of each
+    value, as `1.5h`, is always listed: as a warning where the new box reads it, and as an error where it doesn't.
+  * A tick of a value whose text has changed, as that of a duration, and of a datetime with no format, becomes the new
+    text of the same value, and is listed as a warning.
+  * The Java pattern of a Date Time format becomes its braced form, silently, and is listed as an error where it has
+    none, and its zone is rewritten as zones are, above.
+
+  **Review dashboards and queries whose column filters relied on plain text finding part of a number**, using `=` with
+  wildcards, such as `=*5*`, where they did, and those whose filters, ticks and formats the Saved Query Problems
+  screen lists.
 
 * The filters of lists that are filtered in the browser read what is typed as the other quick filters do: the fields
   of an Elasticsearch index (`name:`, `type:`), the text field names of its rerank, the dashboard table's column
@@ -414,34 +696,67 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   to contain, `a b` now finds what contains both, `or` and `not` are words of the filter, and a mistake is said at
   the box.
 
-* Saved queries, expressions, rules and filters are fixed where the fix is certain, so that what is saved means the
-  same under the rules above. The fixes are made once, by the first node to start after the upgrade, as the
+* Saved queries, expressions, rules, reports, filters and time ranges are upgraded, so that what is saved gives what
+  it gave under the rules above. The upgrade is made once, by the first node to start after the upgrade, as the
   processing user, while the other nodes wait; if anything couldn't be read or saved, such as an index whose data
-  source was down, they are tried again at the next start. An administrator can run them at any time, without
-  starting the application, with the new `stroomql` command: `stroomql <config file> --check` lists what is found and
-  each fix that would be made, and `--fix` makes them; content imported after the upgrade is fixed this way. Each fix
-  is logged with the document, where in it, the old text and the new, so that it can be put back by hand. The fixes
-  are:
+  source was down, it is tried again at the next start. An administrator can run it at any time, without starting the
+  application, with the new `stroomql` command: `stroomql <config file> --check` lists what is found and each rewrite
+  that would be made, and `--fix` makes them. Each document carries the version of the language that it is written in,
+  so a document is upgraded once, and one written in this version never is: a document with no version, or one
+  imported from an older Stroom, is taken as old. Each rewrite is logged with the document, where in it, the old text
+  and the new, so that it can be put back by hand. Each saved use has one of three outcomes, which the entries above
+  give for each change:
 
-  * a date term, or an end of a time range, in quotes has its quotes taken off where it reads without them;
-  * `a and b or c` is given the brackets that say how it was read, `(a and b) or c`;
-  * the multiple of `floorTime()`, `ceilingTime()` or `roundTime()` written as text, as `'PT1H'`, is cast, as
-    `toDuration('PT1H')`, and a column named by its text keeps its old name;
-  * `x = null()` becomes `x is null`, and `x != null()` becomes `x is not null`, other than in `where`, `having` and
-    `filter`, where they were refused;
-  * an old term of a number, ID, datetime, duration, boolean or IP address field, whose value reads as that type, is
-    typed, where the typed term finds the same rows; on an index, only where the index searches the typed term
-    exactly.
+  * **Rewritten silently**, where the new form gives what the old one gave. Of dates and times these are most
+    rewrites: of names, as `formatDate()` to `formatDatetime()`, `day()` to `startOfDay()`, `floorDay(x)` to
+    `floor(x, P1D)` and `stDev()` to `stDevP()`; of Java patterns to braced ones; of datetimes and durations used as
+    numbers, as `EventTime + 1000` to `sinceEpoch(EventTime) / 1ms + 1000`; of datetimes with no quotes to
+    `datetime('…')`; of `Z` added to text with no offset on a source that read it in UTC; of steps of months and years
+    to `addPeriod()`; and of the sizes of windows to periods. Of the rest:
+    * `a and b or c` is given the brackets that say how it was read, `(a and b) or c`;
+    * `x = null()` becomes `x is null`, and `x != null()` becomes `x is not null`, other than in `where`, `having` and
+      `filter`, where they were refused;
+    * an old term of a number, ID, datetime, duration, boolean or IP address field, whose value reads as that type, is
+      typed, where the typed term finds the same rows; on an index, only where the index searches the typed term
+      exactly.
+  * **Rewritten with a warning**, where the query runs, but its result may differ or the old use was probably a
+    mistake, as `formatDuration(d)`, whose text has changed, `floorTime(x, 'PT6H')`, which differs where the clocks
+    change, a zone such as `'CET'`, and a datetime compared with a duration. The rewrite is still made, so that the
+    query runs, and is listed with what it replaced until an administrator dismisses it.
+  * **Listed as an error**, with no rewrite, where no new form gives what the old one gave, so that the query won't
+    pass the check, or would fail for every row, as a Java pattern with week letters, a pattern that isn't constant,
+    `floorTime(x, 'PT7M')`, and a number of milliseconds in a `where` term of a datetime field. Anything saved that no
+    rule covers is listed too, as an error if it won't pass the check and as a warning otherwise, so nothing is left
+    with no outcome.
 
-  What can't be fixed with certainty is left as it was saved, so it still finds what it found, and is listed, by the
-  command and by System Info's `stroomql-checker`, as it is typed, and so can find other rows, once it is edited:
-  a term of `!=`, or under a `not`, as a typed one doesn't find the rows that have no value of the field (add
-  `is null` to find them too); a text term whose case or wildcards would be read otherwise; an `=` on an analysed
-  field of an index, which found words, where a typed `=` compares the whole value (use `has` to find words); a term
-  of a day field, which compared a datetime with the midnight of each row's day; and whatever no longer reads.
+  Errors and warnings are listed on the new Saved Query Problems screen, on the Administration menu, for
+  administrators, as well as by the command and by System Info's `stroomql-checker`. Content imported after the
+  upgrade is checked as it is imported, and is upgraded from the screen or by the command.
 
-  **After upgrading, review what the `stroomql-checker` lists**, or run `stroomql <config file> --check`, and change
-  the queries and rules it names by hand.
+  What can't be typed with certainty is left as it was saved, so it still finds what it found, and is listed, as it is
+  typed, and so can find other rows, once it is edited: a term of `!=`, or under a `not`, as a typed one doesn't find
+  the rows that have no value of the field (add `is null` to find them too); a text term whose case or wildcards would
+  be read otherwise; an `=` on an analysed field of an index, which found words, where a typed `=` compares the whole
+  value (use `has` to find words); and whatever no longer reads.
+
+  A few differences are accepted, and are neither rewritten nor listed:
+  * a datetime that is shown with no format is written in the context time zone with its offset, where it was UTC;
+  * a duration that is shown with no format is written in its short form, as `1h30m`, where it was one unit, scaled
+    and rounded, as `1.5h`;
+  * text of a field that the old readers of dates took and the new ones don't, such as an hour of 24 and a day that
+    the month doesn't have, is an error for the row, as the upgrade can't see the text of a field;
+  * old duration text in a field, which the old `parseDuration()` or `parseISODuration()` read and the reader of
+    durations doesn't, as `1.5h`, `5 m`, `P1D` and `PT-1H`, is an error for the row too;
+  * a cast of a text field no longer reads text that holds a date or a duration;
+  * two text fields that were compared as dates are compared as text;
+  * a part of a millisecond that comes from data is kept, where it was cut;
+  * the rewrites of the old rounding functions differ at a midnight that the clocks skip or repeat, as in Beirut and
+    Havana, and on Lord Howe Island and the Chatham Islands, whose clocks change by other than a whole hour, or at a
+    time not on the hour, and in the first pass of an hour that the clocks repeat, where the old `ceilingTime()` and
+    `roundTime()` could land an hour late, which was a fault.
+
+  **After upgrading, review what the Saved Query Problems screen lists**, or run `stroomql <config file> --check`:
+  change by hand the queries and rules that it lists as errors, and look at each warning before it is dismissed.
 
 ## [v7.14]
 

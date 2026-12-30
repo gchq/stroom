@@ -39,9 +39,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
-/// The keys by which a Lucene index holds and finds values of the field types that `types-and-comparisons.md` gave
-/// fields in stage 4, shared by every Lucene module that writes shards, and by which Stroom finds days and IP
-/// addresses in rows it holds, so that each finds the same rows:
+/// The keys by which a Lucene index holds and finds values of the field types that "What a source declares" in
+/// `types-and-comparisons.md` gives fields, shared by every Lucene module that writes shards, and by which Stroom
+/// finds days and IP addresses in rows it holds, so that each finds the same rows:
 ///
 /// - a duration is a long of nanoseconds, held at the limit of a long past about 292 years;
 /// - a day is an int of days since 1970, found by the milliseconds of its midnight in UTC, so that a term of a

@@ -53,7 +53,7 @@ import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 
 /// Reads a quick filter or a column filter, as stroom-query-language/docs/types-and-comparisons.md has them under
-/// "Quick filters" and "Column filters", into an expression of terms. A mistake is a [TokenException] at its place in
+/// "Quick and column filters", into an expression of terms. A mistake is a [TokenException] at its place in
 /// the text, in words of the record.
 ///
 /// A term may name a field, `name:abc`, where the name is one of the list's, ignoring case; any other name is part of

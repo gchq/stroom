@@ -34,7 +34,8 @@ import java.util.List;
 public class SolrIndexFieldEditor extends Component {
 
     private static final Binder BINDER = GWT.create(Binder.class);
-    // Solr learns the types that fields were given in stage 4 of types-and-comparisons.md later, in task 4g.
+    // Solr's editor doesn't offer the newer field types: see "Not covered by data sources" in
+    // stroom-query-language/docs/types-and-comparisons.md.
     private static final List<FieldType> FIELD_TYPES = List.of(
             FieldType.ID,
             FieldType.BOOLEAN,
