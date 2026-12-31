@@ -17,6 +17,9 @@
 package stroom.document.asset.client.component;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -42,5 +45,18 @@ class TestDocumentAssetUploadFileController {
                 .isEqualTo("a/b:c");
         assertThat(DocumentAssetUploadFileController.removeIllegalCharacters("a/b:c", ""))
                 .isEqualTo("a/b:c");
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" ", ".", ".."})
+    void unusableName(final String name) {
+        assertThat(DocumentAssetUploadFileController.isUsableName(name)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"style.css", ".gitkeep", "..."})
+    void usableName(final String name) {
+        assertThat(DocumentAssetUploadFileController.isUsableName(name)).isTrue();
     }
 }

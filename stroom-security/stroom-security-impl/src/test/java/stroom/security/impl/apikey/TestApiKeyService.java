@@ -39,10 +39,12 @@ import stroom.security.shared.HashedApiKey;
 import stroom.security.shared.User;
 import stroom.security.shared.VerifyApiKeyRequest;
 import stroom.test.common.TestUtil;
+import stroom.util.entityevent.EntityEvent;
 import stroom.util.entityevent.EntityEventBus;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.PermissionException;
 import stroom.util.shared.UserDesc;
 import stroom.util.shared.UserRef;
 
@@ -56,6 +58,8 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -503,6 +507,157 @@ class TestApiKeyService {
         // Make sure hash passed to dao matched the hash of the returned key
         assertThat(hash)
                 .isEqualTo(hashRef.get());
+    }
+
+    @Test
+    void update_owner_onlyEditableFieldsChange() {
+        final UserRef user = createUserRef("user1");
+        final HashedApiKey storedApiKey = createStoredApiKey(user);
+        initForUpdate(user, false, false, storedApiKey);
+        returnUpdatedApiKey();
+
+        // Change every field
+        final HashedApiKey request = HashedApiKey.builder()
+                .id(storedApiKey.getId())
+                .version(7)
+                .createTimeMs(1001L)
+                .createUser("otherCreateUser")
+                .updateTimeMs(1002L)
+                .updateUser("otherUpdateUser")
+                .owner(createUserRef("user2"))
+                .apiKeyHash("otherHash")
+                .apiKeyPrefix("sak_other")
+                .expireTimeMs(1003L)
+                .name("new name")
+                .comments("new comments")
+                .enabled(false)
+                .hashAlgorithm(HashAlgorithm.BCRYPT)
+                .build();
+
+        final HashedApiKey updatedApiKey = apiKeyService.update(storedApiKey.getId(), request);
+
+        final HashedApiKey expected = storedApiKey.copy()
+                .version(7)
+                .name("new name")
+                .comments("new comments")
+                .enabled(false)
+                .build();
+        assertThat(updatedApiKey)
+                .usingRecursiveComparison()
+                .isEqualTo(expected);
+        // Make sure cached entries for the key get cleared
+        Mockito.verify(mockEntityEventBus)
+                .fire(Mockito.any(EntityEvent.class));
+    }
+
+    @Test
+    void update_notPermitted() {
+        final UserRef user = createUserRef("user1");
+        final HashedApiKey storedApiKey = createStoredApiKey(createUserRef("user2"));
+        initForUpdate(user, false, false, storedApiKey);
+
+        final HashedApiKey request = storedApiKey.copy()
+                .owner(user)
+                .enabled(false)
+                .build();
+
+        Assertions.assertThatThrownBy(() -> apiKeyService.update(storedApiKey.getId(), request))
+                .isInstanceOf(PermissionException.class);
+        Mockito.verify(mockApiKeyDao, Mockito.never())
+                .update(Mockito.any());
+        Mockito.verifyNoInteractions(mockEntityEventBus);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "true, false",
+            "false, true"})
+    void update_permitted(final boolean isAdmin, final boolean hasManageUsers) {
+        final HashedApiKey storedApiKey = createStoredApiKey(createUserRef("user2"));
+        initForUpdate(createUserRef("user1"), isAdmin, hasManageUsers, storedApiKey);
+        returnUpdatedApiKey();
+
+        final HashedApiKey request = storedApiKey.copy()
+                .enabled(false)
+                .build();
+
+        assertThat(apiKeyService.update(storedApiKey.getId(), request))
+                .usingRecursiveComparison()
+                .isEqualTo(request);
+    }
+
+    @Test
+    void update_unknownId() {
+        final HashedApiKey request = createStoredApiKey(createUserRef("user1"));
+        Mockito.when(mockApiKeyDao.fetch(request.getId()))
+                .thenReturn(Optional.empty());
+
+        Assertions.assertThatThrownBy(() -> apiKeyService.update(request.getId(), request))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("No API Key found with ID " + request.getId());
+        Mockito.verify(mockApiKeyDao, Mockito.never())
+                .update(Mockito.any());
+    }
+
+    private void initForUpdate(final UserRef user,
+                               final boolean isAdmin,
+                               final boolean hasManageUsers,
+                               final HashedApiKey storedApiKey) {
+        final SecurityContext userSecurityContext = Mockito.spy(new MockSecurityContext());
+        Mockito.lenient().doReturn(user)
+                .when(userSecurityContext)
+                .getUserRef();
+        Mockito.lenient().doReturn(isAdmin)
+                .when(userSecurityContext)
+                .isAdmin();
+        Mockito.lenient().doReturn(hasManageUsers)
+                .when(userSecurityContext)
+                .hasAppPermission(AppPermission.MANAGE_USERS_PERMISSION);
+        Mockito.when(mockApiKeyDao.fetch(storedApiKey.getId()))
+                .thenReturn(Optional.of(storedApiKey));
+
+        final CacheManager cacheManager = new CacheManagerImpl();
+        apiKeyService = new ApiKeyService(
+                mockApiKeyDao,
+                userSecurityContext,
+                apiKeyGenerator,
+                cacheManager,
+                AuthenticationConfig::new,
+                new UserCache(cacheManager, AuthorisationConfig::new, () -> mockUserDao),
+                mockEntityEventBus,
+                new ApiKeyHasherFactoryImpl(new HashFunctionFactoryImpl()));
+    }
+
+    private void returnUpdatedApiKey() {
+        Mockito.when(mockApiKeyDao.update(Mockito.any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    private static UserRef createUserRef(final String name) {
+        return UserRef.builder()
+                .uuid(name + "Uuid")
+                .subjectId(name)
+                .displayName(name)
+                .build();
+    }
+
+    private static HashedApiKey createStoredApiKey(final UserRef owner) {
+        return HashedApiKey.builder()
+                .id(123)
+                .version(1)
+                .createTimeMs(1L)
+                .createUser("createUser")
+                .updateTimeMs(2L)
+                .updateUser("updateUser")
+                .owner(owner)
+                .apiKeyHash("hash")
+                .apiKeyPrefix("sak_prefix")
+                .expireTimeMs(3L)
+                .name("name")
+                .comments("comments")
+                .enabled(true)
+                .hashAlgorithm(HashAlgorithm.SHA3_256)
+                .build();
     }
 
     @Test

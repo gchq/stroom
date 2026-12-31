@@ -17,6 +17,7 @@
 package stroom.document.asset.client.component;
 
 import stroom.alert.client.event.AlertEvent;
+import stroom.document.asset.client.DocumentAssetUtils;
 import stroom.util.shared.NullSafe;
 import stroom.widget.component.client.Controller;
 import stroom.widget.component.client.ControllerDialog;
@@ -30,8 +31,8 @@ import com.google.web.bindery.event.shared.EventBus;
 import java.util.function.Consumer;
 
 /// The dialog that adds a new, empty file or folder to a document's assets
-/// ([DocumentAssetAddItem]), made for one use. A name that is blank or holds a character a
-/// name can't is refused, saying why.
+/// ([DocumentAssetAddItem]), made for one use. A name that is blank, `.` or `..`, or holds a
+/// character a name can't, is refused, saying why.
 public class DocumentAssetAddItemController extends Controller {
 
     private static final int DIALOG_WIDTH = 300;
@@ -93,16 +94,7 @@ public class DocumentAssetAddItemController extends Controller {
         if (NullSafe.isBlankString(name)) {
             return "Please set the name of the " + dialogType + " you wish to create";
         }
-        if (illegalCharacters != null) {
-            for (int i = 0; i < illegalCharacters.length(); ++i) {
-                final CharSequence character = illegalCharacters.subSequence(i, i + 1);
-                if (name.contains(character)) {
-                    return dialogType.toTitleCaseString() + " names must not contain the character '"
-                           + character + "'";
-                }
-            }
-        }
-        return null;
+        return DocumentAssetUtils.getNameErrorMessage(name, illegalCharacters);
     }
 
 

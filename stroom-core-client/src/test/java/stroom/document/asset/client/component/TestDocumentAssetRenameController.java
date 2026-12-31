@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 // by its workbench stories (App/Editors/VisualisationEditor)
 class TestDocumentAssetRenameController {
 
-    private static final String ILLEGAL = "/:";
+    private static final String ILLEGAL = "/\\:";
 
     @ParameterizedTest
     @NullAndEmptySource
@@ -43,6 +43,13 @@ class TestDocumentAssetRenameController {
     void illegalCharacter() {
         assertThat(DocumentAssetRenameController.problemWith("a:b", true, ILLEGAL))
                 .isEqualTo("The name must not contain the character ':'");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {".", ".."})
+    void dotName(final String name) {
+        assertThat(DocumentAssetRenameController.problemWith(name, true, ILLEGAL))
+                .isEqualTo("The name must not be '" + name + "'");
     }
 
     @Test

@@ -27,8 +27,10 @@ import stroom.importexport.api.ImportExportAsset;
 import stroom.importexport.api.ImportExportDocument;
 import stroom.importexport.shared.ImportSettings;
 import stroom.importexport.shared.ImportState;
+import stroom.importexport.shared.ImportState.State;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.shared.Severity;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -138,7 +140,8 @@ class TestFloorMapStoreAssets {
         @SuppressWarnings("unchecked")
         final ArgumentCaptor<Collection<ImportExportAsset>> captor =
                 ArgumentCaptor.forClass(Collection.class);
-        Mockito.verify(documentAssetService).setAssetsFromImport(Mockito.eq(DOC_REF), captor.capture());
+        Mockito.verify(documentAssetService)
+                .setAssetsFromImport(Mockito.eq(DOC_REF), captor.capture(), Mockito.eq(true));
         assertThat(captor.getValue())
                 .extracting(ImportExportAsset::getKey)
                 .containsExactlyInAnyOrder("plan.png", "desk.svg");
@@ -167,7 +170,7 @@ class TestFloorMapStoreAssets {
         Mockito.verify(documentAssetService).copyAssetsToNewDoc(DOC_REF, copyDocRef);
     }
 
-    /// Regression test: copy used `copyAssetsToDoc`, which requires EDIT on the destination. The
+    /// Regression test: copying the assets used to require EDIT on the destination. The
     /// explorer only grants permissions on the copy after `copyDocument` returns, so for anyone but
     /// an administrator the copy failed part-way and left an orphaned document behind.
     @Test
@@ -182,7 +185,7 @@ class TestFloorMapStoreAssets {
 
         assertThat(floorMapStore.copyDocument(DOC_REF, "Ground Floor", true, Set.of()))
                 .isEqualTo(copyDocRef);
-        Mockito.verify(documentAssetService, Mockito.never()).copyAssetsToDoc(Mockito.any(), Mockito.any());
+        Mockito.verify(documentAssetService).copyAssetsToNewDoc(DOC_REF, copyDocRef);
     }
 
     /// Regression test: an import preview (CREATE_CONFIRMATION) writes nothing, but the assets were
@@ -198,7 +201,41 @@ class TestFloorMapStoreAssets {
         floorMapStore.importDocument(
                 DOC_REF, incoming, new ImportState(DOC_REF, "Ground Floor"), ImportSettings.createConfirmation());
 
-        Mockito.verify(documentAssetService, Mockito.never()).setAssetsFromImport(Mockito.any(), Mockito.any());
+        Mockito.verify(documentAssetService, Mockito.never())
+                .setAssetsFromImport(Mockito.any(), Mockito.any(), Mockito.anyBoolean());
+    }
+
+    /// A preview says that the assets of an existing floor map would change.
+    @Test
+    void testImportPreviewReportsChangedAssets() throws IOException {
+        Mockito.when(store.exists(DOC_REF)).thenReturn(true);
+        Mockito.when(store.importDocument(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
+                .thenReturn(DOC_REF);
+        Mockito.when(documentAssetService.isChangedByImport(Mockito.eq(DOC_REF), Mockito.any()))
+                .thenReturn(true);
+        final ImportState importState = new ImportState(DOC_REF, "Ground Floor");
+
+        floorMapStore.importDocument(
+                DOC_REF, new ImportExportDocument(), importState, ImportSettings.createConfirmation());
+
+        assertThat(importState.getUpdatedFieldList()).containsExactly("assets");
+        assertThat(importState.getState()).isEqualTo(State.UPDATE);
+    }
+
+    /// The live assets are left alone if the store reports that it couldn't import the document.
+    @Test
+    void testFailedImportLeavesTheLiveAssetsAlone() throws IOException {
+        Mockito.when(store.importDocument(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
+                .thenAnswer(invocation -> {
+                    invocation.getArgument(2, ImportState.class).addMessage(Severity.ERROR, "No permission");
+                    return DOC_REF;
+                });
+
+        floorMapStore.importDocument(DOC_REF, new ImportExportDocument(),
+                new ImportState(DOC_REF, "Ground Floor"), ImportSettings.auto());
+
+        Mockito.verify(documentAssetService, Mockito.never())
+                .setAssetsFromImport(Mockito.any(), Mockito.any(), Mockito.anyBoolean());
     }
 
     /// Nor may an item the user chose not to import touch the live assets.
@@ -213,7 +250,8 @@ class TestFloorMapStoreAssets {
 
         floorMapStore.importDocument(DOC_REF, incoming, importState, ImportSettings.actionConfirmation());
 
-        Mockito.verify(documentAssetService, Mockito.never()).setAssetsFromImport(Mockito.any(), Mockito.any());
+        Mockito.verify(documentAssetService, Mockito.never())
+                .setAssetsFromImport(Mockito.any(), Mockito.any(), Mockito.anyBoolean());
     }
 
     /// Copy reads the source document, so it must be authorised by VIEW on the source.

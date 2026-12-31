@@ -169,7 +169,7 @@ public final class VisualisationEditorStories {
                     play.click(dialog.getByRole("button", StroomDom.button("OK")));
                     play.waitFor(() -> play.expect(play.spy(ScreenHarness.ALERT_SPY)).toHaveBeenCalledWith(
                             // The spy records the message as HTML, its quotes escaped
-                            ValueMatcher.stringContaining("File names must not contain the character")));
+                            ValueMatcher.stringContaining("The name must not contain the character")));
                     play.expect(screen.getByText("New File", StroomDom.DIALOG_TITLE)).toBeInTheDocument();
                 })
                 // New File: OK with a name adds it; Cancel adds nothing

@@ -18,6 +18,7 @@ package stroom.document.asset.client.component;
 
 import stroom.alert.client.event.AlertEvent;
 import stroom.document.asset.client.DocumentAssetAddFileCallback;
+import stroom.document.asset.client.DocumentAssetUtils;
 import stroom.importexport.client.ImportUtil;
 import stroom.util.shared.NullSafe;
 import stroom.widget.component.client.Controller;
@@ -83,6 +84,10 @@ public class DocumentAssetUploadFileController extends Controller {
                     } else if (NullSafe.isBlankString(fileChooser.getFilename())) {
                         AlertEvent.fireWarn(this, "File not set", null);
                         e.reset();
+                    } else if (!isUsableName(removeIllegalCharacters(fileChooser.getFilename(),
+                            illegalAssetNameCharacters))) {
+                        AlertEvent.fireWarn(this, "The file must be renamed before it can be uploaded", null);
+                        e.reset();
                     } else {
                         fileChooser.upload(ImportUtil.getImportFileURL(),
                                 resourceKey -> {
@@ -116,5 +121,14 @@ public class DocumentAssetUploadFileController extends Controller {
             }
         }
         return filename;
+    }
+
+    /// Removing illegal characters could leave a name that can't be used.
+    ///
+    /// @param filename The file's name without its illegal characters.
+    /// @return True if an asset can have the name.
+    static boolean isUsableName(final String filename) {
+        return !NullSafe.isBlankString(filename)
+               && DocumentAssetUtils.getNameErrorMessage(filename, null) == null;
     }
 }
