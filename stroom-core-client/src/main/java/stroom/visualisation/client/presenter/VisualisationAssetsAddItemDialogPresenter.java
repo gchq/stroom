@@ -96,17 +96,9 @@ public class VisualisationAssetsAddItemDialogPresenter
         if (NullSafe.isBlankString(folderName)) {
             retval = "Please set the name of the "
                      + dialogType
-                     + "you wish to create";
+                     + " you wish to create";
         } else {
-            if (illegalAssetNameCharacters != null) {
-                for (int i = 0; i < illegalAssetNameCharacters.length(); ++i) {
-                    final CharSequence subSequence = illegalAssetNameCharacters.subSequence(i, i + 1);
-                    if (folderName.contains(subSequence)) {
-                        retval = dialogType.toTitleCaseString()
-                                 + " names must not contain the character '" + subSequence + "'";
-                    }
-                }
-            }
+            retval = VisualisationAssetsPresenterUtils.getNameErrorMessage(folderName, illegalAssetNameCharacters);
         }
 
         return retval;

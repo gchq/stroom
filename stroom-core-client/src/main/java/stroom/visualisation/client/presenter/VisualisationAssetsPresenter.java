@@ -494,7 +494,9 @@ public class VisualisationAssetsPresenter
                                 }
                                 event.hide();
                             } else {
-                                AlertEvent.fireWarn(this, "Item name not set", event::reset);
+                                AlertEvent.fireWarn(this,
+                                        addItemDialog.getValidationErrorMessage(),
+                                        event::reset);
                             }
                         } else {
                             // Cancel pressed

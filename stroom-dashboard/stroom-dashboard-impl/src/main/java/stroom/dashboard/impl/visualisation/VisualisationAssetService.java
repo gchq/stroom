@@ -135,26 +135,31 @@ public class VisualisationAssetService {
         Objects.requireNonNull(path);
         Objects.requireNonNull(resourceKey);
 
-        final DocRef docRef = new DocRef(VisualisationDoc.TYPE, ownerDocId);
-        if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
-            checkPath(path, false);
-            final Path uploadPath = resourceStore.getTempFile(resourceKey);
-            if (!uploadPath.toFile().exists()) {
-                throw new IOException("The uploaded file does not exist");
+        try {
+            final DocRef docRef = new DocRef(VisualisationDoc.TYPE, ownerDocId);
+            if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+                checkPath(path, false);
+                final Path uploadPath = resourceStore.getTempFile(resourceKey);
+                if (uploadPath == null || !uploadPath.toFile().exists()) {
+                    throw new IOException("The uploaded file does not exist");
+                }
+                // Stream the data into the database from the temp file
+                try (final InputStream uploadStream =
+                        new BufferedInputStream(new FileInputStream(uploadPath.toFile()))) {
+                    dao.updateNewUploadedFile(
+                            securityContext.getUserRef().getUuid(),
+                            ownerDocId,
+                            path,
+                            uploadStream);
+                }
+            } else {
+                LOGGER.warn("User does not have permission to create a new file from an upload: '{}'", path);
+                throw new PermissionException(securityContext.getUserRef(),
+                        "You do not have permission to edit this asset");
             }
-            // Stream the data into the database from the temp file
-            try (final InputStream uploadStream = new BufferedInputStream(new FileInputStream(uploadPath.toFile()))) {
-                dao.updateNewUploadedFile(
-                        securityContext.getUserRef().getUuid(),
-                        ownerDocId,
-                        path,
-                        uploadStream);
-                resourceStore.deleteTempFile(resourceKey);
-            }
-        } else {
-            LOGGER.warn("User does not have permission to create a new file from an upload: '{}'", path);
-            throw new PermissionException(securityContext.getUserRef(),
-                    "You do not have permission to edit this asset");
+        } finally {
+            // The user has to upload the file again if it couldn't be stored
+            resourceStore.deleteTempFile(resourceKey);
         }
     }
 

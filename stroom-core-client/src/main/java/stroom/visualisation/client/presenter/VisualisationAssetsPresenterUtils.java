@@ -252,6 +252,26 @@ public class VisualisationAssetsPresenterUtils {
         }
     }
 
+    /// Checks a name given to a file or folder. Doesn't check whether it is blank.
+    ///
+    /// @param name              The name to check. Must not be null.
+    /// @param illegalCharacters Characters that can't be in the name. Can be null.
+    /// @return A message saying what is wrong with the name, or null if it is ok.
+    static String getNameErrorMessage(final String name, final String illegalCharacters) {
+        if (".".equals(name) || "..".equals(name)) {
+            return "The name must not be '" + name + "'";
+        }
+        if (illegalCharacters != null) {
+            for (int i = 0; i < illegalCharacters.length(); ++i) {
+                final String character = illegalCharacters.substring(i, i + 1);
+                if (name.contains(character)) {
+                    return "The name must not contain the character '" + character + "'";
+                }
+            }
+        }
+        return null;
+    }
+
     /**
      * Generates a potentially non-classing label for an asset.
      */

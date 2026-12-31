@@ -137,6 +137,39 @@ class TestVisualisationAssetService {
         verify(dao).updateRename(USER_UUID, DOC_UUID, UNSAFE_PATH, "/a.txt", false);
     }
 
+    /// The temporary file is removed whether or not the upload is stored.
+    @Test
+    void testUploadedFileIsAlwaysRemoved(@TempDir final Path tempDir) throws IOException {
+        final Path upload = Files.writeString(tempDir.resolve("upload"), "content");
+        lenient().when(resourceStore.getTempFile(RESOURCE_KEY)).thenReturn(upload);
+
+        assertThatThrownBy(() -> service.updateNewUploadedFile(DOC_UUID, UNSAFE_PATH, RESOURCE_KEY))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(resourceStore).deleteTempFile(RESOURCE_KEY);
+
+        Mockito.doThrow(new IOException("Storing failed"))
+                .when(dao).updateNewUploadedFile(any(), any(), any(), any());
+        assertThatThrownBy(() -> service.updateNewUploadedFile(DOC_UUID, "/a.txt", RESOURCE_KEY))
+                .hasMessage("Storing failed");
+        verify(resourceStore, Mockito.times(2)).deleteTempFile(RESOURCE_KEY);
+
+        Mockito.doNothing()
+                .when(dao).updateNewUploadedFile(any(), any(), any(), any());
+        service.updateNewUploadedFile(DOC_UUID, "/a.txt", RESOURCE_KEY);
+        verify(resourceStore, Mockito.times(3)).deleteTempFile(RESOURCE_KEY);
+
+        when(resourceStore.getTempFile(RESOURCE_KEY)).thenReturn(null);
+        assertThatThrownBy(() -> service.updateNewUploadedFile(DOC_UUID, "/a.txt", RESOURCE_KEY))
+                .hasMessage("The uploaded file does not exist");
+        verify(resourceStore, Mockito.times(4)).deleteTempFile(RESOURCE_KEY);
+
+        when(securityContext.hasDocumentPermission(any(), eq(DocumentPermission.EDIT)))
+                .thenReturn(false);
+        assertThatThrownBy(() -> service.updateNewUploadedFile(DOC_UUID, "/a.txt", RESOURCE_KEY))
+                .isInstanceOf(PermissionException.class);
+        verify(resourceStore, Mockito.times(5)).deleteTempFile(RESOURCE_KEY);
+    }
+
     /// Permission is checked before the path.
     @Test
     void testPermissionIsCheckedFirst() {
