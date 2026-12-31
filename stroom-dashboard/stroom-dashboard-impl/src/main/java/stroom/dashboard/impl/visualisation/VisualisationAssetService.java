@@ -5,6 +5,7 @@ import stroom.importexport.api.ImportExportAsset;
 import stroom.resource.api.ResourceStore;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.io.PathSegmentUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.PermissionException;
@@ -82,6 +83,7 @@ public class VisualisationAssetService {
 
         final DocRef docRef = new DocRef(VisualisationDoc.TYPE, ownerDocId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+            checkPath(path, true);
             dao.updateNewFolder(
                     securityContext.getUserRef().getUuid(),
                     ownerDocId,
@@ -107,6 +109,7 @@ public class VisualisationAssetService {
 
         final DocRef docRef = new DocRef(VisualisationDoc.TYPE, ownerDocId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+            checkPath(path, false);
             dao.updateNewFile(
                     securityContext.getUserRef().getUuid(),
                     ownerDocId,
@@ -134,6 +137,7 @@ public class VisualisationAssetService {
 
         final DocRef docRef = new DocRef(VisualisationDoc.TYPE, ownerDocId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+            checkPath(path, false);
             final Path uploadPath = resourceStore.getTempFile(resourceKey);
             if (!uploadPath.toFile().exists()) {
                 throw new IOException("The uploaded file does not exist");
@@ -197,6 +201,8 @@ public class VisualisationAssetService {
 
         final DocRef docRef = new DocRef(VisualisationDoc.TYPE, ownerDocId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+            // Only the new path is checked so that an asset with an unsafe path can be given a safe one
+            checkPath(newPath, isFolder);
             dao.updateRename(
                     securityContext.getUserRef().getUuid(),
                     ownerDocId,
@@ -470,4 +476,10 @@ public class VisualisationAssetService {
         }
     }
 
+    private static void checkPath(final String path, final boolean isFolder) {
+        PathSegmentUtil.requireSafeRelativePath(path);
+        if (!isFolder && path.endsWith("/")) {
+            throw new IllegalArgumentException("The path of a file must not end with '/': '" + path + "'");
+        }
+    }
 }

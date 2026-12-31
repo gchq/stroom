@@ -81,7 +81,7 @@ public class VisualisationAssetsPresenter
     /**
      * Illegal asset name characters - not allowed in any file or folder name
      */
-    private static final String ILLEGAL_ASSET_NAME_CHARACTERS = "/:";
+    private static final String ILLEGAL_ASSET_NAME_CHARACTERS = "/\\:";
 
     /**
      * Servlet path - start of the URL for the asset as retrieved via the Servlet

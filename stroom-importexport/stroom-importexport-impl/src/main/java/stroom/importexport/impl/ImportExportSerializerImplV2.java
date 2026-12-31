@@ -51,6 +51,7 @@ import stroom.util.shared.Message;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.PermissionException;
 import stroom.util.shared.Severity;
+import stroom.util.zip.ZipUtil;
 
 import jakarta.inject.Inject;
 import org.jspecify.annotations.NonNull;
@@ -66,6 +67,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -163,7 +165,7 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
     /**
      * Defines the directory that path assets are stored in
      */
-    private static final String PATH_ASSETS_DIRECTORY_SUFFIX = "-path-assets";
+    static final String PATH_ASSETS_DIRECTORY_SUFFIX = "-path-assets";
 
     /**
      * Version 1 implementation
@@ -1679,7 +1681,8 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
     /// @param handler       The Handler for the Doc's type.
     /// @param currentDocRef The Doc to export.
     /// @param parentDirPath Where to write the assets.
-    /// @return The ERROR and FATAL_ERROR messages the Handler returned, if any.
+    /// @return The ERROR and FATAL_ERROR messages from the Handler, and one for each
+    /// path asset skipped because its path isn't valid.
     /// @throws IOException if an asset can't be written.
     private List<Message> writeHandlerAssets(final ExportInfo exportInfo,
                                              final ImportExportActionHandler handler,
@@ -1712,19 +1715,24 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
         final Path pathAssetRoot = parentDirPath.resolve(filePrefix + PATH_ASSETS_DIRECTORY_SUFFIX);
         for (final ImportExportAsset asset : importExportDocument.getPathAssets()) {
             try {
-                // The asset key is the relative path plus the filename
-                // Need to make sure the key doesn't start with / as otherwise it will be put in root
-                String assetKey = asset.getKey();
-                if (assetKey.startsWith(File.separator)) {
-                    assetKey = assetKey.substring(1);
-                }
-                final Path pathToAsset = pathAssetRoot.resolve(assetKey);
-                LOGGER.info("Path to asset: sep {}, key {}, assetKey {}, pathToAsset {}",
-                        File.pathSeparator, asset.getKey(), assetKey, pathToAsset);
-
-                // Create the directories to provide a parent directory for the new file
-                Files.createDirectories(pathToAsset.getParent());
                 try (final InputStream assetStream = asset.getInputStream()) {
+                    // assetStream == null => no content, just a directory
+                    final Optional<Path> optPathToAsset = resolvePathAsset(
+                            pathAssetRoot, asset.getKey(), assetStream == null);
+                    if (optPathToAsset.isEmpty()) {
+                        // Skip just this asset so that the rest of the document is still exported
+                        LOGGER.error("Not exporting asset '{}' of {} as its path isn't valid",
+                                asset.getKey(), currentDocRef);
+                        messages.add(new Message(Severity.ERROR,
+                                "The asset '" + asset.getKey() + "' of '" + currentDocRef.getName()
+                                + "' was not exported as its path isn't valid"));
+                        continue;
+                    }
+                    final Path pathToAsset = optPathToAsset.get();
+                    LOGGER.info("Path to asset: key {}, pathToAsset {}", asset.getKey(), pathToAsset);
+
+                    // Create the directories to provide a parent directory for the new file
+                    Files.createDirectories(pathToAsset.getParent());
                     if (assetStream != null) {
                         LOGGER.info("Writing to asset path '{}' within parent '{}' and root '{}'",
                                 pathToAsset, pathToAsset.getParent(), pathAssetRoot);
@@ -1733,7 +1741,6 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                             assetStream.transferTo(handlerStream);
                         }
                     } else {
-                        // assetStream == null => no content, just a directory
                         Files.createDirectories(pathToAsset);
                         // Git ignores directories so create a .gitkeep file
                         try {
@@ -1763,6 +1770,41 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                 .filter(message -> Severity.ERROR.equals(message.getSeverity())
                                    || Severity.FATAL_ERROR.equals(message.getSeverity()))
                 .toList();
+    }
+
+    /// Works out where to write a path asset, making sure that it is inside the
+    /// directory for the document's path assets.
+    ///
+    /// @param pathAssetRoot The directory that the asset must be written inside.
+    /// @param assetKey      The path of the asset relative to that directory,
+    ///                      which may start with a separator.
+    /// @param isFolder      True if the asset is a folder rather than a file.
+    /// @return The path to write to, or empty if the key isn't a path inside the directory.
+    private static Optional<Path> resolvePathAsset(final Path pathAssetRoot,
+                                                   final String assetKey,
+                                                   final boolean isFolder) {
+        // Remove the leading separator as otherwise the path would be absolute.
+        // If there is another one after it then the path is still absolute, so is refused below.
+        final String relativeKey = assetKey.startsWith(File.separator)
+                ? assetKey.substring(File.separator.length())
+                : assetKey;
+        final Path relativePath;
+        try {
+            relativePath = Path.of(relativeKey);
+        } catch (final InvalidPathException e) {
+            LOGGER.debug(() -> LogUtil.message("Invalid asset path '{}': {}", assetKey, e.getMessage()), e);
+            return Optional.empty();
+        }
+        if (!ZipUtil.isSafeZipPath(relativePath, pathAssetRoot)) {
+            return Optional.empty();
+        }
+
+        final Path pathToAsset = pathAssetRoot.resolve(relativePath).normalize();
+        if (!isFolder && pathToAsset.equals(pathAssetRoot.normalize())) {
+            // A file can't replace the directory itself
+            return Optional.empty();
+        }
+        return Optional.of(pathToAsset);
     }
 
     /// Turns the Handler's error messages into an exception for the audit event,

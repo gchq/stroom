@@ -643,8 +643,12 @@ public class VisualisationAssetDaoImpl implements VisualisationAssetDao {
                     final Integer id = record.value1();
                     final String recordOldPath = record.value2();
 
-                    // Does this path need updating? The old and new paths always start at the root
-                    if (recordOldPath.startsWith(slashedOldPath)) {
+                    // Does this path need updating? The old and new paths always start at the root.
+                    // Renaming a folder changes everything in it, but renaming a file only changes that file.
+                    final boolean isRenamed = isFolder
+                            ? recordOldPath.startsWith(slashedOldPath)
+                            : recordOldPath.equals(slashedOldPath);
+                    if (isRenamed) {
                         final String recordNewPath = slashedNewPath + recordOldPath.substring(slashedOldPath.length());
                         final byte[] hashedRecordNewPath =
                                 Hashing.sha256().hashString(recordNewPath, StandardCharsets.UTF_8).asBytes();

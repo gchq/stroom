@@ -1,10 +1,12 @@
 package stroom.dashboard.impl.dao;
 
 import stroom.dashboard.impl.visualisation.VisualisationAssetDao;
+import stroom.visualisation.shared.VisualisationAsset;
 import stroom.visualisation.shared.VisualisationAssets;
 
 import com.google.inject.Guice;
 import jakarta.inject.Inject;
+import org.assertj.core.api.Assertions;
 import org.assertj.core.api.AssertionsForClassTypes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,6 +105,22 @@ public class TestVisualisationDao {
         } finally {
             Files.delete(tempFile);
         }
+    }
+
+    /// Renaming a file must not change other assets whose paths start with the file's path.
+    @Test
+    void testRenameFileOnlyChangesThatFile() throws IOException {
+        final String ownerDocUuid = "docRenameFile";
+        final String userUuid = "userRenameFile";
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/q");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/q.txt");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/q../t.txt");
+
+        assetDao.updateRename(userUuid, ownerDocUuid, "/q", "/x", false);
+
+        Assertions.assertThat(assetDao.fetchDraftAssets(userUuid, ownerDocUuid).getAssets())
+                .extracting(VisualisationAsset::getPath)
+                .containsExactlyInAnyOrder("/x", "/q.txt", "/q../t.txt");
     }
 
     @Test
