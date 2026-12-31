@@ -50,6 +50,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 
 /**
@@ -78,6 +79,9 @@ public class StreamTargetStreamHandler implements StreamHandler, Closeable {
     private final VolumeGroupNameProvider volumeGroupNameProvider;
     private final String typeName;
     private final AttributeMap globalAttributeMap;
+    private final Consumer<String> feedNameValidator;
+    private final Set<String> alwaysOverrideKeys;
+    private final Set<String> validatedFeedNames = new HashSet<>();
     private final Set<Meta> streamSet;
     private final StroomZipEntries stroomZipEntries;
     private final Map<String, Target> targetMap = new HashMap<>();
@@ -96,13 +100,19 @@ public class StreamTargetStreamHandler implements StreamHandler, Closeable {
                               final VolumeGroupNameProvider volumeGroupNameProvider,
                               final String feedName,
                               final String typeName,
-                              final AttributeMap globalAttributeMap) {
+                              final AttributeMap globalAttributeMap,
+                              final Consumer<String> feedNameValidator,
+                              final Set<String> alwaysOverrideKeys) {
         this.store = store;
         this.feedProperties = feedProperties;
         this.metaDataStatistics = metaDataStatistics;
         this.volumeGroupNameProvider = volumeGroupNameProvider;
         this.currentFeedName = feedName;
         this.typeName = typeName;
+        this.feedNameValidator = Objects.requireNonNull(feedNameValidator);
+        // Attribute keys are case-insensitive.
+        this.alwaysOverrideKeys = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        this.alwaysOverrideKeys.addAll(alwaysOverrideKeys);
         this.streamSet = new HashSet<>();
         this.stroomZipEntries = new StroomZipEntries();
 
@@ -212,7 +222,7 @@ public class StreamTargetStreamHandler implements StreamHandler, Closeable {
                         final AttributeMap dest) {
         if (source != null && dest != null) {
             source.forEach((k, v) -> {
-                if (source.isOverrideEmbeddedMeta()) {
+                if (source.isOverrideEmbeddedMeta() || alwaysOverrideKeys.contains(k)) {
                     dest.remove(k);
                     dest.put(k, v);
                 } else {
@@ -294,6 +304,13 @@ public class StreamTargetStreamHandler implements StreamHandler, Closeable {
     }
 
     private Target getTarget(final String feedName, final String typeName) {
+        // Check the feed before anything is opened for it, as opening a target creates the feed
+        // in the meta store if it isn't already there.
+        if (!validatedFeedNames.contains(feedName)) {
+            feedNameValidator.accept(feedName);
+            validatedFeedNames.add(feedName);
+        }
+
         return targetMap.computeIfAbsent(feedName, k -> {
             // Get the effective time if one has been provided.
             final Long effectiveMs = StreamFactory.getReferenceEffectiveTime(getCurrentAttributeMap(), true);

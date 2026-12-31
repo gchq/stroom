@@ -21,11 +21,13 @@ import stroom.feed.api.FeedProperties;
 import stroom.feed.api.VolumeGroupNameProvider;
 import stroom.meta.api.AttributeMap;
 import stroom.meta.api.MetaService;
+import stroom.meta.shared.Meta;
 import stroom.meta.statistics.api.MetaStatistics;
 import stroom.proxy.StroomStatusCode;
 
 import jakarta.inject.Inject;
 
+import java.util.Set;
 import java.util.function.Consumer;
 
 public class StreamTargetStreamHandlers implements StreamHandlers {
@@ -54,6 +56,30 @@ public class StreamTargetStreamHandlers implements StreamHandlers {
                        final String typeName,
                        final AttributeMap attributeMap,
                        final Consumer<StreamHandler> consumer) {
+        handle(feedName, typeName, attributeMap, ignored -> {
+        }, Set.of(), consumer);
+    }
+
+    /// Writes the entries that `consumer` adds to a [StreamHandler] into the stream store.
+    ///
+    /// @param feedName           The feed to write to until an embedded `.meta`/`.manifest` entry
+    ///                           names another one.
+    /// @param typeName           The stream type to write, or null to use the feed's default type.
+    /// @param attributeMap       The attributes to add to every stream.
+    /// @param feedNameValidator  Called with the name of each feed before a stream is first opened
+    ///                           for it. It throws to reject the feed, which stops the write and
+    ///                           deletes the streams that are still open.
+    /// @param alwaysOverrideKeys The keys in `attributeMap` whose values always replace the values
+    ///                           in embedded `.meta`/`.manifest` entries, even when `attributeMap`
+    ///                           doesn't override embedded meta. Case is ignored.
+    /// @param consumer           Adds the entries to the [StreamHandler] it is given.
+    /// @return The streams that were written.
+    public Set<Meta> handle(final String feedName,
+                            final String typeName,
+                            final AttributeMap attributeMap,
+                            final Consumer<String> feedNameValidator,
+                            final Set<String> alwaysOverrideKeys,
+                            final Consumer<StreamHandler> consumer) {
         StreamTargetStreamHandler streamHandler = null;
         try {
             if (feedName == null || feedName.isEmpty()) {
@@ -78,9 +104,12 @@ public class StreamTargetStreamHandlers implements StreamHandlers {
                     volumeGroupNameProvider,
                     feedName,
                     type,
-                    attributeMap);
+                    attributeMap,
+                    feedNameValidator,
+                    alwaysOverrideKeys);
             consumer.accept(streamHandler);
             streamHandler.close();
+            return streamHandler.getStreamSet();
         } catch (final RuntimeException e) {
             if (streamHandler != null) {
                 streamHandler.error();

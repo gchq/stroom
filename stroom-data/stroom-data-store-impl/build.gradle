@@ -52,6 +52,7 @@ dependencies {
     implementation libs.ws.rs.api
 
     testImplementation project(':stroom-event-logging:stroom-event-logging-mock')
+    testImplementation project(':stroom-meta:stroom-meta-statistics-api')
     testImplementation libs.vavr
 
     testImplementation libs.bundles.common.test.implementation

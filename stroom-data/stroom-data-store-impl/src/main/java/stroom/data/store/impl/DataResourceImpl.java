@@ -26,6 +26,7 @@ import stroom.event.logging.api.StroomEventLoggingUtil;
 import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
 import stroom.meta.shared.FindMetaCriteria;
+import stroom.meta.shared.Meta;
 import stroom.pipeline.shared.AbstractFetchDataResult;
 import stroom.pipeline.shared.FetchDataRequest;
 import stroom.pipeline.shared.FetchDataRequest.DisplayMode;
@@ -40,6 +41,7 @@ import stroom.util.shared.OffsetRange;
 import stroom.util.shared.ResourceGeneration;
 import stroom.util.shared.ResourceKey;
 
+import event.logging.BaseObject;
 import event.logging.ComplexLoggedOutcome;
 import event.logging.ExportEventAction;
 import event.logging.ImportEventAction;
@@ -52,6 +54,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 @AutoLogged
 class DataResourceImpl implements DataResource, FetchWithLongId<List<DataInfoSection>> {
@@ -103,22 +106,42 @@ class DataResourceImpl implements DataResource, FetchWithLongId<List<DataInfoSec
 
         final StroomEventLoggingService stroomEventLoggingService = stroomEventLoggingServiceProvider.get();
 
-        final ResourceKey resourceKey = stroomEventLoggingService.loggedWorkBuilder()
+        return stroomEventLoggingService.loggedWorkBuilder()
                 .withTypeId(StroomEventLoggingUtil.buildTypeId(this, "upload"))
                 .withDescription("Uploading stream data")
                 .withDefaultEventAction(ImportEventAction.builder()
                         .withSource(stroomEventLoggingService.convertToMulti(request))
                         .build())
-                .withSimpleLoggedResult(() -> {
+                .withComplexLoggedResult(eventAction -> {
+                    final List<Meta> streams;
                     try {
-                        return dataServiceProvider.get().upload(request);
+                        streams = dataServiceProvider.get().upload(request);
                     } catch (final RuntimeException e) {
                         throw EntityServiceExceptionUtil.create(e);
                     }
+                    // Record the streams that were written, as the feeds they went to may not be
+                    // the one in the request.
+                    return ComplexLoggedOutcome.success(
+                            request.getKey(),
+                            withDestinationStreams(eventAction, streams, stroomEventLoggingService::convert));
                 })
                 .getResultAndLog();
+    }
 
-        return resourceKey;
+    /// @param importEventAction The event action for an upload.
+    /// @param streams           The streams that the upload wrote.
+    /// @param converter         Converts a stream into an object for the event.
+    /// @return A copy of `importEventAction` with the streams as its destination.
+    static ImportEventAction withDestinationStreams(final ImportEventAction importEventAction,
+                                                    final List<Meta> streams,
+                                                    final Function<Object, BaseObject> converter) {
+        return importEventAction.newCopyBuilder()
+                .withDestination(MultiObject.builder()
+                        .addObjects(streams.stream()
+                                .map(converter)
+                                .toList())
+                        .build())
+                .build();
     }
 
     @Override
