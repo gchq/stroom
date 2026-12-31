@@ -16,24 +16,14 @@
 
 package stroom.query.impl;
 
-import stroom.query.api.ExpressionItem;
-import stroom.query.api.ExpressionOperator;
-import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
-import stroom.query.api.TimeRange;
-import stroom.query.api.datasource.FieldType;
-import stroom.query.common.v2.DateExpressionParser;
-import stroom.util.shared.NullSafe;
 
-import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
-/// The fixes that the checker of StroomQL makes to what is saved, each only where what is saved means the same
-/// after it. Each gives what it is given, the same object, if it has nothing to fix, and tells the fixes it makes
-/// to a [FixListener], in words for the author.
+/// What the checker of StroomQL and its fixes share: the conditions that read a term's value as dates, how a value
+/// in quotes and one with a parameter are told, and the [FixListener] that a fix tells what it changes. The fix that
+/// took the quotes off date terms is gone, as a date term is now constant text, which is written in quotes.
 final class StroomQLFixes {
 
     // The conditions of a term of a date field whose value is read as dates, as in
@@ -49,117 +39,6 @@ final class StroomQLFixes {
             Condition.IN);
 
     private StroomQLFixes() {
-    }
-
-    /// Takes the quotes off each date term of a tree that reads without them, as a date term in quotes is refused.
-    /// Only the terms that the checker reads are fixed: those that are enabled, under operators that are enabled,
-    /// of a date field, with a condition that reads its value as dates, and with no parameter.
-    ///
-    /// @param tree     The tree.
-    /// @param types    The types of the fields that its terms are of.
-    /// @param listener Takes each fix.
-    /// @return The tree, fixed, or `tree` itself if nothing was.
-    static ExpressionOperator unquoteDateTerms(final ExpressionOperator tree,
-                                               final Map<String, FieldType> types,
-                                               final FixListener listener) {
-        return (ExpressionOperator) unquoteDateTerms((ExpressionItem) tree, types, listener);
-    }
-
-    private static ExpressionItem unquoteDateTerms(final ExpressionItem item,
-                                                   final Map<String, FieldType> types,
-                                                   final FixListener listener) {
-        if (item == null || !item.enabled()) {
-            return item;
-        }
-        if (item instanceof final ExpressionOperator operator) {
-            final List<ExpressionItem> children = NullSafe.list(operator.getChildren());
-            final List<ExpressionItem> fixed = new ArrayList<>(children.size());
-            boolean changed = false;
-            for (final ExpressionItem child : children) {
-                final ExpressionItem fixedChild = unquoteDateTerms(child, types, listener);
-                fixed.add(fixedChild);
-                changed |= fixedChild != child;
-            }
-            return changed
-                    ? operator.copy().children(fixed).build()
-                    : operator;
-        }
-        if (item instanceof final ExpressionTerm term
-            && !term.hasLiteral()
-            && FieldType.DATE.equals(types.get(term.getField()))) {
-            return unquoteDateTerm(term, listener);
-        }
-        return item;
-    }
-
-    private static ExpressionTerm unquoteDateTerm(final ExpressionTerm term, final FixListener listener) {
-        final Condition condition = term.getCondition();
-        final String value = term.getValue();
-        if (!DATE_CONDITIONS.contains(condition) || NullSafe.isBlankString(value) || hasParam(value)) {
-            return term;
-        }
-        final boolean many = Condition.BETWEEN.equals(condition) || Condition.IN.equals(condition);
-        final String[] values = many
-                ? DateExpressionParser.splitValues(value)
-                : new String[]{value.trim()};
-        boolean changed = false;
-        for (int i = 0; i < values.length; i++) {
-            final String unquoted = unquotedDate(values[i], true);
-            if (unquoted != null) {
-                values[i] = unquoted;
-                changed = true;
-            }
-        }
-        if (!changed) {
-            return term;
-        }
-        final String fixed = String.join(", ", values);
-        listener.fixed(describe(term, value), describe(term, fixed));
-        return term.copy().value(fixed).build();
-    }
-
-    /// Takes the quotes off each end of a time range that reads without them, as an end in quotes is refused.
-    ///
-    /// @param timeRange The time range.
-    /// @param listener  Takes each fix.
-    /// @return The time range, fixed, or `timeRange` itself if nothing was.
-    static TimeRange unquoteTimeRange(final TimeRange timeRange, final FixListener listener) {
-        final String from = unquotedEnd(timeRange.getFrom(), "from", listener);
-        final String to = unquotedEnd(timeRange.getTo(), "to", listener);
-        if (from == null && to == null) {
-            return timeRange;
-        }
-        return new TimeRange(timeRange.getName(), timeRange.getCondition(),
-                from != null
-                        ? from
-                        : timeRange.getFrom(),
-                to != null
-                        ? to
-                        : timeRange.getTo());
-    }
-
-    // The end of a time range without its quotes, or null if it isn't to be fixed.
-    private static String unquotedEnd(final String end, final String which, final FixListener listener) {
-        if (NullSafe.isBlankString(end) || hasParam(end)) {
-            return null;
-        }
-        final String unquoted = unquotedDate(end, false);
-        if (unquoted != null) {
-            listener.fixed(which + " " + end.trim(), which + " " + unquoted);
-        }
-        return unquoted;
-    }
-
-    // A date term without its quotes, if it doesn't read but does without them, or else null.
-    private static String unquotedDate(final String value, final boolean wholeMillis) {
-        final String trimmed = value.trim();
-        if (StroomQLChecker.readsAsDate(trimmed, wholeMillis)) {
-            return null;
-        }
-        final String unquoted = unquote(trimmed);
-        return !NullSafe.isBlankString(unquoted) && StroomQLChecker.readsAsDate(unquoted, wholeMillis)
-                ? unquoted
-                : null;
     }
 
     /// The text inside the quotes, if it is all in one pair of single or double quotes, or else null.
@@ -184,11 +63,6 @@ final class StroomQLFixes {
     /// @return Whether it has one.
     static boolean hasParam(final String value) {
         return value.contains("${");
-    }
-
-    // A term in words, as `EventTime = 2024-01-01T00:00:00Z`.
-    private static String describe(final ExpressionTerm term, final String value) {
-        return term.getField() + " " + term.getCondition().getDisplayValue() + " " + value;
     }
 
     /// Takes the fixes that are made to one part.

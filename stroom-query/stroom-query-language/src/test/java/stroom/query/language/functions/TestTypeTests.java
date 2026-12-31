@@ -94,7 +94,7 @@ class TestTypeTests {
             "isDateTime(toDate('2024-07-01'))|false",
             "isDecimal(toDecimal('0.1'))|true",
             "isDuration(1h)|true",
-            "isPeriod(1d)|true",
+            "isPeriod(P1D)|true",
             "typeOf(toDate('2024-07-01'))|date",
             "typeOf(toInteger('5'))|long",
             "typeOf(toFloat('5.5'))|double"})

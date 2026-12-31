@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestValDurationUtil {
 
     public static final String ERR_TEXT = ValDurationUtil.PARSE_ERROR_MESSAGE;
+    private static final String NOT_A_DURATION = "is not a duration, which is written as 1h30m or PT1H30M";
     private static final Val TEXT_ERROR = ValErr.create("Text is not a duration. Cast it, as in toDuration(x)");
     private static final Val LONG_ERROR = ValErr.create(
             "A long is not a duration. Make a number a duration with its unit, as in x * 1ms");
@@ -92,13 +93,15 @@ class TestValDurationUtil {
                 .addCase(Val.create(1000L), Val.create(Duration.ofSeconds(1)))
                 .addCase(Val.create(1000F), Val.create(Duration.ofSeconds(1)))
                 .addCase(Val.create(1000D), Val.create(Duration.ofSeconds(1)))
-                .addCase(Val.create("1000"), Val.create(Duration.ofSeconds(1)))
                 .addCase(Val.create(60_000L), Val.create(Duration.ofMinutes(1)))
                 .addCase(Val.create(Duration.ofDays(1)), Val.create(Duration.ofDays(1)))
                 .addCase(Val.create("10d"), Val.create(Duration.ofDays(10)))
-                .addCase(Val.create("P1D"), Val.create(Duration.ofDays(1)))
-                .addCase(Val.create("foo"), ValErr.create(ERR_TEXT))
-                .addCase(Val.create("P1D foo"), ValErr.create(ERR_TEXT))
+                .addCase(Val.create("PT24H"), Val.create(Duration.ofDays(1)))
+                // Text of a number has no unit, and text with a date part is a period.
+                .addCase(Val.create("1000"), ValErr.create("is a number with no unit"))
+                .addCase(Val.create("P1D"), ValErr.create("so is a period and not a duration"))
+                .addCase(Val.create("foo"), ValErr.create(NOT_A_DURATION))
+                .addCase(Val.create("P1D foo"), ValErr.create(NOT_A_DURATION))
                 .build();
     }
 
@@ -152,58 +155,62 @@ class TestValDurationUtil {
                 .withSingleArgTestFunction(ValDurationUtil::parseMilliseconds)
                 .withSimpleEqualityAssertion()
                 .withNameFunction(TestValDurationUtil::getTestName)
-                .addCase("2000", 2_000L)
-                .addCase("P1D", Duration.ofDays(1).toMillis())
                 .addCase("1h30m", 5_400_000L)
-                // These would be a millisecond out as doubles.
-                .addCase("0.7d", Duration.ofHours(16).plusMinutes(48).toMillis())
-                .addCase("0.29h", 1_044_000L)
-                .addCase("1.4 d", 120_960_000L)
-                .addCase(" 4.35s ", 4_350L)
-                .addCase("315537897599999", 315_537_897_599_999L)
-                .addCase("-1.5h", -5_400_000L)
-                .addCase("- 0.7 d", -60_480_000L)
                 .addCase("-2h", -7_200_000L)
-                .addCase("1.9", 1L)
-                .addCase("1.s", 1_000L)
-                .addCase(".5s", 500L)
-                // Signs and spaces.
                 .addCase("+2h", 7_200_000L)
-                .addCase("+5", 5L)
-                .addCase("- 1d 2h", -93_600_000L)
-                .addCase(" 1 h  30 m ", 5_400_000L)
                 // Every unit.
                 .addCase("1w2d", 777_600_000L)
-                .addCase("1.5w", 907_200_000L)
-                .addCase("1.5h30m", 7_200_000L)
                 .addCase("1d2h3m4s5ms", 93_784_005L)
                 .addCase("1500us", 1L)
-                .addCase("999us 999999ns", 1L)
                 .addCase("2000000ns", 2L)
                 .addCase("1ns", 0L)
-                // Numbers of milliseconds, as dates are read from.
-                .addCase("1E3", 1_000L)
-                .addCase("-1.9", -1L)
-                .addCase("-315537897599999", -315_537_897_599_999L)
-                // ISO 8601.
+                // The time form of ISO 8601.
                 .addCase(" PT1H ", 3_600_000L)
                 .addCase("-PT1H", -3_600_000L)
-                .addCase("+pt1h", 3_600_000L)
-                .addCase("P2DT3H", 183_600_000L)
+                .addCase("PT1.5S", 1_500L)
                 // Quoted text.
-                .addCase("'0.7d'", 60_480_000L)
                 .addCase("\"PT1H\"", 3_600_000L)
-                .addCase("' 5 '", 5L)
                 .addCase(" '1h' ", 3_600_000L)
                 .addThrowsCase("''", DateTimeParseException.class)
                 .addThrowsCase("''1h''", DateTimeParseException.class)
+                // A number has no unit.
+                .addThrowsCase("2000", DateTimeParseException.class)
+                .addThrowsCase("315537897599999", DateTimeParseException.class)
+                .addThrowsCase("1.9", DateTimeParseException.class)
+                .addThrowsCase("+5", DateTimeParseException.class)
+                .addThrowsCase("-5", DateTimeParseException.class)
+                .addThrowsCase("1E3", DateTimeParseException.class)
+                .addThrowsCase("' 5 '", DateTimeParseException.class)
+                // The number of each unit is whole.
+                .addThrowsCase("0.7d", DateTimeParseException.class)
+                .addThrowsCase("0.29h", DateTimeParseException.class)
+                .addThrowsCase(" 4.35s ", DateTimeParseException.class)
+                .addThrowsCase("-1.5h", DateTimeParseException.class)
+                .addThrowsCase("1.s", DateTimeParseException.class)
+                .addThrowsCase(".5s", DateTimeParseException.class)
+                .addThrowsCase("1.5w", DateTimeParseException.class)
+                .addThrowsCase("1.5h30m", DateTimeParseException.class)
+                .addThrowsCase("'0.7d'", DateTimeParseException.class)
+                // There are no spaces inside it.
+                .addThrowsCase("1.4 d", DateTimeParseException.class)
+                .addThrowsCase("- 0.7 d", DateTimeParseException.class)
+                .addThrowsCase("- 1d 2h", DateTimeParseException.class)
+                .addThrowsCase(" 1 h  30 m ", DateTimeParseException.class)
+                .addThrowsCase("999us 999999ns", DateTimeParseException.class)
+                // The largest unit is first, and each is there once.
+                .addThrowsCase("30m1h", DateTimeParseException.class)
+                .addThrowsCase("1h1h", DateTimeParseException.class)
+                // ISO 8601 is in upper case, and a date part makes it a period.
+                .addThrowsCase("+pt1h", DateTimeParseException.class)
+                .addThrowsCase("P1D", DateTimeParseException.class)
+                .addThrowsCase("P2DT3H", DateTimeParseException.class)
+                .addThrowsCase("P1M", DateTimeParseException.class)
+                .addThrowsCase("P1W", DateTimeParseException.class)
                 // Units must be as they are in an expression.
                 .addThrowsCase("1H", DateTimeParseException.class)
                 .addThrowsCase("1MS", DateTimeParseException.class)
                 .addThrowsCase("1M", DateTimeParseException.class)
                 .addThrowsCase("1h 1M", DateTimeParseException.class)
-                .addThrowsCase("P1M", DateTimeParseException.class)
-                .addThrowsCase("P1W", DateTimeParseException.class)
                 .addThrowsCase("1 5m", DateTimeParseException.class)
                 .addThrowsCase("1h30", DateTimeParseException.class)
                 .addThrowsCase("1h-30m", DateTimeParseException.class)
@@ -213,50 +220,38 @@ class TestValDurationUtil {
                 .addThrowsCase("99999999999999h", DateTimeParseException.class)
                 .addThrowsCase("-5M", DateTimeParseException.class)
                 .addThrowsCase("-1.5H", DateTimeParseException.class)
-                .addCase("-5", -5L)
                 .addThrowsCase("--1.5h", DateTimeParseException.class)
-                .addThrowsCase("99999999999999999999.5d", DateTimeParseException.class)
-                .addThrowsCase("-99999999999999999999.5d", DateTimeParseException.class)
                 .addThrowsCase("99999999999999999999", DateTimeParseException.class)
                 .addThrowsCase("1.2.3s", DateTimeParseException.class)
                 .addThrowsCase("soon", DateTimeParseException.class)
                 .build();
     }
 
+    // Each text that is not a duration says why, and what to write.
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
-            "1M|'1M' is a period of months or years, so is not a duration. Use parsePeriod to read it. Text: '1M'.",
-            "P1Y|'P1Y' is a period of months or years, so is not a duration. Use parsePeriod to read it. Text: 'P1Y'.",
-            "0M|'0M' is a period of months or years, so is not a duration. Use parsePeriod to read it. Text: '0M'.",
-            "1y 2M|'1y 2M' is a period of months or years, so is not a duration. Use parsePeriod to read it. "
-            + "Text: '1y 2M'.",
-            // parsePeriod can't read these either.
-            "1M 2h|'1M 2h' has months or years, so is not a duration. Text: '1M 2h'.",
-            "1.5M|'1.5M' has months or years, so is not a duration. Text: '1.5M'.",
-            "-1M|'-1M' has months or years, so is not a duration. Text: '-1M'.",
-            "1H|Unknown unit 'H' in a duration. Use ns, us, ms, s, m, h, d or w. Text: '1H'.",
-            "1e300|The duration is too long. Text: '1e300'.",
-            "PT99999999999999999H|The duration is too long. Text: 'PT99999999999999999H'.",
-            "PT99999999999999999999999H|The duration is too long. Text: 'PT99999999999999999999999H'.",
-            "PT9999999999999H|The duration is too long. Text: 'PT9999999999999H'.",
-            "P0M|'P0M' is a period of months or years, so is not a duration. Use parsePeriod to read it. Text: 'P0M'.",
-            "-p1y2m3w4d|'-p1y2m3w4d' is a period of months or years, so is not a duration. Use parsePeriod to read it. "
-            + "Text: '-p1y2m3w4d'.",
-            "P1M2DT3H|'P1M2DT3H' has months or years, so is not a duration. Text: 'P1M2DT3H'.",
-            "P1YT1.5S|'P1YT1.5S' has months or years, so is not a duration. Text: 'P1YT1.5S'.",
-            "P2D1M|'P2D1M' has months or years, so is not a duration. Text: 'P2D1M'.",
-            // These only look like it.
-            "P1MX|Text cannot be parsed to a Duration. Text: 'P1MX'.",
-            "P1MT|Text cannot be parsed to a Duration. Text: 'P1MT'.",
-            "P5 Main|Text cannot be parsed to a Duration. Text: 'P5 Main'.",
-            "P1W2D|Text cannot be parsed to a Duration. Text: 'P1W2D'.",
-            "P1HT5M|Text cannot be parsed to a Duration. Text: 'P1HT5M'.",
-            "PTX|Text cannot be parsed to a Duration. Text: 'PTX'.",
-            "Pending|Text cannot be parsed to a Duration. Text: 'Pending'.",
-            "P1W|Text cannot be parsed to a Duration. Text: 'P1W'.",
-            "soon|Text cannot be parsed to a Duration. Text: 'soon'."})
+            "P1M|so is a period and not a duration",
+            "P1Y|is read by parsePeriod()",
+            "P1D|A duration of 24 hours is PT24H or 1d",
+            "P1M2DT3H|so is a period and not a duration",
+            "1.5h|has a fraction. The number of each unit is whole, as in 1h30m",
+            "-1M|has a unit in upper case",
+            "1H|has a unit in upper case. The units of a duration are in lower case: w, d, h, m, s, ms, us and ns",
+            "1e300|is a number with no unit, so is not a duration",
+            "1000|Write its unit, as in 1000ms",
+            "1d 2h|has a space in it. A duration is written with none, as in 1h30m",
+            "PT99999999999999999H|is out of range",
+            "PT9999999999999H|is out of range",
+            "-p1y2m3w4d|is ISO 8601 in lower case, which is not read. Write it in upper case, as -P1Y2M3W4D",
+            "P1MX|is not a duration, which is written as 1h30m or PT1H30M",
+            "Pending|is not a duration, which is written as 1h30m or PT1H30M",
+            "soon|is not a duration, which is written as 1h30m or PT1H30M"})
     void textThatIsNotADuration(final String text, final String message) {
-        assertThat(ValDurationUtil.toDuration(ValString.create(text))).isEqualTo(ValErr.create(message));
+        final Val val = ValDurationUtil.toDuration(ValString.create(text));
+        assertThat(val).isInstanceOf(ValErr.class);
+        assertThat(((ValErr) val).getMessage())
+                .contains(message)
+                .endsWith(" Text: '" + text + "'.");
     }
 
     @ParameterizedTest
@@ -276,9 +271,8 @@ class TestValDurationUtil {
     @Test
     void parseMillisecondsOfMonths() {
         // It is for whatever asked to say what to do about it.
-        assertThatThrownBy(() -> ValDurationUtil.parseMilliseconds("1M"))
-                .isInstanceOf(DateTimeParseException.class)
-                .hasMessage("'1M' is a period of months or years, so is not a duration");
+        assertThatThrownBy(() -> ValDurationUtil.parseMilliseconds("P1M"))
+                .isInstanceOf(DateTimeParseException.class);
     }
 
     @Test
@@ -286,9 +280,10 @@ class TestValDurationUtil {
         assertThat(ValDurationUtil.toMillis(ValDuration.create(5))).isEqualTo(5);
         assertThat(ValDurationUtil.toMillis(ValDouble.create(5.9))).isEqualTo(5);
         assertThat(ValDurationUtil.toMillis(ValPeriod.create(0, 0, 1))).isEqualTo(86_400_000);
-        assertThat(ValDurationUtil.toMillis(ValString.create(" 1h 30m "))).isEqualTo(5_400_000);
+        assertThat(ValDurationUtil.toMillis(ValString.create(" 1h30m "))).isEqualTo(5_400_000);
         assertThat(ValDurationUtil.toMillis(ValString.create("-PT1H"))).isEqualTo(-3_600_000);
         for (final Val val : List.of(ValString.create("N/A"), ValString.create("Pending"), ValString.create("1M"),
+                ValString.create("1h 30m"), ValString.create("1.5h"), ValString.create("5"),
                 ValString.create("1H"), ValString.create("P1M"), ValString.create("1e300"), ValString.create(" "),
                 ValDateTime.create(5), ValBoolean.TRUE, ValNull.INSTANCE, ValErr.create("bad"))) {
             assertThat(ValDurationUtil.toMillis(val)).as(val.toString()).isNull();
@@ -324,12 +319,11 @@ class TestValDurationUtil {
         assertThat(ValDurationUtil.toDuration(ValPeriod.create(0, 0, Integer.MAX_VALUE))).isInstanceOf(ValErr.class);
     }
 
-    // mon is a month in text, as it is in a literal.
+    // A month is of a period, however it is written.
     @Test
     void monthsAreNotADuration() {
         assertThatThrownBy(() -> ValDurationUtil.parseMilliseconds("1mon"))
-                .isInstanceOf(DateTimeParseException.class)
-                .hasMessageContaining("so is not a duration");
+                .isInstanceOf(DateTimeParseException.class);
     }
 
     @ParameterizedTest

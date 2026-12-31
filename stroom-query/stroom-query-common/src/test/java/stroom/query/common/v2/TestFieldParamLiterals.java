@@ -65,14 +65,15 @@ class TestFieldParamLiterals {
             "Score     | 3                      | 3.0",
             "Amount    | 0.10                   | 0.1",
             "Flag      | TRUE                   | true",
-            "EventTime | 2024-07-01T09:00:00Z   | 2024-07-01T09:00:00Z",
+            "EventTime | 2024-07-01T09:00:00Z   | datetime('2024-07-01T09:00:00Z')",
             // A datetime with no offset is in the time zone of the search.
-            "EventTime | 2024-07-01T09:00       | 2024-07-01T08:00:00Z",
+            "EventTime | 2024-07-01T09:00       | datetime('2024-07-01T08:00:00Z')",
             // And one can be relative, as a date term is.
-            "EventTime | day() - 1d             | 2024-07-01T23:00:00Z",
-            "Day       | 2024-07-01             | 2024-07-01",
-            "Elapsed   | 90m                    | 90m",
-            "Elapsed   | 01:30:00               | 90m",
+            "EventTime | day() - P1D            | datetime('2024-07-01T23:00:00Z')",
+            "EventTime | now() - 1d             | datetime('2024-07-02T10:00:00Z')",
+            "Day       | 2024-07-01             | date('2024-07-01')",
+            "Elapsed   | 90m                    | 1h30m",
+            "Elapsed   | PT1H30M                | 1h30m",
             // There is no literal of an IP address, so it is text, as StroomQL writes one.
             "Ip        | 10.0.0.1               | '10.0.0.1'",
             // A field that the source doesn't declare is text, as a parameter that declares no type is.
@@ -88,6 +89,8 @@ class TestFieldParamLiterals {
             "Flag      | maybe",
             "EventTime | soon",
             "Elapsed   | an hour",
+            "Elapsed   | 01:30:00",
+            "Elapsed   | 1.5h",
             "Ip        | 10.0.0.256"})
     void parameterThatCantBeReadAsItsFieldsTypeIsRefused(final String field, final String value) {
         assertThatThrownBy(() -> replaced(term(field, Condition.EQUALS, "${p}"), value))
@@ -105,8 +108,8 @@ class TestFieldParamLiterals {
     @Test
     void parameterOfInForADatetimeKeepsAFunctionWhole() {
         assertThat(replaced(term("EventTime", Condition.IN, "(${p})"),
-                "floorTime(now(), 1d), 2024-01-01T00:00:00Z").getLiteral())
-                .isEqualTo("(2024-07-02T23:00:00Z, 2024-01-01T00:00:00Z)");
+                "floorTime(now(), P1D), 2024-01-01T00:00:00Z").getLiteral())
+                .isEqualTo("(datetime('2024-07-02T23:00:00Z'), datetime('2024-01-01T00:00:00Z'))");
     }
 
     // A term that takes no parameters, as StroomQL writes one whose text has ${ in it, is kept as it is.

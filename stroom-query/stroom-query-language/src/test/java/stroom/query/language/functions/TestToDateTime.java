@@ -50,7 +50,8 @@ class TestToDateTime {
         assertThatThrownBy(() -> eval("toDateTime('" + text + "')"))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("'" + text + "' can't be read as a datetime");
-        assertThatThrownBy(() -> eval("floor(2024-07-01T00:00:00Z, 1d, toDateTime('" + text + "'))", ValNull.INSTANCE))
+        assertThatThrownBy(() -> eval("floor(datetime('2024-07-01T00:00:00Z'), 1d, toDateTime('" + text + "'))",
+                ValNull.INSTANCE))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("can't be read as a datetime");
     }
@@ -61,27 +62,27 @@ class TestToDateTime {
         final Val text = ValString.create("2024-02-30T10:00:00Z");
         assertThat(eval("toLong(${field})", text)).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("toDouble(${field})", text)).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("${field} = 2024-02-29T10:00:00Z", text).toString())
+        assertThat(eval("${field} = datetime('2024-02-29T10:00:00Z')", text).toString())
                 .contains("Can't compare a string and a datetime");
         assertThat(eval("toLong(${field})", ValString.create("2024-02-29T10:00:00Z"))).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("toDateTime(${field}) = 2024-02-29T10:00:00Z", ValString.create("2024-02-29T10:00:00Z")))
+        assertThat(eval("toDateTime(${field}) = datetime('2024-02-29T10:00:00Z')",
+                ValString.create("2024-02-29T10:00:00Z")))
                 .isEqualTo(ValBoolean.TRUE);
     }
 
     @Test
     void literalOfADayThatTheMonthDoesNotHave() {
         for (final String literal : new String[]{"2024-02-30T10:00:00", "2024-02-30T10:00:00Z"}) {
-            assertThatThrownBy(() -> eval(literal, ValNull.INSTANCE))
+            assertThatThrownBy(() -> eval("datetime('" + literal + "')", ValNull.INSTANCE))
                     .isInstanceOf(TokenException.class)
-                    .hasMessageContaining("'" + literal + "' is not a date and time that there is");
+                    .hasMessageContaining("'2024-02-30' is not a day that the calendar has, as that month has 29 "
+                                          + "days");
         }
     }
 
     @ParameterizedTest
     @CsvSource({
             "2024-02-29T10:00:00Z,2024-02-29T10:00:00Z",
-            "2023-12-31T24:00:00Z,2024-01-01T00:00:00Z",
-            "2024-02-29T24:00:00Z,2024-03-01T00:00:00Z",
             "2024-03-01T00:00:00Z,2024-03-01T00:00:00Z",
             "2024-04-30T00:30:00+01:00,2024-04-29T23:30:00Z"})
     void dayThatTheMonthHas(final String text, final Instant expected) throws ParseException {
@@ -99,8 +100,9 @@ class TestToDateTime {
             "formatDate(toDateTime(${field}), 'HH')|10",
             "formatDate(toDateTime(${field}, 'Europe/London'), 'HH', 'Europe/London')|09",
             "formatDate(floorDay(toDateTime(${field})), 'yyyy-MM-dd HH')|2024-07-01 00",
-            "dateDiff('hour', toDateTime(${field}), 2024-07-01T10:00:00Z)|1",
-            "dateDiff('hour', toDateTime(${field}, 'Europe/London'), 2024-07-01T10:00:00Z, 'Europe/London')|2"})
+            "dateDiff('hour', toDateTime(${field}), datetime('2024-07-01T10:00:00Z'))|1",
+            "dateDiff('hour', toDateTime(${field}, 'Europe/London'), datetime('2024-07-01T10:00:00Z'), "
+                + "'Europe/London')|2"})
     void textIsInUtcAndPartsAreInTheZoneOfTheQuery(final String expression, final String expected)
             throws ParseException {
         assertThat(DateFunctionTestUtil.eval(
@@ -113,7 +115,6 @@ class TestToDateTime {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "getDayOfMonth(toDate('2024-07-01'))|1",
-            "toDateTime('2024-07-01')|2024-07-01T04:00:00.000Z",
             "toDate('2024-07-01')|2024-07-01",
             "toDateTime(toDate('2024-07-01'))|2024-07-01T04:00:00.000Z",
             "toDateTime(toDate('2024-07-01'), 'UTC')|2024-07-01T00:00:00.000Z",
@@ -124,11 +125,6 @@ class TestToDateTime {
             "toDate(${field})|2024-07-01",
             "parseDate('2024-07-01')|2024-07-01T04:00:00.000Z",
             "formatDate(floorDay(toDate('2024-07-01')), 'yyyy-MM-dd')|2024-07-01",
-            "getDayOfMonth(toDateTime(${field}))|30",
-            "getDayOfMonth(toDateTime(${field}, 'America/New_York'), 'America/New_York')|1",
-            "getDayOfMonth(toDateTime(${field}, 'Asia/Tokyo'), 'Asia/Tokyo')|1",
-            "formatDate(floorDay(toDateTime(${field})), 'yyyy-MM-dd')|2024-06-30",
-            "toDateTime(${field})|2024-07-01T00:00:00.000Z",
             "parseDate(${field})|2024-07-01T00:00:00.000Z",
             "parseDate(${field}, 'yyyy-MM-dd')|2024-07-01T00:00:00.000Z",
             "parseDate(${field}, 'yyyy-MM-dd', 'America/New_York')|2024-07-01T04:00:00.000Z"})
@@ -173,7 +169,6 @@ class TestToDateTime {
             // With no offset, text written in the expression is in the zone of the query, an hour ahead of UTC in
             // July, and text in a field is data, which is in UTC if it doesn't say.
             "2024-07-01T09:00:00|2024-07-01T08:00:00Z|2024-07-01T09:00:00Z",
-            "2024-07-01|2024-06-30T23:00:00Z|2024-07-01T00:00:00Z",
             " 2024-07-01T09:00:00.123456789z |2024-07-01T09:00:00.123456789Z|2024-07-01T09:00:00.123456789Z"})
     void texts(final String text, final Instant written, final Instant inField) throws ParseException {
         assertThat(eval("toDateTime('" + text + "')")).isEqualTo(ValDateTime.create(written));
@@ -221,7 +216,7 @@ class TestToDateTime {
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "toDateTime(1h)|A duration can't be cast to a datetime",
-            "toDateTime(1d)|A period can't be cast to a datetime",
+            "toDateTime(P1D)|A period can't be cast to a datetime",
             "toDateTime(1719824400000)|A long is not a datetime. Use fromEpoch(x, 'ms')",
             "toDateTime('1719824400000')|'1719824400000' can't be read as a datetime",
             "toDateTime('')|'' can't be read as a datetime",

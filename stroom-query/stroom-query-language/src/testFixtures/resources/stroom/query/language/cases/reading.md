@@ -117,19 +117,19 @@ in `stroom-query-language/docs/types-and-comparisons.md`.
 | datetime | `2024-07-01T09:30:00Z` | `2024-07-01T09:30:00Z` | 1 |
 | datetime | `2024-07-01T09:30` | `2024-07-01T09:30:00Z` | 1 |
 | datetime | `2024-07-01t09:30z` | `2024-07-01T09:30:00Z` | 1 |
-| datetime | `2024-07-01` | `2024-07-01T00:00:00Z` | 1 |
+| datetime | `2024-07-01` | `null` | 12 |
 | datetime | `2024-07-01T09:30:00.123456789+01:00` | `2024-07-01T08:30:00.123456789Z` | 1 |
-| datetime | `2024-07-01T09:30:00.1234567891234Z` | `2024-07-01T09:30:00.123456789Z` | 1 |
-| datetime | `2024-07-01T09:30:00.9999999999Z` | `2024-07-01T09:30:00.999999999Z` | 1 |
+| datetime | `2024-07-01T09:30:00.1234567891234Z` | `null` | 12 |
+| datetime | `2024-07-01T09:30:00.9999999999Z` | `null` | 12 |
 | datetime | `2024-07-01T09:30:00.5Z` | `2024-07-01T09:30:00.500Z` | 1 |
 | datetime | `2024-07-01T09:30+0100` | `2024-07-01T08:30:00Z` | 1 |
 | datetime | `2024-07-01T09:30-05` | `2024-07-01T14:30:00Z` | 1 |
-| datetime | `2024-07-01T24:00` | `2024-07-02T00:00:00Z` | 1 |
+| datetime | `2024-07-01T24:00` | `null` | 12 |
 | datetime | `2024-07-01T24:00:01` | `null` | 1 |
 | datetime | `2024-07-01T25:00` | `null` | 1 |
-| datetime | `2024-06-30T23:59:60Z` | `null` | 1 |
+| datetime | `2024-06-30T23:59:60Z` | `2024-07-01T00:00:00Z` | 12 |
 | datetime | `2024-02-30T09:30` | `null` | 1 |
-| datetime | `2024-07-01 09:30` | `null` | 1 |
+| datetime | `2024-07-01 09:30` | `2024-07-01T09:30:00Z` | 12 |
 | datetime | `2024-07-01T9:30` | `null` | 1 |
 | datetime | `2024-07-01T09:30+19:00` | `null` | 1 |
 | datetime | `0001-01-01T00:00Z` | `0001-01-01T00:00:00Z` | 1 |
@@ -137,9 +137,17 @@ in `stroom-query-language/docs/types-and-comparisons.md`.
 | datetime | `9999-12-31T23:59:59.999999999Z` | `9999-12-31T23:59:59.999999999Z` | 1 |
 | datetime | `9999-12-31T23:59:59-01:00` | `null` | 1 |
 | datetime | `1719826200000` | `null` | 1 |
+| datetime | `2024-07-01  09:30` | `null` | 12 |
+| datetime | `2024-07-01T09:30:00.123456789Z` | `2024-07-01T09:30:00.123456789Z` | 12 |
+| datetime | `2024-07-01T09:30[Europe/London]` | `2024-07-01T08:30:00Z` | 12 |
+| datetime | `2024-07-01T09:30+01:00[Europe/London]` | `2024-07-01T08:30:00Z` | 12 |
+| datetime | `2024-07-01T09:30Z[Europe/London]` | `null` | 12 |
+| datetime | `2024-07-01T09:30Z[UTC]` | `2024-07-01T09:30:00Z` | 12 |
+| datetime | `2024-07-01T09:30[Mars/Base]` | `null` | 12 |
+| datetime | `2024-07-01T09:30+01:00:30` | `2024-07-01T08:29:30Z` | 12 |
 | datetime Europe/London | `2024-07-01T09:30` | `2024-07-01T08:30:00Z` | 1 |
 | datetime Europe/London | `2024-07-01T09:30Z` | `2024-07-01T09:30:00Z` | 1 |
-| datetime Europe/London | `2024-01-01` | `2024-01-01T00:00:00Z` | 1 |
+| datetime Europe/London | `2024-01-01` | `null` | 12 |
 | datetime Europe/London | `2024-03-31T01:30` | `2024-03-31T01:30:00Z` | 1 |
 | datetime Europe/London | `2024-10-27T01:30` | `2024-10-27T00:30:00Z` | 1 |
 
@@ -149,25 +157,25 @@ in `stroom-query-language/docs/types-and-comparisons.md`.
 | --- | --- | --- | --- |
 | duration | `90m` | `PT1H30M` | 1 |
 | duration | `1h30m` | `PT1H30M` | 1 |
-| duration | `1.5h` | `PT1H30M` | 1 |
+| duration | `1.5h` | `null` | 12 |
 | duration | `250us` | `PT0.00025S` | 1 |
 | duration | `1ns` | `PT0.000000001S` | 1 |
-| duration | `0.5ns` | `PT0S` | 1 |
+| duration | `0.5ns` | `null` | 12 |
 | duration | `1d` | `PT24H` | 1 |
 | duration | `1w` | `PT168H` | 1 |
-| duration | `1.5d` | `PT36H` | 1 |
-| duration | `0.5w` | `PT84H` | 1 |
-| duration | `1d 2h` | `PT26H` | 1 |
+| duration | `1.5d` | `null` | 12 |
+| duration | `0.5w` | `null` | 12 |
+| duration | `1d 2h` | `null` | 12 |
 | duration | `-1d2h` | `PT-26H` | 1 |
-| duration | `- 1h` | `PT-1H` | 1 |
+| duration | `- 1h` | `null` | 12 |
 | duration | `+1h` | `PT1H` | 1 |
 | duration | `PT1H30M` | `PT1H30M` | 1 |
 | duration | `-PT1H` | `PT-1H` | 1 |
-| duration | `P1D` | `PT24H` | 1 |
-| duration | `1.02:30:00` | `PT26H30M` | 1 |
-| duration | `-00:00:01.5` | `PT-1.5S` | 1 |
-| duration | `02:30` | `PT2H30M` | 1 |
-| duration | `00:00:00.1234567891` | `PT0.123456789S` | 1 |
+| duration | `P1D` | `null` | 12 |
+| duration | `1.02:30:00` | `null` | 12 |
+| duration | `-00:00:01.5` | `null` | 12 |
+| duration | `02:30` | `null` | 12 |
+| duration | `00:00:00.1234567891` | `null` | 12 |
 | duration | `26:30:00` | `null` | 1 |
 | duration | `00:60:00` | `null` | 1 |
 | duration | `1M` | `null` | 1 |
@@ -179,22 +187,39 @@ in `stroom-query-language/docs/types-and-comparisons.md`.
 | duration | `1h-` | `null` | 1 |
 | duration | `4000000d` | `null` | 1 |
 | duration | `99999999999999999999.00:00:00` | `null` | 1 |
+| duration | `PT0,5S` | `null` | 12 |
+| duration | `PT0.5S` | `PT0.5S` | 12 |
+| duration | `PT1.5S` | `PT1.5S` | 12 |
+| duration | `PT24H` | `PT24H` | 12 |
+| duration | `pt1h` | `null` | 12 |
+| duration | `P1DT2H` | `null` | 12 |
+| duration | `30m1h` | `null` | 12 |
+| duration | `1h1h` | `null` | 12 |
+| duration | `007s` | `PT7S` | 12 |
+| duration | `0s` | `PT0S` | 12 |
 
 ## Period
 
 | Type | Text | Gives | Stage |
 | --- | --- | --- | --- |
-| period | `1d` | `P1D` | 1 |
-| period | `3M` | `P3M` | 1 |
-| period | `3mon` | `P3M` | 1 |
-| period | `1y2M3d` | `P14M3D` | 1 |
-| period | `1w2d` | `P9D` | 1 |
-| period | `-1y` | `P-12M` | 1 |
-| period | `1y 2M` | `P14M` | 1 |
+| period | `1d` | `null` | 12 |
+| period | `3M` | `null` | 12 |
+| period | `3mon` | `null` | 12 |
+| period | `1y2M3d` | `null` | 12 |
+| period | `1w2d` | `null` | 12 |
+| period | `-1y` | `null` | 12 |
+| period | `1y 2M` | `null` | 12 |
 | period | `P1Y2M3D` | `P14M3D` | 1 |
 | period | `P2W` | `P14D` | 1 |
 | period | `-P1M` | `P-1M` | 1 |
 | period | `P1M-3D` | `P1M-3D` | 1 |
+| period | `-P1M-3D` | `null` | 12 |
+| period | `P0D` | `P0D` | 12 |
+| period | `P1W2D` | `P9D` | 12 |
+| period | `p1d` | `null` | 12 |
+| period | `P1D1M` | `null` | 12 |
+| period | `P1DT2H` | `null` | 12 |
+| period | `PT1H` | `null` | 12 |
 | period | `1.5d` | `null` | 1 |
 | period | `1h` | `null` | 1 |
 | period | `1d2h` | `null` | 1 |

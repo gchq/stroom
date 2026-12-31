@@ -65,8 +65,8 @@ public class TestFormatDuration extends AbstractFunctionTest<FormatDuration> {
             "formatDuration(${field})|2.1d",
             "formatDuration(49h, 'h:mm:ss')|49:00:00",
             // Text is cast, a number given its unit and a period of days cast, as they are not durations.
-            "formatDuration(toDuration('1.5h'), 'h:mm')|1:30",
-            "formatDuration(toDuration('-1.5h'), 'h:mm')|-1:30",
+            "formatDuration(toDuration('1h30m'), 'h:mm')|1:30",
+            "formatDuration(toDuration('-1h30m'), 'h:mm')|-1:30",
             "formatDuration(5000 * 1ms, 's.fff')|5.000",
             "formatDuration(toDuration(2d), 'hh:mm')|48:00"})
     void patterns(final String expression, final String expected) throws ParseException {

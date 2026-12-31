@@ -135,7 +135,7 @@ class TestAnalyticsNodeSearchTaskHandler {
         final ExpressionTerm notEqual = ExpressionTerm.builder()
                 .field(AnalyticFields.TIME)
                 .condition(Condition.NOT_EQUALS)
-                .literal("2024-02-29T10:00:00Z")
+                .literal("datetime('2024-02-29T10:00:00Z')")
                 .build();
         final ExpressionTerm equal = notEqual.copy().condition(Condition.EQUALS).build();
 

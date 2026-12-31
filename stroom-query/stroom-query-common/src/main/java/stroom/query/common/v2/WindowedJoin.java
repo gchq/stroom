@@ -214,9 +214,10 @@ public final class WindowedJoin {
 
     private static SimpleDuration parseDuration(final JoinWindow window) {
         try {
-            return TimeLiteral.parse(window.getDuration());
+            return TimeLiteral.parseSize(window.getDuration());
         } catch (final RuntimeException e) {
-            throw new IllegalArgumentException("The window of a join must be a duration such as 10m, not '"
+            throw new IllegalArgumentException("The window of a join must be a duration such as 10m or a period "
+                                               + "such as P1D, not '"
                                                + window.getDuration() + "': " + e.getMessage(), e);
         }
     }

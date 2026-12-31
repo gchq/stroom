@@ -25,6 +25,9 @@ import stroom.query.api.ParamUtil;
 import stroom.query.api.StroomQLLiterals;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.token.TimeLiteral;
 import stroom.query.language.types.TextReader;
 
@@ -40,7 +43,7 @@ import java.util.Map;
 
 /// Writes the value of a parameter into a typed term as a literal of the type of the term's field, as a value of
 /// that type is written in a `where` of StroomQL: read by the type's one reader, and a datetime as a date term is,
-/// in the time zone of the search and with `now()` as its reference time, so `day() - 1w` can be given. A value
+/// in the time zone of the search and with `now()` as its reference time, so `day() - P1W` can be given. A value
 /// that can't be read is refused with the reason. A field whose type isn't known, as one the data source doesn't
 /// declare, is text, as a parameter that declares no type is.
 public class FieldParamLiterals implements ParamLiterals {
@@ -140,13 +143,13 @@ public class FieldParamLiterals implements ParamLiterals {
                 final LocalDate value = TextReader.readDate(text);
                 yield value == null
                         ? null
-                        : value.toString();
+                        : written(ValDate.create(value));
             }
             case DURATION -> {
                 final Duration value = TextReader.readDuration(text);
                 yield value == null
                         ? null
-                        : TimeLiteral.formatExact(value);
+                        : TimeLiteral.formatCompound(value);
             }
             // There is no literal of an IP address, so it is written as text, as StroomQL writes one.
             case IPV4_ADDRESS -> {
@@ -159,14 +162,21 @@ public class FieldParamLiterals implements ParamLiterals {
         };
     }
 
-    // A datetime, as a date term is read, which can be relative, as `day() - 1w`, written as an instant in UTC.
+    // A date or a datetime as StroomQL makes it, as date('2024-07-01'), as neither has a literal.
+    private static String written(final Val val) {
+        final StringBuilder sb = new StringBuilder();
+        val.appendString(sb);
+        return sb.toString();
+    }
+
+    // A datetime, as a date term is read, which can be relative, as `day() - P1W`, written as an instant in UTC.
     private String dateTime(final String text) {
         if (text.isEmpty()) {
             return null;
         }
         try {
             return DateExpressionParser.parse(text, dateTimeSettings)
-                    .map(dateTime -> dateTime.toInstant().toString())
+                    .map(dateTime -> written(ValDateTime.create(dateTime.toInstant())))
                     .orElse(null);
         } catch (final RuntimeException e) {
             // What the parser of date terms can't read is refused, as any value that can't be read is.

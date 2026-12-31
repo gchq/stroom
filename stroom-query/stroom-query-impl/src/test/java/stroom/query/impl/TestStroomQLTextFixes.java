@@ -16,7 +16,10 @@
 
 package stroom.query.impl;
 
+import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.ExpressionParser;
+import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.ParamFactory;
 import stroom.query.language.functions.SourceText;
 import stroom.query.language.grammar.StroomQLParser.ExpressionSelectItemContext;
 import stroom.query.language.grammar.StroomQLParser.SelectClauseContext;
@@ -24,43 +27,25 @@ import stroom.query.language.grammar.StroomQLParser.SelectClauseContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 class TestStroomQLTextFixes {
-
-    /// `and` and `or` with no brackets between them are given the brackets that say how they are read, and each fix
-    /// is told with the text as it was and as it is.
-    @Test
-    void testBrackets() {
-        final List<String> fixes = new ArrayList<>();
-
-        final String fixed = StroomQLTextFixes.fixQuery(
-                "from Events where a = 1 and b = 2 or c = 3 and not d = 4 or e = 5 select a",
-                (was, now) -> fixes.add(was + " -> " + now));
-
-        assertThat(fixed).isEqualTo(
-                "from Events where (a = 1 and b = 2) or (c = 3 and not d = 4) or e = 5 select a");
-        assertThat(fixes).containsExactly("a = 1 and b = 2 or c = 3 and not d = 4 or e = 5 -> "
-                                          + "(a = 1 and b = 2) or (c = 3 and not d = 4) or e = 5");
-    }
-
-    /// Brackets are given at each level, inside brackets that are written too.
-    @Test
-    void testNestedBrackets() {
-        assertThat(fix("if((a and b or c) and d or e, 1, 2)"))
-                .isEqualTo("if((((a and b) or c) and d) or e, 1, 2)");
-    }
 
     /// Text that needs no fix, or doesn't read, is given back as the same object, and no fix is told.
     @Test
     void testNothingToFix() {
         final List<String> fixes = new ArrayList<>();
-        for (final String expression : List.of("(a and b) or c", "a and (b or c)", "x is null",
-                "floorTime(t, 1h)", "count((", "")) {
+        // `and` and `or` with no brackets between them are not given brackets, and text that is the multiple of a
+        // rounding function is not cast, as those fixes are no longer made.
+        for (final String expression : List.of("(a and b) or c", "a and (b or c)", "a and b or c", "x is null",
+                "floorTime(t, 1h)", "floorTime(t, 'PT1H')", "floorTime(t, P1D)", "count((", "")) {
             assertThat(StroomQLTextFixes.fixExpression(expression, (was, now) -> fixes.add(now)))
                     .isSameAs(expression);
         }
@@ -68,34 +53,6 @@ class TestStroomQLTextFixes {
         final String unreadable = "from Events where a = 1 and b = 2 or c = 3 selec a";
         assertThat(StroomQLTextFixes.fixQuery(unreadable, (was, now) -> fixes.add(now))).isSameAs(unreadable);
         assertThat(fixes).isEmpty();
-    }
-
-    /// The multiple of `floorTime()`, `ceilingTime()` and `roundTime()` given as text is cast to the duration the
-    /// text was read as, days and weeks too, and text that wasn't taken is left.
-    ///
-    /// @param expression The expression.
-    /// @param expected   It as fixed.
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', textBlock = """
-            floorTime(t, 'PT1H')         | floorTime(t, toDuration('PT1H'))
-            ceilingTime(t, 'PT15M')      | ceilingTime(t, toDuration('PT15M'))
-            ROUNDTIME(t, 'PT0.5S')       | ROUNDTIME(t, toDuration('PT0.5S'))
-            floorTime(t, 'pt1h')         | floorTime(t, toDuration('pt1h'))
-            floorTime(t, 'PT60M')        | floorTime(t, toDuration('PT60M'))
-            floorTime(t, 'P1D')          | floorTime(t, toDuration('P1D'))
-            floorTime(t, 'PT48H')        | floorTime(t, toDuration('PT48H'))
-            floorTime(t, 'P7D')          | floorTime(t, toDuration('P7D'))
-            floorTime(t, 'P1DT1H')       | floorTime(t, toDuration('P1DT1H'))
-            floorTime(t, 'P3000000000D') | floorTime(t, 'P3000000000D')
-            floorTime(t, 'PT0.0001S')    | floorTime(t, 'PT0.0001S')
-            floorTime(t, '-PT1H')        | floorTime(t, '-PT1H')
-            floorTime(t, '1h')           | floorTime(t, '1h')
-            floorTime(t, 'PT1H', 'x')    | floorTime(t, 'PT1H', 'x')
-            floor(t, 'PT1H')             | floor(t, 'PT1H')
-            floorTime(t, concat('PT1H')) | floorTime(t, concat('PT1H'))
-            """)
-    void testCastMultiple(final String expression, final String expected) {
-        assertThat(fix(expression)).isEqualTo(expected);
     }
 
     /// A comparison with `null()` is written as the test of null that it was.
@@ -127,7 +84,7 @@ class TestStroomQLTextFixes {
                              + "filter b != null() having c = null() select y";
 
         assertThat(StroomQLTextFixes.fixQuery(query, (was, now) -> {
-        })).isEqualTo("from Events where (a = null() and b = 1) or c = 2 eval y = if(a is null, 1, 2) "
+        })).isEqualTo("from Events where a = null() and b = 1 or c = 2 eval y = if(a is null, 1, 2) "
                       + "filter b != null() having c = null() select y");
     }
 
@@ -138,23 +95,21 @@ class TestStroomQLTextFixes {
         final List<String> fixes = new ArrayList<>();
 
         final String fixed = StroomQLTextFixes.fixQuery(
-                "from Events select floorTime(t, 'PT1H'), x = null() as Missing, c or a and b, t",
+                "from Events select if(x = null(), '-', 'x'), y = null() as Missing, c or a and b, t + 1d",
                 (was, now) -> fixes.add(was + " -> " + now));
 
-        assertThat(fixed).isEqualTo("from Events select floorTime(t, toDuration('PT1H')) "
-                                    + "as 'floorTime(t, \\'PT1H\\')', x is null as Missing, "
-                                    + "c or (a and b) as 'c or a and b', t");
+        assertThat(fixed).isEqualTo("from Events select if(x is null, '-', 'x') "
+                                    + "as 'if(x = null(), \\'-\\', \\'x\\')', y is null as Missing, "
+                                    + "c or a and b, t + 1d");
         assertThat(fixes).containsExactly(
-                "floorTime(t, 'PT1H') -> floorTime(t, 'PT1H') as 'floorTime(t, \\'PT1H\\')'",
-                "floorTime(t, 'PT1H') -> floorTime(t, toDuration('PT1H'))",
+                "if(x = null(), '-', 'x') -> if(x = null(), '-', 'x') as 'if(x = null(), \\'-\\', \\'x\\')'",
                 "x = null() -> x is null",
-                "c or a and b -> c or a and b as 'c or a and b'",
-                "c or a and b -> c or (a and b)");
+                "y = null() -> y is null");
 
         final SourceText source = SourceText.of(fixed);
         final SelectClauseContext select = (SelectClauseContext) source.parser().queryEntry().query().clause(1);
         final ExpressionSelectItemContext first = (ExpressionSelectItemContext) select.selectItem(0);
-        assertThat(ExpressionParser.quotedText(source, first.getStop())).isEqualTo("floorTime(t, 'PT1H')");
+        assertThat(ExpressionParser.quotedText(source, first.getStop())).isEqualTo("if(x = null(), '-', 'x')");
     }
 
     /// Fixes inside one another are all made, and text before them whose chars are more than one code unit, as an
@@ -164,17 +119,48 @@ class TestStroomQLTextFixes {
         final List<String> fixes = new ArrayList<>();
 
         final String fixed = StroomQLTextFixes.fixExpression(
-                "'😀' = s and floorTime(t, 'PT1H') = null() or null() != floorTime(t, 'PT2H') and b",
+                "'😀' = s and if(floorTime(t, 1h) = null(), x, y) = null() or null() != floorTime(t, P1D) and b",
                 (was, now) -> fixes.add(now));
 
-        assertThat(fixed).isEqualTo("('😀' = s and floorTime(t, toDuration('PT1H')) is null) "
-                                    + "or (floorTime(t, toDuration('PT2H')) is not null and b)");
+        assertThat(fixed).isEqualTo("'😀' = s and if(floorTime(t, 1h) is null, x, y) is null "
+                                    + "or floorTime(t, P1D) is not null and b");
         assertThat(fixes).containsExactly(
-                "('😀' = s and floorTime(t, 'PT1H') = null()) or (null() != floorTime(t, 'PT2H') and b)",
-                "floorTime(t, 'PT1H') is null",
-                "floorTime(t, toDuration('PT1H'))",
-                "floorTime(t, 'PT2H') is not null",
-                "floorTime(t, toDuration('PT2H'))");
+                "if(floorTime(t, 1h) = null(), x, y) is null",
+                "floorTime(t, 1h) is null",
+                "floorTime(t, P1D) is not null");
+    }
+
+    /// A guard of the fixes: every rewrite that a fix can write is read by the language as it is in this build, so
+    /// that a fix never writes a form that the language has since taken out.
+    ///
+    /// @param query A query that each fix that there is changes.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "from Events eval y = if(a = null(), 1, 2) select y",
+            "from Events select if(x = null(), '-', 'x'), null() != y as Present, t + 1d, t - P1M",
+            "from Events eval d = date('2024-07-01') select d = null(), datetime('2024-07-01T09:30Z') != null()"})
+    void testWhatAFixWritesCompiles(final String query) {
+        final List<String> fixes = new ArrayList<>();
+
+        final String fixed = StroomQLTextFixes.fixQuery(query, (was, now) -> fixes.add(now));
+
+        assertThat(fixes).isNotEmpty();
+        assertThat(fixed).isNotEqualTo(query);
+        final SourceText source = SourceText.of(fixed);
+        assertThatCode(() -> source.parser().queryEntry()).as(fixed).doesNotThrowAnyException();
+        // Each expression that was rewritten is compiled too.
+        final SelectClauseContext select = (SelectClauseContext) SourceText.of(fixed).parser().queryEntry()
+                .query().clause().getLast();
+        for (int i = 0; i < select.selectItem().size(); i++) {
+            if (select.selectItem(i) instanceof final ExpressionSelectItemContext item) {
+                final String expression = fixed.substring(item.expression().getStart().getStartIndex(),
+                        item.expression().getStop().getStopIndex() + 1);
+                assertThatCode(() -> new ExpressionParser(new ParamFactory(Map.of()))
+                        .parse(ExpressionContext.builder().build(), new FieldIndex(), expression))
+                        .as(expression)
+                        .doesNotThrowAnyException();
+            }
+        }
     }
 
     private static String fix(final String expression) {

@@ -98,14 +98,17 @@ class TestValPeriod {
 
     @ParameterizedTest
     @CsvSource({
-            "0,0,7,7d",
-            "0,3,0,3M",
-            "2,0,0,2y",
-            "0,24,0,2y",
-            "0,18,0,18M",
-            "1,-12,5,5d",
-            "0,0,0,0d",
-            "1,2,3,parsePeriod('P1Y2M3D')"})
+            "0,0,7,P7D",
+            "0,3,0,P3M",
+            "2,0,0,P2Y",
+            "0,24,0,P2Y",
+            "0,18,0,P1Y6M",
+            "1,-12,5,P5D",
+            "0,0,0,P0D",
+            "1,2,3,P1Y2M3D",
+            "0,-1,0,-P1M",
+            "0,-1,-2,-P1M2D",
+            "0,1,-3,'period(0, 1, -3)'"})
     void expressionText(final int years, final int months, final int days, final String expected) {
         final StringBuilder sb = new StringBuilder();
         ValPeriod.create(years, months, days).appendString(sb);

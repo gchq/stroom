@@ -93,7 +93,7 @@ import java.util.function.Supplier;
 /// Reads the conditions of `where`, `filter` and `having` into expression trees.
 ///
 /// A condition that is a field compared with a value is a term, whose value is written as a StroomQL literal, so
-/// that its type is kept, as `'text'`, `10`, `1h` or `('a', 'b')` for `in`. A date term, as `day() - 1w`, is kept as
+/// that its type is kept, as `'text'`, `10`, `1h` or `('a', 'b')` for `in`. A date term, as `day() - P1W`, is kept as
 /// it is written, to be worked out when the query runs. A value that is a parameter, as `param('Feed')`, has no type
 /// of its own, so a term with one is written as plain text, as terms were before literals, and read by the type of
 /// its field. Any other condition, such as one with a text operator or a name on its right, can't be held by a term.
@@ -588,8 +588,8 @@ final class ConditionReader {
         return switch (value) {
             case final ValString text -> Value.text(text.toString());
             case final ValBoolean bool -> Value.of(bool.toString());
-            case final ValDate ignored when usesParam -> Value.of(value.toString());
-            case final ValDateTime ignored when usesParam -> Value.of(value.toString());
+            case final ValDate ignored when usesParam -> Value.written(value);
+            case final ValDateTime ignored when usesParam -> Value.written(value);
             case final ValDate ignored -> Value.of(date(ctx));
             case final ValDateTime ignored -> Value.of(date(ctx));
             case final ValDuration duration -> Value.of(duration(ctx, duration));
@@ -641,13 +641,13 @@ final class ConditionReader {
         return CURRENT_USER_KEYS.get(functionName.toLowerCase(Locale.ROOT));
     }
 
-    // A duration, written as a literal of one unit, as in 90m, which the sources read. Sources compare whole
+    // A duration, written in the short form, as in 1h30m, which the sources read. Sources compare whole
     // milliseconds.
     private String duration(final AdditiveContext ctx, final ValDuration duration) {
         if (duration.getNanoOfMilli() != 0) {
             throw source.refuse(ctx, "A duration with a part of a millisecond can't be compared with a field");
         }
-        return TimeLiteral.formatExact(duration.toDuration());
+        return TimeLiteral.formatCompound(duration.toDuration());
     }
 
     // A period of days, written as days, which the sources read as 24 hours each. One of months or years can't be
@@ -980,6 +980,13 @@ final class ConditionReader {
         // A value that is written as it is, as a number is.
         static Value of(final String text) {
             return new Value(text, text);
+        }
+
+        // A date or a datetime, which has no literal, so is written as StroomQL makes it, as date('2024-07-01').
+        static Value written(final Val val) {
+            final StringBuilder sb = new StringBuilder();
+            val.appendString(sb);
+            return new Value(val.toString(), sb.toString());
         }
 
         // Text, which is written in quotes.

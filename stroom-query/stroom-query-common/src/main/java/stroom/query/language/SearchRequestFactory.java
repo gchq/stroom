@@ -135,7 +135,7 @@ public class SearchRequestFactory {
     private static final String HAVING = "having";
     private static final String WINDOW_KEY_FUNCTION = "windowKey()";
     private static final String WINDOW_START_FUNCTION = "windowStart()";
-    private static final String WINDOW_EXAMPLE = "as in 'window EventTime by 1d advance 1h offset 6h'";
+    private static final String WINDOW_EXAMPLE = "as in 'window EventTime by 1h advance 15m offset 5m'";
     private static final String EXPAND_INDEX_EXAMPLE = "as in 'expand Groups with index i'";
     // The most windows one event may be in. A query that would put an event in more is refused.
     public static final String VIS_COMPONENT_ID = "vis";
@@ -774,7 +774,7 @@ public class SearchRequestFactory {
             }
         }
 
-        // Reads a window clause, as in `window EventTime by 1d advance 1h offset 6h`.
+        // Reads a window clause, as in `window EventTime by P1D advance 1h offset 6h`.
         private HoppingWindow parseWindow(final WindowClauseContext ctx) {
             final List<WindowPartContext> parts = new ArrayList<>(ctx.windowPart());
 
@@ -861,10 +861,8 @@ public class SearchRequestFactory {
                 throw source.refuse(before, "Expected " + what + ", " + WINDOW_EXAMPLE);
             }
             final WindowPartContext part = parts.removeFirst();
-            if (part.DURATION() == null && part.PERIOD() == null) {
-                throw source.refuse(part, "Expected " + what + " as a duration such as 1d or 30m, "
-                                          + WINDOW_EXAMPLE);
-            }
+            JoinLineParser.checkSize(source, part.getStart(), "Expected " + what + " as a period such as P1D or a "
+                                                              + "duration such as 30m, " + WINDOW_EXAMPLE);
             return part.getText();
         }
 

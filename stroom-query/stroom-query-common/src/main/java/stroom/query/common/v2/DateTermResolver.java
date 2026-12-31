@@ -27,13 +27,14 @@ import stroom.query.language.functions.ValDateTime;
 import stroom.util.shared.NullSafe;
 
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/// Turns the values of an expression's date terms, such as `day()-1d`, into absolute UTC dates.
+/// Turns the values of an expression's date terms, such as `day() - P1D`, into absolute UTC dates.
 ///
 /// This is for data sources whose queries are built by code that isn't given the date time settings of the
 /// search. It lets them follow the time zone and reference time of the search as every other data source
@@ -88,13 +89,13 @@ public final class DateTermResolver {
                         .literal(StroomQLLiterals.mapValues(term.getLiteral(), value ->
                                 List.of(StroomQLLiterals.isText(value)
                                         ? resolveText(value, dateTimeSettings)
-                                        : resolveValue(value, dateTimeSettings))))
+                                        : resolveValue(value, dateTimeSettings, true))))
                         .build());
             } else if (child instanceof final ExpressionTerm term
                        && dateFields.contains(term.getField())
                        && !NullSafe.isBlankString(term.getValue())) {
                 children.add(term.copy()
-                        .value(resolveValue(term.getValue(), dateTimeSettings))
+                        .value(resolveValue(term.getValue(), dateTimeSettings, false))
                         .build());
             } else {
                 children.add(child);
@@ -109,8 +110,7 @@ public final class DateTermResolver {
         final String text = StroomQLLiterals.text(literal).trim();
         try {
             return DateExpressionParser.parse(text, dateTimeSettings)
-                    // With 6 or 9 digits of a second if it needs them, so that no part of one is lost.
-                    .map(date -> ValDateTime.create(date.toInstant()).toString())
+                    .map(date -> written(date.toInstant(), true))
                     .orElse(literal);
         } catch (final DateTimeException | ArithmeticException e) {
             if (DateExpressionParser.isDateInUtc(text, dateTimeSettings)) {
@@ -121,15 +121,29 @@ public final class DateTermResolver {
         }
     }
 
+    // A datetime, with 6 or 9 digits of a second if it needs them, so that no part of one is lost. In a literal it
+    // is written as StroomQL makes it, as datetime('2024-07-01T09:30:00Z'), as there is no literal of a datetime, and
+    // as a plain value it is its text.
+    private static String written(final Instant instant, final boolean literal) {
+        final ValDateTime dateTime = ValDateTime.create(instant);
+        if (!literal) {
+            return dateTime.toString();
+        }
+        final StringBuilder sb = new StringBuilder();
+        dateTime.appendString(sb);
+        return sb.toString();
+    }
+
     // A value is one date or, for conditions such as between and in, a list of them.
-    private static String resolveValue(final String value, final DateTimeSettings dateTimeSettings) {
+    private static String resolveValue(final String value,
+                                       final DateTimeSettings dateTimeSettings,
+                                       final boolean literal) {
         final List<String> dates = new ArrayList<>();
         for (final String part : DateExpressionParser.splitValues(value)) {
             final String trimmed = part.trim();
             try {
                 dates.add(DateExpressionParser.parse(trimmed, dateTimeSettings)
-                        // With 6 or 9 digits of a second if it needs them, so that no part of one is lost.
-                        .map(date -> ValDateTime.create(date.toInstant()).toString())
+                        .map(date -> written(date.toInstant(), literal))
                         .orElse(part));
             } catch (final DateTimeException | ArithmeticException e) {
                 if (DateExpressionParser.isDateInUtc(trimmed, dateTimeSettings)) {

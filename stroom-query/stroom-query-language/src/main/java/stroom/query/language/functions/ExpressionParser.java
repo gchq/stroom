@@ -22,6 +22,8 @@ import stroom.query.language.functions.ref.StoredValues;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
 import stroom.query.language.grammar.StroomQLParser;
 import stroom.query.language.grammar.StroomQLParser.DateTermEntryContext;
+import stroom.query.language.types.TextReader;
+import stroom.query.language.types.TextReading;
 
 import org.antlr.v4.runtime.ParserRuleContext;
 
@@ -119,8 +121,8 @@ public class ExpressionParser {
     }
 
     /// Reads a date term, or an end of a time range: an expression of no fields that is worked out once to a
-    /// datetime, such as `day() - 1w` or `2024-07-01T00:00:00Z`. A date is its midnight in the time zone of the
-    /// query, as a datetime written with no offset is in it.
+    /// datetime, such as `day() - P1W`, `datetime('2024-07-01T00:00:00Z')` or the text `'2024-07-01T00:00:00Z'`. A
+    /// date is its midnight in the time zone of the query, as a datetime written with no offset is in it.
     ///
     /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
     /// @param input             The date term.
@@ -178,7 +180,7 @@ public class ExpressionParser {
     }
 
     /// Works out a constant that is a part of a query that has been read, such as the value of a condition in where:
-    /// an expression of no fields or aggregates, such as `'a'`, `-5` or `day() - 1w`.
+    /// an expression of no fields or aggregates, such as `'a'`, `-5` or `day() - P1W`.
     ///
     /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
     /// @param source            The text of the query.
@@ -236,14 +238,12 @@ public class ExpressionParser {
             case final ValDateTime dateTime -> dateTime.toInstant();
             case final ValDate date -> midnight(expressionContext, date, source, tree);
             case final ValErr error -> throw source.refuse(tree.getStart(), error.getMessage());
-            case final ValString ignored -> throw source.refuse(tree.getStart(), "Text is not a date and time. Write "
-                                                                                + "one without quotes, as "
-                                                                                + "2024-07-01T00:00:00Z");
+            case final ValString text -> ofText(expressionContext, text.toString(), source, tree);
             case final ValDuration ignored -> throw source.refuse(tree.getStart(), "A duration is not a date and "
                                                                                   + "time. Add it to one, as in "
                                                                                   + "now() - 1h");
             case final ValPeriod ignored -> throw source.refuse(tree.getStart(), "A period is not a date and time. "
-                                                                                + "Add it to one, as in day() - 1w");
+                                                                                + "Add it to one, as in day() - P1W");
             default -> {
                 final Val cast = Casts.toDateTime(value, new QueryZone(expressionContext),
                         new QueryZone(expressionContext));
@@ -252,6 +252,30 @@ public class ExpressionParser {
                         : Casts.article(value.type()) + " is not a date and time");
             }
         };
+    }
+
+    // Constant text is read as a datetime, or as a date, which is the start of that day in the time zone of the
+    // query.
+    private static Instant ofText(final ExpressionContext expressionContext,
+                                  final String text,
+                                  final SourceText source,
+                                  final ParserRuleContext tree) {
+        final TextReading<Instant> reading;
+        try {
+            reading = TextReader.dateTimeOrStartOfDay(text, new QueryZone(expressionContext));
+        } catch (final DateTimeException e) {
+            throw source.refuse(tree.getStart(), e.getMessage(), e);
+        }
+        if (reading.value() == null) {
+            throw source.refuse(tree.getStart(), reading.isBad()
+                    ? reading.reason()
+                    : "Text with nothing in it is not a date and time");
+        }
+        // A reading of a clock that the clocks skip, or have twice, is told, as datetime() tells it.
+        if (reading.note() != null && expressionContext != null) {
+            expressionContext.getHints().add(reading.note());
+        }
+        return reading.value();
     }
 
     // The midnight that starts a date in the time zone of the query, or why there is none.

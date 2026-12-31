@@ -151,47 +151,26 @@ class TestSavedQueryProblemsService {
         verify(checker).fix(eq(false), any(), any());
     }
 
-    /// Fixing chosen documents saves only theirs, replaces only their rows with what is found in them after the
-    /// fix, and audits one event for each document fixed.
+    /// The upgrade of saved queries is not in this build, so Fix and Fix all change nothing: the checker is not
+    /// asked to fix, what was kept stays, the screen is told why, and nothing is audited.
     @Test
-    void testFixChosenDocuments() {
-        keep(new SavedQueryProblem(Kind.FIX, QUERY, "a", "'x' becomes x"),
-                new SavedQueryProblem(Kind.FIX, QUERY, "b", "'y' becomes y"),
-                new SavedQueryProblem(Kind.FIX, OTHER, null, "'z' becomes z"));
-        givenReport(true, new Report(
-                List.of(new Fix(QUERY, "a", "'x'", "x"), new Fix(QUERY, "b", "'y'", "y")),
-                List.of(new Finding(QUERY, "b", Severity.WARNING, "Still odd")),
-                true));
+    void testFixSaysTheUpgradeIsNotInThisBuild() {
+        final SavedQueryProblem kept = new SavedQueryProblem(Kind.ERROR, QUERY, "a", "It doesn't read");
+        keep(kept, new SavedQueryProblem(Kind.WARNING, OTHER, null, "Odd"));
 
-        service.fix(List.of(QUERY));
+        final SavedQueryProblems fixed = service.fix(List.of(QUERY));
 
-        final ArgumentCaptor<Predicate<DocRef>> docs = predicateCaptor();
-        verify(checker).fix(eq(true), docs.capture(), any());
-        assertThat(docs.getValue().test(QUERY)).isTrue();
-        assertThat(docs.getValue().test(OTHER)).isFalse();
-        assertThat(service.get().getProblems()).containsExactly(
-                new SavedQueryProblem(Kind.FIX, OTHER, null, "'z' becomes z"),
-                new SavedQueryProblem(Kind.WARNING, QUERY, "b", "Still odd"));
-        verify(documentEventLog).update(eq(QUERY), eq(QUERY), eq("SavedQueryFix"),
-                eq("Fixed what is saved for StroomQL in Query 'Hourly counts': 2 fixes"), isNull());
-        verify(documentEventLog, Mockito.times(1)).update(any(), any(), anyString(), anyString(), any());
-    }
+        assertThat(fixed.getError()).isEqualTo(StroomQLChecker.UPGRADE_NOT_IN_THIS_BUILD);
+        assertThat(fixed.getProblems()).containsExactly(kept, new SavedQueryProblem(Kind.WARNING, OTHER, null, "Odd"));
 
-    /// Fixing everything saves every document's fixes and replaces every row, as a whole check does.
-    @Test
-    void testFixAll() {
-        keep(new SavedQueryProblem(Kind.FIX, QUERY, null, "'x' becomes x"));
-        givenReport(true, new Report(List.of(new Fix(QUERY, null, "'x'", "x")), List.of(), true));
+        final SavedQueryProblems allFixed = service.fixAll();
 
-        service.fixAll();
-
-        final ArgumentCaptor<Predicate<DocRef>> docs = predicateCaptor();
-        verify(checker).fix(eq(true), docs.capture(), any());
-        assertThat(docs.getValue().test(OTHER)).isTrue();
-        assertThat(service.get().getProblems()).isEmpty();
-        assertThat(service.get().getCheckedTimeMs()).isNotNull();
-        verify(documentEventLog).update(eq(QUERY), eq(QUERY), eq("SavedQueryFix"),
-                eq("Fixed what is saved for StroomQL in Query 'Hourly counts': 1 fix"), isNull());
+        assertThat(allFixed.getError()).isEqualTo(StroomQLChecker.UPGRADE_NOT_IN_THIS_BUILD);
+        assertThat(allFixed.getProblems()).hasSize(2);
+        verify(checker, never()).fix(anyBoolean(), any(), any());
+        verify(checker, never()).fix(anyBoolean());
+        verify(documentEventLog, never()).update(any(), any(), anyString(), anyString(), any());
+        assertThat(store.running).isNull();
     }
 
     /// Nothing is fixed for an empty choice.
@@ -241,42 +220,6 @@ class TestSavedQueryProblemsService {
 
         assertThat(service.get().getError()).contains("was stopped before it ended");
         assertThat(service.get().getProblems()).hasSize(1);
-    }
-
-    /// A fix stopped part way audits the documents it saved before the stop, and drops their fixes from the rows,
-    /// keeping the rest.
-    @Test
-    void testStoppedFixAuditsWhatWasSaved() {
-        keep(new SavedQueryProblem(Kind.FIX, QUERY, null, "'x' becomes x"),
-                new SavedQueryProblem(Kind.FIX, OTHER, null, "'y' becomes y"));
-        when(checker.fix(eq(true), any(), any())).thenThrow(new StroomQLChecker.Stopped(
-                new Report(List.of(new Fix(QUERY, null, "'x'", "x")), List.of(), false)));
-
-        service.fixAll();
-
-        verify(documentEventLog).update(eq(QUERY), eq(QUERY), eq("SavedQueryFix"),
-                eq("Fixed what is saved for StroomQL in Query 'Hourly counts': 1 fix"), isNull());
-        final SavedQueryProblems problems = service.get();
-        assertThat(problems.getProblems()).containsExactly(new SavedQueryProblem(Kind.FIX, OTHER, null,
-                "'y' becomes y"));
-        assertThat(problems.getError()).contains("was stopped").contains("fixes made in 1 document");
-    }
-
-    /// A fix merges its rows into what is kept when it ends, so a check of an import kept while it ran stays.
-    @Test
-    void testFixKeepsWhatChangedMeanwhile() {
-        keep(new SavedQueryProblem(Kind.FIX, QUERY, null, "'x' becomes x"));
-        when(checker.fix(eq(true), any(), any())).thenAnswer(invocation -> {
-            // An import's check is kept while the fix runs.
-            keep(new SavedQueryProblem(Kind.FIX, QUERY, null, "'x' becomes x"),
-                    new SavedQueryProblem(Kind.ERROR, OTHER, null, "Imported and doesn't read"));
-            return new Report(List.of(new Fix(QUERY, null, "'x'", "x")), List.of(), true);
-        });
-
-        service.fix(List.of(QUERY));
-
-        assertThat(service.get().getProblems()).containsExactly(
-                new SavedQueryProblem(Kind.ERROR, OTHER, null, "Imported and doesn't read"));
     }
 
     /// A document chosen that is null is left out, and nothing is started if none are left.

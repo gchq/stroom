@@ -77,23 +77,25 @@ class TestConditionReader {
 
     @Test
     void dateTermIsKeptAsWritten() {
-        assertThat(where("EventTime > day() - 1d")).isEqualTo("AND {EventTime > day() - 1d}");
+        assertThat(where("EventTime > day() - P1D")).isEqualTo("AND {EventTime > day() - P1D}");
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "Elapsed > 1h            | AND {Elapsed > 1h}",
-            "Elapsed > 1h + 30m      | AND {Elapsed > 90m}",
-            "Elapsed > toDuration(1d) | AND {Elapsed > 24h}",
+            "Elapsed > 1h + 30m      | AND {Elapsed > 1h30m}",
+            "Elapsed > 24h           | AND {Elapsed > 1d}",
             "Elapsed > 2d            | AND {Elapsed > 2d}",
             "Elapsed > 1w            | AND {Elapsed > 7d}",
-            "Elapsed between 1h and 90m | AND {Elapsed between (1h, 90m)}"})
+            "Elapsed > 1d2h30m       | AND {Elapsed > 1d2h30m}",
+            "Elapsed > duration(1, 30) | AND {Elapsed > 1h30m}",
+            "Elapsed between 1h and 90m | AND {Elapsed between (1h, 1h30m)}"})
     void durationIsWrittenInUnits(final String condition, final String expected) {
         assertThat(where(condition)).isEqualTo(expected);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Elapsed > 1M", "Elapsed > 1y", "Elapsed > 1d + 1M"})
+    @ValueSource(strings = {"Elapsed > P1M", "Elapsed > P1Y", "Elapsed > P1D + P1M"})
     void periodOfMonthsIsRefused(final String condition) {
         assertThatThrownBy(() -> where(condition))
                 .isInstanceOf(TokenException.class)
@@ -102,7 +104,12 @@ class TestConditionReader {
 
     @Test
     void dateIsATerm() {
-        assertThat(where("EventTime > 2024-07-03")).isEqualTo("AND {EventTime > 2024-07-03}");
+        assertThat(where("EventTime > date('2024-07-03')")).isEqualTo("AND {EventTime > date('2024-07-03')}");
+        assertThat(where("EventTime > datetime('2024-07-03T09:00')"))
+                .isEqualTo("AND {EventTime > datetime('2024-07-03T09:00')}");
+        assertThatThrownBy(() -> where("EventTime > 2024-07-03"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("There is no literal of a date, so '2024-07-03' is refused");
     }
 
     @ParameterizedTest
@@ -110,7 +117,7 @@ class TestConditionReader {
             "Feed = param('env')                       | AND {Feed = PROD}",
             "Feed = concat(param('env'), '-EVENTS')    | AND {Feed = 'PROD-EVENTS'}",
             "Feed = lowerCase(param('env'))            | AND {Feed = 'prod'}",
-            "EventTime > parseDate(param('from'))      | AND {EventTime > 2024-07-01T09:00:00.000Z}",
+            "EventTime > parseDate(param('from'))      | AND {EventTime > datetime('2024-07-01T09:00:00Z')}",
             "Feed in (param('list'))                   | AND {Feed in a, b}"})
     void paramIsItsValueAnywhereInAValue(final String condition, final String expected) {
         assertThat(whereWithParams(condition)).isEqualTo(expected);

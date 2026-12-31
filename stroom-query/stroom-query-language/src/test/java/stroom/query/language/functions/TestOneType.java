@@ -48,7 +48,8 @@ class TestOneType {
             + "are a string and a long",
             "if(${a} > 0, ${b}, 'none')|long:-5|long:2|string none",
             // A date widens to a datetime at midnight in the time zone of the query.
-            "if(${a} > 0, ${b}, 2024-07-01T00:00:00Z)|long:5|date:2024-07-01|datetime 2024-06-30T23:00:00.000Z",
+            "if(${a} > 0, ${b}, datetime('2024-07-01T00:00:00Z'))|long:5|date:2024-07-01|datetime "
+                + "2024-06-30T23:00:00.000Z",
             "case(${a}, 'x', 'one', 'y', 'two', ${b})|string:y|long:9|string two",
             "case(${a}, 'x', 'one', 'y', 'two', ${b})|string:z|long:9|error The values that case() gives must be of "
             + "one type",
@@ -108,8 +109,8 @@ class TestOneType {
             "coalesce(${a}, 1, 'none')",
             "if(${a} > 0, 1h, 1)",
             "max(1h, 'x')",
-            "min(${a}, 1h, 1d)",
-            "max(90m, 1d)"})
+            "min(${a}, 1h, P1D)",
+            "max(90m, P1D)"})
     void mixedConstantsAreRefused(final String expression) {
         assertThatThrownBy(() -> TestCalculator.evalTyped(expression, "long:1"))
                 .hasMessageContaining("must be of one type");
@@ -129,8 +130,8 @@ class TestOneType {
     @ParameterizedTest
     @ValueSource(strings = {
             "max(${a}, ${b})",
-            "if(true(), ${a}, 2024-07-01T00:00:00Z)",
-            "coalesce(${a}, 2024-07-01T00:00:00Z)"})
+            "if(true(), ${a}, datetime('2024-07-01T00:00:00Z'))",
+            "coalesce(${a}, datetime('2024-07-01T00:00:00Z'))"})
     void datesThatCantBeWidenedAreAnErrorForTheRow(final String expression) throws ParseException {
         assertThat(TestCalculator.evalTyped(DateFunctionTestUtil.UNKNOWN_ZONE, expression, "date:2024-07-01",
                 "datetime:2024-07-01T00:00:00Z")).startsWith("error ");
@@ -144,7 +145,7 @@ class TestOneType {
             "case(2, 1, 'one', 2, 'two', 'other')|string two",
             "max(1, 2)|long 2",
             "if(false(), 1, null())|null null",
-            "if(true(), 2024-07-01T00:00:00Z, null())|datetime 2024-07-01T00:00:00.000Z",
+            "if(true(), datetime('2024-07-01T00:00:00Z'), null())|datetime 2024-07-01T00:00:00.000Z",
             "case(2, 1, 'one', 2, 'two', 'other')|string two",
             "case(2, 1, 1, 2, 2.5, 0)|double 2.5",
             "case(3, 1, 1, 2, 2.5, 0)|double 0",

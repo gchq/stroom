@@ -25,7 +25,7 @@ package stroom.query.language.functions;
         commonReturnType = Val.class,
         commonReturnDescription = "The value the aggregate has in the later window.",
         commonDescription = "The value an aggregate has in a later time window of the same group, for a "
-                            + "query with a window clause, as in 'window EventTime by 1d'. For example "
+                            + "query with a window clause, as in 'window EventTime by P1D'. For example "
                             + "'lead(count(), 1)' is the count of the window after. The later window is a "
                             + "number of window sizes after, whatever the advance.",
         signatures = {

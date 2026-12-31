@@ -61,11 +61,14 @@ class TestArgTypes {
             "and(true(), true(), 'x')|and() takes a boolean as its 3rd argument, but is given a string",
             "or(true(), false(), true(), 'x')|or() takes a boolean as its 4th argument, but is given a string",
             // A standard deviation or variance of datetimes isn't taken.
-            "stDev(1, 2024-07-01T00:00:00Z)|stDev() takes a number, a duration or a period as its 2nd argument, but "
+            "stDev(1, datetime('2024-07-01T00:00:00Z'))|stDev() takes a number, a duration or a period as its 2nd "
+                + "argument, but "
             + "is given a datetime",
-            "variance(1, 2024-07-01T00:00:00Z)|variance() takes a number, a duration or a period as its 2nd "
+            "variance(1, datetime('2024-07-01T00:00:00Z'))|variance() takes a number, a duration or a period as its "
+                + "2nd "
             + "argument, but is given a datetime",
-            "floor(2024-07-01T00:00:00Z, 1d, 5m)|floor() takes a date or a datetime as its 3rd argument, but is given "
+            "floor(datetime('2024-07-01T00:00:00Z'), 1d, 5m)|floor() takes a date or a datetime as its 3rd argument, "
+                + "but is given "
             + "a duration",
             // Text is joined only to text.
             "'a' + 1|'+' joins text only to text. Use concat(), which joins values of any type, or cast the text, as "
@@ -122,7 +125,7 @@ class TestArgTypes {
             "${a} * 2|string:5|error Expected a number but got '5'",
             // Text joined to a null is null, as concat() is for leaving nulls out.
             "${a} + 'b'|null:|null null",
-            "getYear(toDateTime(${a}))|string:2024-07-01|integer 2024",
+            "getYear(toDateTime(${a}))|string:2024-07-01T00:00:00Z|integer 2024",
             "average(${a}, 7)|string:5|error average() takes a number, but is given a string. Cast it, as in "
             + "toDouble(x)",
             "variance(${a}, 7)|string:5|error variance() takes a number, but is given a string. Cast it, as in "

@@ -60,8 +60,7 @@ class TestDurationFormatter {
         for (final Val val : List.of(
                 ValLong.create(178_205_000L),
                 ValDouble.create(178_205_000.9),
-                ValString.create("178205000"),
-                ValString.create("2d 1h 30m 5s"),
+                ValString.create("2d1h30m5s"),
                 ValString.create("PT49H30M5S"))) {
             assertThat(format(pattern("hh:mm"), val)).as(val.toString()).isEqualTo("49:30");
             assertThat(format(null, val)).as(val.toString()).isEqualTo("2d1h30m5s");
@@ -76,6 +75,10 @@ class TestDurationFormatter {
                 ValString.create("soon"),
                 ValString.create(""),
                 ValString.create("1M"),
+                // Text of a plain number, a fraction or a clock is not the text of a duration.
+                ValString.create("178205000"),
+                ValString.create("1.5h"),
+                ValString.create("01:30:00"),
                 ValPeriod.create(0, 1, 0),
                 ValDateTime.create(0),
                 ValBoolean.create(true),

@@ -50,17 +50,18 @@ public class TimeRanges {
     public static final TimeRange THIS_YEAR =
             new TimeRange("This year", "year()", "now()");
 
-    // Past
+    // Past. A step of a day or more is a period, a step of the calendar, so that yesterday is a whole local day
+    // where the clocks change.
     public static final TimeRange LAST_HOUR =
             new TimeRange("Last hour", "hour()-1h", "hour()");
     public static final TimeRange YESTERDAY =
-            new TimeRange("Yesterday", "day()-1d", "day()");
+            new TimeRange("Yesterday", "day() - P1D", "day()");
     public static final TimeRange LAST_WEEK =
-            new TimeRange("Last week", "week()-1w", "week()");
+            new TimeRange("Last week", "week() - P7D", "week()");
     public static final TimeRange LAST_MONTH =
-            new TimeRange("Last month", "month()-1M", "month()");
+            new TimeRange("Last month", "month() - P1M", "month()");
     public static final TimeRange LAST_YEAR =
-            new TimeRange("Last year", "year()-1y", "year()");
+            new TimeRange("Last year", "year() - P1Y", "year()");
 
     public static final TimeRange[] RELATIVE_RANGES = new TimeRange[]{
             RELATIVE_MINUTE,

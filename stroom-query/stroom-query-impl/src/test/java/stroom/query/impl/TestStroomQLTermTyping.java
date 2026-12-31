@@ -71,7 +71,7 @@ class TestStroomQLTermTyping {
             Count | BETWEEN                  | 1,5                      | (1, 5)
             Count | IN                       | 1, 2,3                   | (1, 2, 3)
             Size  | LESS_THAN_OR_EQUAL_TO    | 2.5                      | 2.5
-            Time  | GREATER_THAN_OR_EQUAL_TO | 2024-01-01T00:00:00.000Z | 2024-01-01T00:00:00.000Z
+            Time  | GREATER_THAN_OR_EQUAL_TO | 2024-01-01T00:00:00.000Z | datetime('2024-01-01T00:00:00.000Z')
             Took  | LESS_THAN                | 5m                       | 5m
             Ok    | EQUALS                   | true                     | true
             Ip    | EQUALS                   | 10.0.0.1                 | '10.0.0.1'
@@ -167,7 +167,7 @@ class TestStroomQLTermTyping {
 
         assertThat(typedOn(index, "Count", Condition.GREATER_THAN, "10")).isEqualTo("10");
         assertThat(typedOn(index, "Time", Condition.LESS_THAN, "2024-01-01T00:00:00.000Z"))
-                .isEqualTo("2024-01-01T00:00:00.000Z");
+                .isEqualTo("datetime('2024-01-01T00:00:00.000Z')");
         assertThat(typedOn(index, "Time", Condition.LESS_THAN, "2024-01-01T00:00:00.0001Z")).isNull();
         assertThat(typedOn(index, "Float", Condition.GREATER_THAN, "1.5")).isNull();
         assertThat(typedOn(index, "Float", Condition.EQUALS, "1.5")).isNull();

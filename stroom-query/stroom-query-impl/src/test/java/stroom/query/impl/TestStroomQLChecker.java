@@ -17,15 +17,10 @@
 package stroom.query.impl;
 
 import stroom.docref.DocRef;
-import stroom.index.shared.IndexFieldImpl;
-import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
-import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.TimeRange;
-import stroom.query.api.datasource.AnalyzerType;
-import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.datasource.QueryFieldProvider;
 import stroom.query.check.SavedQueryContent;
@@ -195,12 +190,16 @@ class TestStroomQLChecker {
         assertThat(findings.getFirst().message()).contains("'yesterday'").contains("EventTime");
     }
 
-    /// A quoted datetime in a date term is refused by the reader, so is an error.
+    /// A date term that is the text of a datetime or of a date is read as one, as constant text against a field of
+    /// datetimes is. A quoted expression is not one, so is an error that says to take the quotes off.
     @Test
     void testQuotedDateTerm() {
-        final List<Finding> findings = check(tree(term("EventTime", Condition.EQUALS, "'2024-01-01T00:00:00Z'")));
+        assertThat(check(tree(term("EventTime", Condition.EQUALS, "'2024-01-01T00:00:00Z'")))).isEmpty();
+        assertThat(check(tree(term("EventTime", Condition.EQUALS, "'2024-01-01'")))).isEmpty();
+
+        final List<Finding> findings = check(tree(term("EventTime", Condition.EQUALS, "'day() - P1D'")));
         assertThat(findings).extracting(Finding::severity).containsExactly(Severity.ERROR);
-        assertThat(findings.getFirst().message()).contains("take the quotes off, as 2024-01-01T00:00:00Z");
+        assertThat(findings.getFirst().message()).contains("take the quotes off, as day() - P1D");
 
         // Double quotes too, in a time range.
         assertThat(check(SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "\"day()\"", null))))
@@ -452,59 +451,38 @@ class TestStroomQLChecker {
         assertThat(findings.get(2).doc().getName()).isEqualTo("Zeta");
     }
 
-    /// A date term in quotes that reads without them has them taken off, one of between or in on its own, and the
-    /// rest of the tree is kept as it was. What doesn't read without quotes, a term that is disabled and a term with
-    /// a parameter are left as they are, and what doesn't read is still found.
+    /// The upgrade of saved queries is not in this build, so a fix changes nothing: no part is given back changed,
+    /// whether it is to be saved or not, no fix is listed, and what a check finds is still found.
     @Test
-    void testFixQuotedDateTerms() {
-        final ExpressionTerm disabled = term("EventTime", Condition.EQUALS, "'2024-01-01T00:00:00Z'").copy()
-                .enabled(false)
-                .build();
-        final ExpressionTerm param = term("EventTime", Condition.EQUALS, "'${from}'");
-        final ExpressionTerm text = term("UserId", Condition.EQUALS, "'2024-01-01T00:00:00Z'");
-        final ExpressionOperator tree = ExpressionOperator.builder()
-                .addTerm(term("EventTime", Condition.EQUALS, "'2024-01-01T00:00:00Z'"))
-                .addOperator(ExpressionOperator.builder()
-                        .op(Op.OR)
-                        .addTerm(term("EventTime", Condition.BETWEEN, "\"day() - 1d\",day()"))
-                        .addTerm(term("EventTime", Condition.EQUALS, "'yesterday'"))
-                        .build())
-                .addTerm(disabled)
-                .addTerm(param)
-                .addTerm(text)
-                .build();
-        final List<Fix> fixes = new ArrayList<>();
-        final List<Finding> findings = new ArrayList<>();
-        final StroomQLChecker checker = checker(Set.of(), criteria -> ResultPage.createUnboundedList(FIELDS));
-        final Map<DocRef, DataSourceFields> fieldsOfDataSources = new HashMap<>();
+    void testFixChangesNothing() {
+        final List<SavedQueryContent> parts = List.of(
+                SavedQueryContent.timeRange(DOC, "range", new TimeRange(null, "'day()'", null)),
+                SavedQueryContent.query(DOC, "query", "from Events where UserId = 'a' and UserId = 'b' "
+                                                      + "or UserId = 'c' "
+                                                      + "eval Hour = floorTime(EventTime, 'PT1H') select Hour"),
+                SavedQueryContent.expression(DOC, "column", "if(${UserId} = null(), 'none', ${UserId})"),
+                tree(term("EventTime", Condition.EQUALS, "'2024-01-01T00:00:00Z'")),
+                tree(term("Count", Condition.EQUALS, "10")));
+        final List<SavedQueryContent> given = new ArrayList<>();
+        final SavedQueryContentProvider provider = rewriter ->
+                parts.forEach(part -> given.add(rewriter.apply(part)));
+        final StroomQLChecker checker = checker(Set.of(provider),
+                criteria -> ResultPage.createUnboundedList(FIELDS));
+        final List<Finding> found = checker.check();
 
-        final SavedQueryContent fixed = checker.fixed(SavedQueryContent.tree(DOC, "filter", tree, FIELDS),
-                fieldsOfDataSources, fixes);
-        checker.check(fixed, fieldsOfDataSources, findings);
+        for (final boolean save : new boolean[]{false, true}) {
+            given.clear();
+            final Report report = checker.fix(save);
 
-        // Once the quotes are off, 9c's typing makes the terms that read typed.
-        assertThat(fixed.tree()).isEqualTo(ExpressionOperator.builder()
-                .addTerm(term("EventTime", Condition.EQUALS, null).copy().literal("2024-01-01T00:00:00Z").build())
-                .addOperator(ExpressionOperator.builder()
-                        .op(Op.OR)
-                        .addTerm(term("EventTime", Condition.BETWEEN, null).copy()
-                                .literal("(day() - 1d, day())")
-                                .build())
-                        .addTerm(term("EventTime", Condition.EQUALS, "'yesterday'"))
-                        .build())
-                .addTerm(disabled)
-                .addTerm(param)
-                .addTerm(text)
-                .build());
-        assertThat(fixes).containsExactly(
-                new Fix(DOC, "filter", "EventTime = '2024-01-01T00:00:00Z'", "EventTime = 2024-01-01T00:00:00Z"),
-                new Fix(DOC, "filter", "EventTime between \"day() - 1d\",day()",
-                        "EventTime between day() - 1d, day()"),
-                new Fix(DOC, "filter", "EventTime = 2024-01-01T00:00:00Z",
-                        "EventTime = 2024-01-01T00:00:00Z (typed)"),
-                new Fix(DOC, "filter", "EventTime between day() - 1d, day()",
-                        "EventTime between (day() - 1d, day()) (typed)"));
-        assertThat(findings).extracting(Finding::message).singleElement().asString().contains("'yesterday'");
+            assertThat(report.fixes()).isEmpty();
+            assertThat(given).hasSameSizeAs(parts);
+            for (int i = 0; i < parts.size(); i++) {
+                assertThat(given.get(i)).isSameAs(parts.get(i));
+            }
+            assertThat(report.findings()).isEqualTo(found);
+        }
+        assertThat(found).isNotEmpty();
+        assertThat(StroomQLChecker.UPGRADE_NOT_IN_THIS_BUILD).contains("not in this build");
     }
 
     /// A tree with nothing to fix, or whose fields aren't known, is given back as it was.
@@ -521,128 +499,6 @@ class TestStroomQLChecker {
         final SavedQueryContent query = SavedQueryContent.query(DOC, null, "from Events select UserId");
         assertThat(checker.fixed(query, new HashMap<>(), fixes)).isSameAs(query);
         assertThat(fixes).isEmpty();
-    }
-
-    /// An end of a time range in quotes that reads without them has them taken off.
-    @Test
-    void testFixTimeRange() {
-        final StroomQLChecker checker = checker(Set.of(), criteria -> ResultPage.empty());
-        final List<Fix> fixes = new ArrayList<>();
-
-        final SavedQueryContent fixed = checker.fixed(SavedQueryContent.timeRange(DOC, "time range",
-                new TimeRange("Range", "'day() - 1w'", "now()")), new HashMap<>(), fixes);
-
-        assertThat(fixed.timeRange()).isEqualTo(new TimeRange("Range", "day() - 1w", "now()"));
-        assertThat(fixes).containsExactly(new Fix(DOC, "time range", "from 'day() - 1w'", "from day() - 1w"));
-    }
-
-    /// The old terms of a tree are typed where the typed term finds the same rows, and those that are left, as a
-    /// `!=` and `=` on an analysed field of the index, are listed with why.
-    @Test
-    void testFixTypesOldTerms() {
-        final ExpressionOperator tree = ExpressionOperator.builder()
-                .addTerm(ExpressionTerm.equals("Count", "10"))
-                .addTerm(ExpressionTerm.equals("Message", "failed login"))
-                .addTerm(ExpressionTerm.builder().field("Count").condition(Condition.NOT_EQUALS).value("5").build())
-                .build();
-        final List<SavedQueryContent> given = new ArrayList<>();
-        final SavedQueryContentProvider provider = rewriter ->
-                given.add(rewriter.apply(SavedQueryContent.tree(DOC, "expression", tree, DATA_SOURCE)));
-        final StroomQLChecker checker = checker(Set.of(provider),
-                criteria -> ResultPage.createUnboundedList(List.of(
-                        QueryField.createLong("Count"),
-                        QueryField.createText("Message"))),
-                (docRef, fieldName) -> DATA_SOURCE.equals(docRef) && "Message".equals(fieldName)
-                        ? IndexFieldImpl.builder()
-                                .fldName("Message")
-                                .fldType(FieldType.TEXT)
-                                .analyzerType(AnalyzerType.STANDARD)
-                                .build()
-                        : null);
-
-        final Report report = checker.fix(true);
-
-        assertThat(report.fixes()).extracting(Fix::now).containsExactly("Count = 10 (typed)");
-        final List<ExpressionItem> children = given.getFirst().tree().getChildren();
-        assertThat(((ExpressionTerm) children.get(0)).getLiteral()).isEqualTo("10");
-        assertThat(((ExpressionTerm) children.get(1)).hasLiteral()).isFalse();
-        assertThat(((ExpressionTerm) children.get(2)).hasLiteral()).isFalse();
-        assertThat(report.findings()).extracting(Finding::severity).containsOnly(Severity.WARNING);
-        assertThat(report.findings()).extracting(Finding::message).satisfiesExactly(
-                message -> assertThat(message).startsWith("'Message = failed login' is left").contains("use has"),
-                message -> assertThat(message).startsWith("'Count != 5' is left"));
-        assertThat(report.complete()).isTrue();
-    }
-
-    /// A query and an expression have their text fixed, and are found to be right as fixed.
-    @Test
-    void testFixText() {
-        final SavedQueryContent query = SavedQueryContent.query(DOC, null,
-                "from Events where UserId = 'a' and UserId = 'b' or UserId = 'c' "
-                + "eval Hour = floorTime(EventTime, 'PT1H') select Hour");
-        final SavedQueryContent expression = SavedQueryContent.expression(DOC, "column 'Missing'",
-                "if(${UserId} = null(), 'none', ${UserId})");
-        final List<SavedQueryContent> given = new ArrayList<>();
-        final SavedQueryContentProvider provider = rewriter -> {
-            given.add(rewriter.apply(query));
-            given.add(rewriter.apply(expression));
-        };
-
-        final Report report = checker(Set.of(provider), criteria -> ResultPage.empty()).fix(true);
-
-        assertThat(given).extracting(SavedQueryContent::text).containsExactly(
-                "from Events where (UserId = 'a' and UserId = 'b') or UserId = 'c' "
-                + "eval Hour = floorTime(EventTime, toDuration('PT1H')) select Hour",
-                "if(${UserId} is null, 'none', ${UserId})");
-        assertThat(report.fixes()).extracting(Fix::now).containsExactly(
-                "(UserId = 'a' and UserId = 'b') or UserId = 'c'",
-                "floorTime(EventTime, toDuration('PT1H'))",
-                "${UserId} is null");
-        assertThat(report.findings()).isEmpty();
-        assertThat(report.complete()).isTrue();
-    }
-
-    /// Fixes are listed, and the parts given back fixed, only when they are to be saved. What is found is of the
-    /// parts as fixed.
-    @Test
-    void testFixSavesOnlyWhenAsked() {
-        final SavedQueryContent quoted = SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "'day()'", null));
-        final List<SavedQueryContent> given = new ArrayList<>();
-        final SavedQueryContentProvider provider = rewriter -> given.add(rewriter.apply(quoted));
-        final StroomQLChecker checker = checker(Set.of(provider), criteria -> ResultPage.empty());
-
-        final Report listed = checker.fix(false);
-        assertThat(listed.fixes()).containsExactly(new Fix(DOC, null, "from 'day()'", "from day()"));
-        assertThat(listed.findings()).isEmpty();
-        assertThat(given.getLast()).isSameAs(quoted);
-
-        final Report made = checker.fix(true);
-        assertThat(made.fixes()).isEqualTo(listed.fixes());
-        assertThat(given.getLast().timeRange().getFrom()).isEqualTo("day()");
-    }
-
-    /// The fixes of something that can't be saved aren't listed as made, what is found in it is of it as it is
-    /// saved, and it is listed as an error, so the fixes aren't complete.
-    @Test
-    void testFixUnsaved() {
-        final DocRef other = new DocRef("Query", "uuid-2", "Other");
-        final SavedQueryContentProvider provider = rewriter -> {
-            rewriter.apply(SavedQueryContent.timeRange(other, null, new TimeRange(null, "'day()'", null)));
-            rewriter.apply(SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "'day()'", null)));
-            rewriter.apply(SavedQueryContent.unsaved(DOC, "Changed by someone else"));
-        };
-
-        final Report report = checker(Set.of(provider), criteria -> ResultPage.empty()).fix(true);
-
-        assertThat(report.fixes()).extracting(Fix::doc).containsExactly(other);
-        assertThat(report.findings()).allSatisfy(finding -> {
-            assertThat(finding.doc()).isEqualTo(DOC);
-            assertThat(finding.severity()).isEqualTo(Severity.ERROR);
-        });
-        assertThat(report.findings()).extracting(Finding::message).satisfiesExactlyInAnyOrder(
-                message -> assertThat(message).contains("take the quotes off, as day()"),
-                message -> assertThat(message).contains("couldn't be saved").contains("Changed by someone else"));
-        assertThat(report.complete()).isFalse();
     }
 
     /// The fixes are complete when everything could be read, saved and fixed, and not when a part couldn't be read,
@@ -668,30 +524,6 @@ class TestStroomQLChecker {
         }).fix(true).complete()).isFalse();
     }
 
-    /// Only the documents the filter accepts are checked, fixed and saved; the parts of the others are given back
-    /// as they are and nothing is found in them.
-    @Test
-    void testFixOnlyChosenDocuments() {
-        final DocRef other = new DocRef("Query", "uuid-2", "Other");
-        final SavedQueryContent chosen = SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "'day()'", null));
-        final SavedQueryContent notChosen = SavedQueryContent.timeRange(other, null,
-                new TimeRange(null, "'day()'", null));
-        final List<SavedQueryContent> given = new ArrayList<>();
-        final SavedQueryContentProvider provider = rewriter -> {
-            given.add(rewriter.apply(chosen));
-            given.add(rewriter.apply(notChosen));
-        };
-
-        final Report report = checker(Set.of(provider), criteria -> ResultPage.empty())
-                .fix(true, DOC::equals, info -> {
-                });
-
-        assertThat(report.fixes()).extracting(Fix::doc).containsExactly(DOC);
-        assertThat(given.getFirst().timeRange().getFrom()).isEqualTo("day()");
-        assertThat(given.getLast()).isSameAs(notChosen);
-        assertThat(report.complete()).isTrue();
-    }
-
     /// Progress is told once for each document reached, with how many parts have been read, chosen or not, so
     /// that a fix of a few documents still shows it is running, and can be stopped, while it reads the rest.
     @Test
@@ -713,38 +545,6 @@ class TestStroomQLChecker {
                 "Reading Query 'My query', 1 parts read so far",
                 "Reading Query 'Other', 3 parts read so far",
                 "Reading Dashboard 'Third', 4 parts read so far");
-    }
-
-    /// A stop reached once a document has been saved ends the fix with the fixes of the documents saved, even
-    /// though the provider catches what reading the next document throws, as providers that save each document
-    /// as they go do.
-    @Test
-    void testFixStoppedAfterSaving() {
-        final DocRef other = new DocRef("Query", "uuid-2", "Other");
-        final List<DocRef> saved = new ArrayList<>();
-        final SavedQueryContentProvider provider = rewriter -> SavedQueryContentProvider.rewriteDocs(
-                List.of(DOC, other),
-                docRef -> new TimeRange(null, "'day()'", null),
-                (docRef, range, parts) -> {
-                    final SavedQueryContent now = parts.apply(SavedQueryContent.timeRange(docRef, null, range));
-                    return now.timeRange();
-                },
-                range -> saved.add(DOC),
-                rewriter);
-        final List<String> progress = new ArrayList<>();
-
-        assertThatThrownBy(() -> checker(Set.of(provider), criteria -> ResultPage.empty())
-                .fix(true, docRef -> true, info -> {
-                    progress.add(info);
-                    if (progress.size() == 2) {
-                        throw new TaskTerminatedException();
-                    }
-                }))
-                .isInstanceOfSatisfying(StroomQLChecker.Stopped.class, stopped -> {
-                    assertThat(stopped.report().fixes()).extracting(Fix::doc).containsExactly(DOC);
-                    assertThat(stopped.report().complete()).isFalse();
-                });
-        assertThat(saved).containsExactly(DOC);
     }
 
     /// A stop asked for by the progress ends the fix, rather than being listed as a provider that failed.

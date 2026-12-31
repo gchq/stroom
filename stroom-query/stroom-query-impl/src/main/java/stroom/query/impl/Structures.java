@@ -279,21 +279,22 @@ class Structures {
 
                         Compare dates with a date, or with a time relative to now, e.g.
                         ```stroomql
-                        where EventTime >= 2024-07-03T09:00:00Z
+                        where EventTime >= '2024-07-03T09:00:00Z'
                         and EventTime < now() - 1h
                         ```
                         ```stroomql
-                        where EventTime >= day() - 1w
+                        where EventTime >= day() - P1W
                         and EventTime < day()
                         ```
 
-                        A date with no time, such as `2024-07-03`, is its midnight. A date or time with no
-                        offset, such as `2024-07-03T09:00:00`, and times such as `day()` are in the time zone of
-                        the query. Times can be moved by numbers with the units `ms`, `s`, `m` (minutes),
-                        `h`, `d`, `w`, `M` or `mon` (months) and `y`, e.g. `now() - 1d - 2h`. Units are
-                        case-sensitive. Days,
-                        weeks, months and years follow the calendar, so `day() - 1d` is midnight yesterday even
-                        when the clocks have changed.
+                        A date or a time is written as text against a field of dates and times. A date with
+                        no time, such as `'2024-07-03'`, is its midnight. A date or time with no offset, such
+                        as `'2024-07-03T09:00:00'`, and times such as `day()` are in the time zone of the
+                        query. Times can be moved by a duration, which is whole numbers with the units `w`,
+                        `d`, `h`, `m` (minutes), `s`, `ms`, `us` and `ns`, e.g. `now() - 1d2h`, where a day is
+                        24 hours, or by a period, which is a step of the calendar, written `P1D`, `P1W`, `P1M`
+                        or `P1Y`. Units are case-sensitive. A period follows the calendar, so `day() - P1D` is
+                        midnight yesterday even when the clocks have changed.
                         """,
                 "where ${1:field} ${2:=} ${3:value}\n$0");
         add(list, name(TokenType.EVAL),
@@ -346,24 +347,26 @@ class Structures {
 
                         Dates can be moved, compared and rounded, e.g.
                         ```stroomql
-                        eval Expires = EventTime + 1M
+                        eval Expires = EventTime + P1M
                         eval Elapsed = LogoffTime - LogonTime
-                        eval Quarter = floor(EventTime, 3M)
+                        eval Quarter = floor(EventTime, P3M)
                         eval Late = timeOfDay(EventTime) > 18h
                         ```
 
-                        A number with a unit is an exact duration (`ns`, `us`, `ms`, `s`, `m` for minutes, and
-                        `h`) or a period on the calendar (`d`, `w`, `M` or `mon` for months, and `y`). Units
-                        are case-sensitive. `EventTime + 1d` is the same local time on the next day, and
-                        `EventTime + 24h` is exactly 24 hours later. A period of days is compared with a
-                        duration as 24 hours a day, as in `Elapsed > 1d`, but months and years have no fixed
-                        length so can't be. A period and a duration don't add, so write
-                        `EventTime + 1d + 2h`, or `toDuration(1d) + 2h` for a length of 26 hours, rather than
-                        `1d2h`.
+                        Whole numbers with units are an exact duration, as `90m`, `1h30m` or `1d`: the units
+                        are `w`, `d`, `h`, `m` for minutes, `s`, `ms`, `us` and `ns`, in lower case, the largest
+                        first, and a day is 24 hours. A period is a step of the calendar, written as `P1D`,
+                        `P1W`, `P3M` or `P1Y2M3D`. `EventTime + P1D` is the same local time on the next day,
+                        and `EventTime + 24h` or `EventTime + 1d` is exactly 24 hours later. A period of days
+                        is compared with a duration as 24 hours a day, as in `Elapsed > P1D`, but months and
+                        years have no fixed length so can't be. A period and a duration don't add, so write
+                        `EventTime + P1D + 2h`.
 
-                        A date and time is written as `2024-07-03T09:00:00Z`, and a day as `2024-07-03`. With
-                        no offset they are in the time zone of the query. A day is a date, and becomes its
-                        midnight where a date and time is needed, as `toDateTime(2024-07-03)` makes it.
+                        A date and time is made from text, as `datetime('2024-07-03T09:00:00Z')`, and a day
+                        as `date('2024-07-03')` or `date(2024, 7, 3)`. With no offset they are in the time zone
+                        of the query. A day is a date, and becomes its midnight where a date and time is
+                        needed, as `toDateTime(date('2024-07-03'))` makes it. A duration and a period can
+                        also be made from numbers, as `duration(1, 30)` and `period(0, 1, -3)`.
                         """,
                 "eval ${1:variable_name} = ${2:value}\n$0");
         add(list, name(TokenType.EXPAND),
@@ -399,7 +402,7 @@ class Structures {
                         Put rows into windows of time, and group them by the window they are in, e.g.
                         ```stroomql
                         from Events
-                        window EventTime by 1d
+                        window EventTime by P1D
                         group by UserId
                         select windowStart() as Day, UserId, count() as Events
                         ```
@@ -416,22 +419,24 @@ class Structures {
 
                         Add `offset` to move where windows start, e.g.
                         ```stroomql
-                        window EventTime by 1d offset 6h
+                        window EventTime by P1D offset 6h
                         ```
                         Each day then runs from 06:00 to 06:00. Use a minus sign, as in `offset -2h`, to move
                         the start earlier.
 
-                        Sizes are a number and a unit: `ms`, `s`, `m` (minutes), `h`, `d`, `w`, `M` (months)
-                        or `y`. Days, weeks, months and years follow the calendar in your time zone, so `1d`
-                        is 23 or 25 hours long when the clocks change, weeks start on Monday and months on
-                        the 1st. `24h` is always 24 hours. `7d` is every seven days counted from 1 January
-                        1970, which is not the same as `1w`. A year can advance by months and a week by days,
-                        but months and years can't advance by weeks, days or less.
+                        A size is a period of one part, `P1D`, `P1W`, `P1M` or `P1Y`, or a duration of hours
+                        or less with one unit, such as `1h`, `30m` or `500ms`. Days, weeks, months and years
+                        follow the calendar in your time zone, so `P1D` is 23 or 25 hours long when the clocks
+                        change, weeks start on Monday and months on the 1st. `24h` is always 24 hours. `P7D`
+                        is every seven days counted from 1 January 1970, which is not the same as `P1W`. A
+                        year can advance by months and a week by days, but months and years can't advance by
+                        weeks, days or less. A duration of days or weeks, `1d` or `1w`, is not taken as a
+                        size.
 
                         Use `lag` and `lead` to compare a window with another one, e.g.
                         ```stroomql
                         from Events
-                        window EventTime by 1d
+                        window EventTime by P1D
                         eval Change = count() - lag(count(), 1)
                         group by UserId
                         select windowStart() as Day, UserId, count() as Events, Change
@@ -448,7 +453,7 @@ class Structures {
                         the window, or the end of the last window it reads with `lead`. It searches back
                         before the start of its time range as far as it needs to for the start of the
                         window and for the windows it reads with `lag`. Give each run a time range that
-                        follows on from the last one, such as `day() - 1d` to `day()` for a rule run
+                        follows on from the last one, such as `day() - P1D` to `day()` for a rule run
                         once a day. This needs a time range with a start, on the field of the window.
                         Without one, each run judges every window that has ended.
                         """,

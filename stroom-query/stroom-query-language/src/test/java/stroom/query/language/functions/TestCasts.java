@@ -82,10 +82,10 @@ class TestCasts {
             "toDateTime|string:2024-07-01T09:00:00|datetime 2024-07-01T09:00:00.000Z",
             "toDateTime|string:1719824400000|null",
             "toDuration|string:1h30m|duration 1h30m",
-            "toDuration|string:1.02:30:00|duration 1d2h30m",
+            "toDuration|string:1.02:30:00|null",
             "toDuration|string:1000|null",
             "toDuration|string:1M|null",
-            "toPeriod|string:1y2M|period P1Y2M",
+            "toPeriod|string:P1Y2M|period P1Y2M",
             "toPeriod|string:2h|null",
             "toIp|string:::ffff:10.0.0.1|ip 10.0.0.1",
             "toIp|string:fe80::1%eth0|null",
@@ -234,8 +234,8 @@ class TestCasts {
             "toDate(5)|A long can't be cast to a date",
             "toDate('')|'' can't be read as a date",
             "toDateTime(5)|A long is not a datetime",
-            "toPeriod('1d2h')|Use parseDuration",
-            "toDuration('1M')|is a period of months or years",
+            "toPeriod('1d2h')|is read by parseDuration()",
+            "toDuration('P1M')|so is a period and not a duration",
             "toLong(1h)|A duration is not a number"})
     void constantsThatCantBeCast(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression, ValNull.INSTANCE))

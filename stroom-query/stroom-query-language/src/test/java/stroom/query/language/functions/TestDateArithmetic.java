@@ -50,26 +50,26 @@ class TestDateArithmetic {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             // Periods are added on the local line. The clocks go forward on 31 March and back on 27 October 2024.
-            "2024-03-30T12:00:00Z + 1d|2024-03-31T11:00:00.000Z",
-            "2024-03-30T12:00:00Z + 24h|2024-03-31T12:00:00.000Z",
-            "2024-10-26T12:00:00+01:00 + 1w|2024-11-02T12:00:00.000Z",
-            "2024-01-31T09:00:00Z + 1M|2024-02-29T09:00:00.000Z",
-            "2024-02-29T09:00:00Z + 1y|2025-02-28T09:00:00.000Z",
-            "1M + 2024-01-31T09:00:00Z|2024-02-29T09:00:00.000Z",
-            "2024-03-31T09:00:00+01:00 - 1M|2024-02-29T09:00:00.000Z",
-            "2024-03-31T12:00:00+01:00 - 1d|2024-03-30T12:00:00.000Z",
+            "datetime('2024-03-30T12:00:00Z') + P1D|2024-03-31T11:00:00.000Z",
+            "datetime('2024-03-30T12:00:00Z') + 24h|2024-03-31T12:00:00.000Z",
+            "datetime('2024-10-26T12:00:00+01:00') + P1W|2024-11-02T12:00:00.000Z",
+            "datetime('2024-01-31T09:00:00Z') + P1M|2024-02-29T09:00:00.000Z",
+            "datetime('2024-02-29T09:00:00Z') + P1Y|2025-02-28T09:00:00.000Z",
+            "P1M + datetime('2024-01-31T09:00:00Z')|2024-02-29T09:00:00.000Z",
+            "datetime('2024-03-31T09:00:00+01:00') - P1M|2024-02-29T09:00:00.000Z",
+            "datetime('2024-03-31T12:00:00+01:00') - P1D|2024-03-30T12:00:00.000Z",
             // 01:30 doesn't happen on 31 March, so it moves forward by the hour that is skipped.
-            "2024-03-30T01:30:00Z + 1d|2024-03-31T01:30:00.000Z",
+            "datetime('2024-03-30T01:30:00Z') + P1D|2024-03-31T01:30:00.000Z",
             // Left to right.
-            "2024-01-30T09:00:00Z + 1M + 1d|2024-03-01T09:00:00.000Z",
-            "2024-01-30T09:00:00Z + 1d + 1M|2024-02-29T09:00:00.000Z",
-            "2024-01-31T09:00:00Z + 2 * 1M|2024-03-31T08:00:00.000Z",
-            "2024-01-31T09:00:00Z + 1M + 2h|2024-02-29T11:00:00.000Z",
+            "datetime('2024-01-30T09:00:00Z') + P1M + P1D|2024-03-01T09:00:00.000Z",
+            "datetime('2024-01-30T09:00:00Z') + P1D + P1M|2024-02-29T09:00:00.000Z",
+            "datetime('2024-01-31T09:00:00Z') + 2 * P1M|2024-03-31T08:00:00.000Z",
+            "datetime('2024-01-31T09:00:00Z') + P1M + 2h|2024-02-29T11:00:00.000Z",
             // Durations.
-            "2024-01-01T00:00:00Z + 90m|2024-01-01T01:30:00.000Z",
-            "90m + 2024-01-01T00:00:00Z|2024-01-01T01:30:00.000Z",
-            "2024-01-01T00:00:00Z - 90m|2023-12-31T22:30:00.000Z",
-            "sum(2024-03-30T12:00:00Z, 1d)|2024-03-31T11:00:00.000Z"})
+            "datetime('2024-01-01T00:00:00Z') + 90m|2024-01-01T01:30:00.000Z",
+            "90m + datetime('2024-01-01T00:00:00Z')|2024-01-01T01:30:00.000Z",
+            "datetime('2024-01-01T00:00:00Z') - 90m|2023-12-31T22:30:00.000Z",
+            "sum(datetime('2024-03-30T12:00:00Z'), P1D)|2024-03-31T11:00:00.000Z"})
     void datesWithAmounts(final String expression, final String expected) throws ParseException {
         assertThat(eval(expression))
                 .isEqualTo(ValDateTime.create(DateUtil.parseNormalDateTimeString(expected)));
@@ -77,8 +77,8 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "2024-01-02T00:00:00Z - 2024-01-01T12:00:00Z|43200000",
-            "2024-01-01T12:00:00Z - 2024-01-02T00:00:00Z|-43200000",
+            "datetime('2024-01-02T00:00:00Z') - datetime('2024-01-01T12:00:00Z')|43200000",
+            "datetime('2024-01-01T12:00:00Z') - datetime('2024-01-02T00:00:00Z')|-43200000",
             "1h + 30m|5400000",
             "1h - 30m|1800000",
             "1h * 1.5|5400000",
@@ -87,18 +87,18 @@ class TestDateArithmetic {
             "-(1h)|-3600000",
             "parseDuration('1m1s')|61000",
             "parseDuration('-12h')|-43200000",
-            "parseDuration('1d 2h 30m')|95400000",
+            "parseDuration('1d2h30m')|95400000",
             "max(1h, 25m)|3600000",
             "min(1h, 25m)|1500000",
-            "max(1d, 1w)|604800000",
+            "max(P1D, P1W)|604800000",
             "average(1h, 2h)|5400000",
-            "average(1d, 3d)|172800000",
+            "average(P1D, P3D)|172800000",
             "stDev(1h, 3h)|3600000",
-            "stDev(1d, 3d)|86400000",
+            "stDev(P1D, P3D)|86400000",
             "stDev(3h, 1h)|3600000",
             "stDev(2h, 0)|3600000",
             // Too many milliseconds for a double to be exact.
-            "parseDuration('315537897599999') % 10ms|9",
+            "315537897599999ms % 10ms|9",
             "100m % 1h|2400000",
             "-100m % 1h|-2400000",
             "100m % 1h % 25m|900000",
@@ -126,17 +126,17 @@ class TestDateArithmetic {
             // A whole double too large for a long is read exactly.
             "1ns * 1e19|PT10000000000S",
             "(1ns * 1e19) / 1e19|PT0.000000001S",
-            "2024-07-01T00:00:00.000000500Z - 2024-07-01T00:00:00Z|PT0.0000005S"})
+            "datetime('2024-07-01T00:00:00.000000500Z') - datetime('2024-07-01T00:00:00Z')|PT0.0000005S"})
     void durationsToTheNanosecond(final String expression, final String expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDuration.create(Duration.parse(expected)));
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "2024-07-01T00:00:00Z + 500us|2024-07-01T00:00:00.000500Z",
-            "2024-07-01T00:00:00Z - 1ns|2024-06-30T23:59:59.999999999Z",
-            "2024-07-01T00:00:00.000000500Z + 1M|2024-08-01T00:00:00.000000500Z",
-            "2024-07-01T00:00:00.000000500Z + 1d|2024-07-02T00:00:00.000000500Z"})
+            "datetime('2024-07-01T00:00:00Z') + 500us|2024-07-01T00:00:00.000500Z",
+            "datetime('2024-07-01T00:00:00Z') - 1ns|2024-06-30T23:59:59.999999999Z",
+            "datetime('2024-07-01T00:00:00.000000500Z') + P1M|2024-08-01T00:00:00.000000500Z",
+            "datetime('2024-07-01T00:00:00.000000500Z') + P1D|2024-07-02T00:00:00.000000500Z"})
     void datesToTheNanosecond(final String expression, final Instant expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDateTime.create(expected));
     }
@@ -145,49 +145,59 @@ class TestDateArithmetic {
     // refused when the expression is parsed.
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
-            "formatISODuration(1d)|formatISODuration() takes a duration, but is given a period",
-            "parseDuration(1d)|parseDuration() takes a string, but is given a period. Cast it, as in toString(x)",
+            "formatISODuration(P1D)|formatISODuration() takes a duration, but is given a period",
+            "parseDuration(P1D)|parseDuration() takes a string, but is given a period. Cast it, as in toString(x)",
             "parseDuration(61s)|parseDuration() takes a string, but is given a duration. Cast it, as in toString(x)",
             "parseISODuration(90m)|parseISODuration() takes a string, but is given a duration. Cast it, as in "
             + "toString(x)",
-            "2024-01-01T00:00:00Z * 2|'*' takes a number, a duration or a period as its 1st argument, but is given a "
+            "datetime('2024-01-01T00:00:00Z') * 2|'*' takes a number, a duration or a period as its 1st argument, "
+                + "but is given a "
             + "datetime",
-            "2024-01-01T00:00:00Z / 1h|'/' takes a number or a duration as its 1st argument, but is given a datetime",
-            "2024-01-01T00:00:00Z / 1d|'/' takes a number or a duration as its 1st argument, but is given a datetime",
-            "2024-01-01T00:00:00Z / 0|'/' takes a number or a duration as its 1st argument, but is given a datetime",
-            "2 / 2024-01-01T00:00:00Z|'/' takes a number or a duration as its 2nd argument, but is given a datetime",
-            "2024-01-01T00:00:00Z / 2024-01-01T00:00:00Z|'/' takes a number or a duration as its 1st argument, but is "
+            "datetime('2024-01-01T00:00:00Z') / 1h|'/' takes a number or a duration as its 1st argument, but is "
+                + "given a datetime",
+            "datetime('2024-01-01T00:00:00Z') / P1D|'/' takes a number or a duration as its 1st argument, but is "
+                + "given a datetime",
+            "datetime('2024-01-01T00:00:00Z') / 0|'/' takes a number or a duration as its 1st argument, but is given "
+                + "a datetime",
+            "2 / datetime('2024-01-01T00:00:00Z')|'/' takes a number or a duration as its 2nd argument, but is given "
+                + "a datetime",
+            "datetime('2024-01-01T00:00:00Z') / datetime('2024-01-01T00:00:00Z')|'/' takes a number or a duration as "
+                + "its 1st argument, but is "
             + "given a datetime",
-            "1M / 2|'/' takes a number or a duration as its 1st argument, but is given a period",
-            "1d / 2|'/' takes a number or a duration as its 1st argument, but is given a period",
-            "1y / 1M|'/' takes a number or a duration as its 1st argument, but is given a period",
-            "5 % 1M|'%' takes a number or a duration as its 2nd argument, but is given a period",
-            "1M % 5|'%' takes a number or a duration as its 1st argument, but is given a period",
-            "1M % 1h|'%' takes a number or a duration as its 1st argument, but is given a period",
-            "1h % 1M|'%' takes a number or a duration as its 2nd argument, but is given a period",
-            "round(1d)|round() takes a number, a duration, a date or a datetime, but is given a period",
-            "formatDuration(1M)|formatDuration() takes a duration, but is given a period",
-            "formatISODuration(1y)|formatISODuration() takes a duration, but is given a period",
-            "parseISODuration(1M)|parseISODuration() takes a string, but is given a period. Cast it, as in toString(x)",
-            "1d - 'soon'|'-' takes a number, a date, a datetime, a duration or a period as its 2nd argument, but is "
+            "P1M / 2|'/' takes a number or a duration as its 1st argument, but is given a period",
+            "P1D / 2|'/' takes a number or a duration as its 1st argument, but is given a period",
+            "P1Y / P1M|'/' takes a number or a duration as its 1st argument, but is given a period",
+            "5 % P1M|'%' takes a number or a duration as its 2nd argument, but is given a period",
+            "P1M % 5|'%' takes a number or a duration as its 1st argument, but is given a period",
+            "P1M % 1h|'%' takes a number or a duration as its 1st argument, but is given a period",
+            "1h % P1M|'%' takes a number or a duration as its 2nd argument, but is given a period",
+            "round(P1D)|round() takes a number, a duration, a date or a datetime, but is given a period",
+            "formatDuration(P1M)|formatDuration() takes a duration, but is given a period",
+            "formatISODuration(P1Y)|formatISODuration() takes a duration, but is given a period",
+            "parseISODuration(P1M)|parseISODuration() takes a string, but is given a period. Cast it, as in "
+                + "toString(x)",
+            "P1D - 'soon'|'-' takes a number, a date, a datetime, a duration or a period as its 2nd argument, but is "
             + "given a string. Cast it, as in toDouble(x)",
-            "'5' * 1d|'*' takes a number, a duration or a period as its 1st argument, but is given a string. Cast it, "
+            "'5' * P1D|'*' takes a number, a duration or a period as its 1st argument, but is given a string. Cast it, "
             + "as in toDouble(x)",
             "1h / '2'|'/' takes a number or a duration as its 2nd argument, but is given a string. Cast it, as in "
             + "toDouble(x)",
             "1h % '2'|'%' takes a number or a duration as its 2nd argument, but is given a string. Cast it, as in "
             + "toDouble(x)",
-            "2024-01-01T00:00:00Z / 1000|'/' takes a number or a duration as its 1st argument, but is given a datetime",
-            "1d / 1h|'/' takes a number or a duration as its 1st argument, but is given a period",
-            "36h / 1d|'/' takes a number or a duration as its 2nd argument, but is given a period",
-            "1h % 2024-01-01T00:00:00Z|'%' takes a number or a duration as its 2nd argument, but is given a datetime",
-            "1970-01-01T01:40:00Z % 1h|'%' takes a number or a duration as its 1st argument, but is given a datetime",
-            "25h % 1d|'%' takes a number or a duration as its 2nd argument, but is given a period",
-            "3d % 2d|'%' takes a number or a duration as its 1st argument, but is given a period",
-            "2024-01-01T00:00:00Z ^ 2|'^' takes a number as its 1st argument, but is given a datetime",
+            "datetime('2024-01-01T00:00:00Z') / 1000|'/' takes a number or a duration as its 1st argument, but is "
+                + "given a datetime",
+            "P1D / 1h|'/' takes a number or a duration as its 1st argument, but is given a period",
+            "36h / P1D|'/' takes a number or a duration as its 2nd argument, but is given a period",
+            "1h % datetime('2024-01-01T00:00:00Z')|'%' takes a number or a duration as its 2nd argument, but is "
+                + "given a datetime",
+            "datetime('1970-01-01T01:40:00Z') % 1h|'%' takes a number or a duration as its 1st argument, but is "
+                + "given a datetime",
+            "25h % P1D|'%' takes a number or a duration as its 2nd argument, but is given a period",
+            "P3D % P2D|'%' takes a number or a duration as its 1st argument, but is given a period",
+            "datetime('2024-01-01T00:00:00Z') ^ 2|'^' takes a number as its 1st argument, but is given a datetime",
             "1h ^ 2|'^' takes a number as its 1st argument, but is given a duration",
-            "1d ^ 2|'^' takes a number as its 1st argument, but is given a period",
-            "power(2, 1d)|power() takes a number as its 2nd argument, but is given a period"})
+            "P1D ^ 2|'^' takes a number as its 1st argument, but is given a period",
+            "power(2, P1D)|power() takes a number as its 2nd argument, but is given a period"})
     void refusedForTheirTypes(final String expression, final String message) {
         assertThatThrownBy(() -> TestCalculator.evalTyped(expression))
                 .isInstanceOf(TokenException.class)
@@ -201,12 +211,12 @@ class TestDateArithmetic {
             "toLong(-1500us)|A duration is not a number. Divide it by a unit",
             "toDouble(1h)|A duration is not a number",
             "toInteger(1h)|A duration is not a number",
-            "toLong(2024-01-01T00:00:00Z)|A datetime is not a number. Use toEpoch",
-            "toDouble(2024-01-01T00:00:00Z)|A datetime is not a number",
-            "toLong(1d)|A period is not a number. Make a period of days a duration",
-            "toLong(1M)|one of months or years has no fixed length",
-            "toDouble(1M)|A period is not a number",
-            "toInteger(1d)|A period is not a number"})
+            "toLong(datetime('2024-01-01T00:00:00Z'))|A datetime is not a number. Use toEpoch",
+            "toDouble(datetime('2024-01-01T00:00:00Z'))|A datetime is not a number",
+            "toLong(P1D)|A period is not a number. Make a period of days a duration",
+            "toLong(P1M)|one of months or years has no fixed length",
+            "toDouble(P1M)|A period is not a number",
+            "toInteger(P1D)|A period is not a number"})
     void notANumber(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)
@@ -216,13 +226,13 @@ class TestDateArithmetic {
     // A duration and a period aren't of one type, so max() and min() of them are refused.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "min(90m, 1d)|The values that min() gives must be of one type, but are a duration and a period",
-            "max(90m, 1d)|The values that max() gives must be of one type, but are a duration and a period",
-            "max(1M, 1000h)|must be of one type",
-            "min(1000h, 1M)|must be of one type",
-            "min(1M, 1d, 1h)|must be of one type",
-            "min(1h, 1d, 1M)|must be of one type",
-            "max(1h, 1d, 1y)|must be of one type"})
+            "min(90m, P1D)|The values that min() gives must be of one type, but are a duration and a period",
+            "max(90m, P1D)|The values that max() gives must be of one type, but are a duration and a period",
+            "max(P1M, 1000h)|must be of one type",
+            "min(1000h, P1M)|must be of one type",
+            "min(P1M, P1D, 1h)|must be of one type",
+            "min(1h, P1D, P1M)|must be of one type",
+            "max(1h, P1D, P1Y)|must be of one type"})
     void durationsAndPeriodsAreNotOneType(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)
@@ -233,8 +243,8 @@ class TestDateArithmetic {
     @CsvSource(delimiter = '|', value = {
             "-1500us / 1ms|-1.5",
             "1h / 1s|3600",
-            "toEpoch(2024-01-01T00:00:00Z, 's')|1704067200",
-            "toDuration(36d) / 24h|36"})
+            "toEpoch(datetime('2024-01-01T00:00:00Z'), 's')|1704067200",
+            "toDuration(P36D) / 24h|36"})
     void madeNumbersByTheirUnit(final String expression, final double expected) throws ParseException {
         assertThat(eval(expression).toDouble()).isEqualTo(expected);
     }
@@ -243,25 +253,25 @@ class TestDateArithmetic {
     // calendar, so is not mixed with a duration, as the record says.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "2024-01-01T00:00:00Z + 1000|as a number has no unit",
+            "datetime('2024-01-01T00:00:00Z') + 1000|as a number has no unit",
             "1000 + 1h|as a number has no unit",
             "1h + 1000|as a number has no unit",
             "1h - 1000|as a number has no unit",
             "1000 - 1h|as a number has no unit",
-            "1d + 5|as a number has no unit",
+            "P1D + 5|as a number has no unit",
             "1h + 1.6|as a number has no unit",
             "average(1h, 1000)|as a number has no unit",
             "1000 / 1s|Can't divide a long by a duration",
-            "1d + 2h|Can't mix a duration and a period",
-            "2h + 1d|Can't mix a duration and a period",
-            "1w - 1h|Can't mix a duration and a period",
-            "1h - 1d|Can't mix a duration and a period",
-            "average(1d, 2h)|Can't mix a duration and a period",
+            "P1D + 2h|Can't mix a duration and a period",
+            "2h + P1D|Can't mix a duration and a period",
+            "P1W - 1h|Can't mix a duration and a period",
+            "1h - P1D|Can't mix a duration and a period",
+            "average(P1D, 2h)|Can't mix a duration and a period",
             "5000 % 3s|Both must be durations",
             "100m % 60000|Both must be durations",
             "10ms % 2.5|Both must be durations",
-            "average(2024-01-01T00:00:00Z, 1h)|Can't average a datetime and a duration",
-            "average(1h, 2024-01-01T00:00:00Z)|Can't average a datetime and a duration"})
+            "average(datetime('2024-01-01T00:00:00Z'), 1h)|Can't average a datetime and a duration",
+            "average(1h, datetime('2024-01-01T00:00:00Z'))|Can't average a datetime and a duration"})
     void mixedTypesAreRefused(final String expression, final String message) throws ParseException {
         assertRefusedOrError(expression, message);
     }
@@ -270,31 +280,31 @@ class TestDateArithmetic {
     // they aren't amounts. The variance of durations is a number of milliseconds squared.
     @Test
     void totalsOfDatetimes() throws ParseException {
-        assertThat(eval("average(1970-01-01T00:00:01Z, 1970-01-01T00:00:02Z)"))
+        assertThat(eval("average(datetime('1970-01-01T00:00:01Z'), datetime('1970-01-01T00:00:02Z'))"))
                 .isEqualTo(ValDateTime.create(Instant.parse("1970-01-01T00:00:01.500Z")));
-        assertThat(eval("average(2024-01-01T00:00:00Z, 2024-01-01T00:00:00.000000001Z, "
-                        + "2024-01-01T00:00:00.000000002Z)"))
+        assertThat(eval("average(datetime('2024-01-01T00:00:00Z'), datetime('2024-01-01T00:00:00.000000001Z'), "
+                        + "datetime('2024-01-01T00:00:00.000000002Z'))"))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00.000000001Z")));
-        assertThatThrownBy(() -> eval("stDev(1970-01-01T00:00:01Z, 1970-01-01T00:00:03Z)"))
+        assertThatThrownBy(() -> eval("stDev(datetime('1970-01-01T00:00:01Z'), datetime('1970-01-01T00:00:03Z'))"))
                 .hasMessageContaining("stDev() takes a number, a duration or a period as its 1st argument, but is "
                                       + "given a datetime");
         assertThat(eval("variance(1s, 3s)")).isEqualTo(ValDouble.create(1_000_000));
         // A period of days is as many 24 hours.
-        assertThat(eval("variance(1d, 3d)")).isEqualTo(ValDouble.create(86_400_000.0 * 86_400_000.0));
-        assertThat(eval("sum(1970-01-01T00:00:01Z, 1970-01-01T00:00:02Z)").toString())
+        assertThat(eval("variance(P1D, P3D)")).isEqualTo(ValDouble.create(86_400_000.0 * 86_400_000.0));
+        assertThat(eval("sum(datetime('1970-01-01T00:00:01Z'), datetime('1970-01-01T00:00:02Z'))").toString())
                 .contains("Can't add a date to a date");
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "1y + 2M + 3d|1|2|3",
-            "1y - 2M|1|-2|0",
-            "1w + 1d|0|0|8",
-            "3 * 1M|0|3|0",
-            "1M * 3|0|3|0",
-            "1d * 2|0|0|2",
-            "-1M|0|-1|0",
-            "-(1y + 1d)|-1|0|-1"})
+            "P1Y + P2M + P3D|1|2|3",
+            "P1Y - P2M|1|-2|0",
+            "P1W + P1D|0|0|8",
+            "3 * P1M|0|3|0",
+            "P1M * 3|0|3|0",
+            "P1D * 2|0|0|2",
+            "-P1M|0|-1|0",
+            "-(P1Y + P1D)|-1|0|-1"})
     void periods(final String expression, final int years, final int months, final int days) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValPeriod.create(years, months, days));
     }
@@ -313,92 +323,95 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "2024-01-01T00:00:00Z + 2024-01-01T00:00:00Z|Can't add a date to a date",
-            "1h - 2024-01-01T00:00:00Z|Can't subtract a date from a duration",
-            "1M - 2024-01-01T00:00:00Z|Can't subtract a date from a period",
-            "1M + 1h|Can't mix a duration and a period",
-            "1h - 1y|Can't mix a duration and a period",
-            "1M + 5|as a number has no unit",
+            "datetime('2024-01-01T00:00:00Z') + datetime('2024-01-01T00:00:00Z')|Can't add a date to a date",
+            "1h - datetime('2024-01-01T00:00:00Z')|Can't subtract a date from a duration",
+            "P1M - datetime('2024-01-01T00:00:00Z')|Can't subtract a date from a period",
+            "P1M + 1h|Can't mix a duration and a period",
+            "1h - P1Y|Can't mix a duration and a period",
+            "P1M + 5|as a number has no unit",
             "1h * 1h|Can't multiply a duration by a duration",
-            "1h * 1d|Can't multiply a duration by a period",
-            "1M * 1.5|only be multiplied by a whole number",
-            "1M * 3000000000|too long",
+            "1h * P1D|Can't multiply a duration by a period",
+            "P1M * 1.5|only be multiplied by a whole number",
+            "P1M * 3000000000|too long",
             "1h / 0|is not a number",
             "1h * 10000000000000|is longer than any two datetimes are apart",
             "1h % 0|Both must be durations",
-            "1h % 0h|Result of 1h % 0ms is not a number",
+            "1h % 0h|Result of 1h % 0s is not a number",
             "1h / 0|Result of 1h / 0 is not a number",
             "5 % 0|Can't divide by zero",
-            "1d > '1M'|A period has no order",
-            "1h = 1M|A period of months or years has no fixed length",
-            "1M > 1h|A period has no order",
-            "1M < 31d|A period has no order",
-            "1y <= 12M|A period has no order",
-            "1y >= 1y|A period has no order",
-            "1d < 1M|A period has no order",
-            "1M < 'foo'|A period has no order",
-            "1M = 5|Can't compare a period and a long",
-            "2024-01-01T00:00:00Z = 1d|Can't compare a datetime and a period",
-            "1M != 5|Can't compare a period and a long",
-            "2024-01-01T00:00:00Z < 1d|A period has no order",
+            "P1D > 'P1M'|A period has no order",
+            "1h = P1M|A period of months or years has no fixed length",
+            "P1M > 1h|A period has no order",
+            "P1M < P31D|A period has no order",
+            "P1Y <= P12M|A period has no order",
+            "P1Y >= P1Y|A period has no order",
+            "P1D < P1M|A period has no order",
+            "P1M < 'foo'|A period has no order",
+            "P1M = 5|Can't compare a period and a long",
+            "datetime('2024-01-01T00:00:00Z') = P1D|Can't compare a datetime and a period",
+            "P1M != 5|Can't compare a period and a long",
+            "datetime('2024-01-01T00:00:00Z') < P1D|A period has no order",
             "parseDuration(parsePeriod('P1M'))|parseDuration() takes a string, but is given a period",
-            "average(parsePeriod('P1M'), 1y)|Can't average a period",
-            "max(1M)|A period of months or years can't be compared",
-            "max(1y, 1y)|A period of months or years can't be compared",
-            "inRange(1d, 1h, 1M)|A period has no order",
-            "inRange(12M, 1y, 2y)|A period has no order",
-            "inRange(2024-01-01T00:00:00Z, 1d, 7d)|A period has no order",
-            "inRange(1M, 1h, 2h)|A period has no order",
-            "inRange(1h, 1m, 1M)|A period of months or years has no fixed length",
-            "inRange(2024-07-03T10:00:00Z, '2024-07-01', '2024-07-31')|Can't compare a datetime and a string",
+            "average(parsePeriod('P1M'), P1Y)|Can't average a period",
+            "max(P1M)|A period of months or years can't be compared",
+            "max(P1Y, P1Y)|A period of months or years can't be compared",
+            "inRange(P1D, 1h, P1M)|A period has no order",
+            "inRange(P12M, P1Y, P2Y)|A period has no order",
+            "inRange(datetime('2024-01-01T00:00:00Z'), P1D, P7D)|A period has no order",
+            "inRange(P1M, 1h, 2h)|A period has no order",
+            "inRange(1h, 1m, P1M)|A period of months or years has no fixed length",
+            "inRange(datetime('2024-07-03T10:00:00Z'), '2024-07-01', '2024-07-31')|Can't compare a datetime and a "
+                + "string",
             "inRange(1h, 'now', '2h')|Can't compare a duration and a string",
             "inRange(true(), '0', '2')|A value of type boolean has no order",
             // Two periods have no order, even of days.
-            "1d < 1w|A period has no order",
-            "1M < ${field}|A period has no order",
+            "P1D < P1W|A period has no order",
+            "P1M < ${field}|A period has no order",
             // Text is only read as a datetime or a duration by a cast.
-            "inRange(2024-07-03T10:00:00Z, '2024-07-03T09:00:00Z', '2024-07-03T12:00:00+01:00')|Can't compare a "
+            "inRange(datetime('2024-07-03T10:00:00Z'), '2024-07-03T09:00:00Z', '2024-07-03T12:00:00+01:00')|Can't "
+                + "compare a "
             + "datetime and a string",
-            "inRange('2024-07-03T10:00:00Z', 2024-07-03T10:00:00Z, 2024-07-03T11:00:00Z)|Can't compare a string "
+            "inRange('2024-07-03T10:00:00Z', datetime('2024-07-03T10:00:00Z'), "
+                + "datetime('2024-07-03T11:00:00Z'))|Can't compare a string "
             + "and a datetime",
             "inRange(90m, '1h', '2h')|Can't compare a duration and a string",
-            "inRange('90m', 1h, 1d)|Can't compare a string and a duration",
+            "inRange('90m', 1h, P1D)|Can't compare a string and a duration",
             "inRange(10, '9', '11')|Can't compare a long and a string",
             "formatDuration(parsePeriod('P1M'))|but is given a period. Cast it, as in toDuration(x)",
             "formatISODuration(parsePeriod('P1Y'))|but is given a period. Cast it, as in toDuration(x)",
-            "parseDuration('106751991167d8h')|is too long"})
+            "parseDuration('106751991167d8h')|is out of range"})
     void errors(final String expression, final String message) throws ParseException {
         assertRefusedOrError(expression, message);
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "25h > toDuration(1d)|true",
-            "24h = toDuration(1d)|true",
-            "toDuration(1d) >= 25h|false",
-            "1w = 7d|true",
-            "1y = 12M|true",
-            "1y = 1y|true",
-            "1y != 12M|false",
-            "toDuration(1d) < toDuration(1w)|true",
-            "toDuration(1w) <= toDuration(7d)|true",
-            "inRange(2h, 1h, toDuration(1d))|true",
-            "inRange(toDuration(2d), 1h, toDuration(1d))|false",
-            "inRange(toDuration(2d), toDuration(1d), toDuration(1w))|true",
+            "25h > toDuration(P1D)|true",
+            "24h = toDuration(P1D)|true",
+            "toDuration(P1D) >= 25h|false",
+            "P1W = P7D|true",
+            "P1Y = P12M|true",
+            "P1Y = P1Y|true",
+            "P1Y != P12M|false",
+            "toDuration(P1D) < toDuration(P1W)|true",
+            "toDuration(P1W) <= toDuration(P7D)|true",
+            "inRange(2h, 1h, toDuration(P1D))|true",
+            "inRange(toDuration(P2D), 1h, toDuration(P1D))|false",
+            "inRange(toDuration(P2D), toDuration(P1D), toDuration(P1W))|true",
             // A period of days is compared with a duration as 24 hours a day.
-            "25h > 1d|true",
-            "24h = 1d|true",
-            "1d != 24h|false",
-            "1w = 168h|true",
-            "1d <= 23h|false",
-            "inRange(2h, 1h, 1d)|true",
-            "1h in (1d, 60m)|true",
-            "24h is distinct from 1d|false",
+            "25h > P1D|true",
+            "24h = P1D|true",
+            "P1D != 24h|false",
+            "P1W = 168h|true",
+            "P1D <= 23h|false",
+            "inRange(2h, 1h, P1D)|true",
+            "1h in (P1D, 60m)|true",
+            "24h is distinct from P1D|false",
             // Two texts are only text.
             "equals('1M', 'P1M')|false",
-            "inRange(2024-07-03T10:00:00Z, toDateTime('2024-07-03T09:00:00Z'), "
+            "inRange(datetime('2024-07-03T10:00:00Z'), toDateTime('2024-07-03T09:00:00Z'), "
             + "toDateTime('2024-07-03T12:00:00+01:00'))|true",
-            "inRange(2024-07-03T10:00:00Z, toDateTime('2024-07-03T09:00:00Z'), "
+            "inRange(datetime('2024-07-03T10:00:00Z'), toDateTime('2024-07-03T09:00:00Z'), "
             + "toDateTime('2024-07-03T10:30:00+01:00'))|false",
             // Text is compared as text, by its code points, however it looks.
             "inRange('2024-07-03T10:00:00Z', '2024-07-03T09:00:00Z', '2024-07-03T10:00:00Z')|true",
@@ -417,17 +430,17 @@ class TestDateArithmetic {
     // A comparison with a blank is null.
     @Test
     void periodsCompareWithABlankAsNull() throws ParseException {
-        assertThat(eval("1M = ${field}")).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("P1M = ${field}")).isEqualTo(ValNull.INSTANCE);
     }
 
     /// A period of days is compared with a duration, and a period with anything else is refused without the advice
     /// to make it a duration, which wouldn't help.
     @Test
     void theAdviceToCastAPeriodIsOnlyForADuration() {
-        assertThatThrownBy(() -> eval("5 = 1d"))
+        assertThatThrownBy(() -> eval("5 = P1D"))
                 .hasMessageContaining("Can't compare a long and a period")
                 .hasMessageNotContaining("toDuration");
-        assertThatThrownBy(() -> eval("2024-01-01T00:00:00Z = 1d"))
+        assertThatThrownBy(() -> eval("datetime('2024-01-01T00:00:00Z') = P1D"))
                 .hasMessageContaining("Can't compare a datetime and a period")
                 .hasMessageNotContaining("toDuration");
     }
@@ -453,11 +466,11 @@ class TestDateArithmetic {
     // Text is only read as a period by a cast, and a number has no unit, so neither is compared with a period.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "86400000 = 1d|Can't compare a long and a period",
-            "1M = '1M'|Can't compare a period and a string. Cast the text, as in toPeriod(x)",
-            "equals('1M', 1M)|Can't compare a string and a period",
-            "1d = '25h'|Can't compare a period and a string",
-            "notEquals('2d', 1d)|Can't compare a string and a period"})
+            "86400000 = P1D|Can't compare a long and a period",
+            "P1M = 'P1M'|Can't compare a period and a string. Cast the text, as in toPeriod(x)",
+            "equals('P1M', P1M)|Can't compare a string and a period",
+            "P1D = '25h'|Can't compare a period and a string",
+            "notEquals('2d', P1D)|Can't compare a string and a period"})
     void textAndNumbersAreNotComparedWithPeriods(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)
@@ -466,13 +479,13 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "round(2024-01-01T00:00:00.123Z)|datetime",
-            "floor(2024-01-01T00:00:00.123Z)|datetime",
+            "round(datetime('2024-01-01T00:00:00.123Z'))|datetime",
+            "floor(datetime('2024-01-01T00:00:00.123Z'))|datetime",
             "ceiling(1h)|duration",
             "round(1.5)|double",
-            "1d|period",
+            "P1D|period",
             "negate(1h)|duration",
-            "toLong(toDuration(1d) / 24h)|long",
+            "toLong(toDuration(P1D) / 24h)|long",
             "average(1h)|duration",
             "stDev(1h)|duration",
             "100m % 1h|duration"})
@@ -484,13 +497,13 @@ class TestDateArithmetic {
     void fieldsAreWorkedOutAsConstantsAre() throws ParseException {
         final Val date = ValDateTime.create(DateUtil.parseNormalDateTimeString("2024-03-30T12:00:00Z"));
 
-        assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, "${field} + 1d", date))
+        assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, "${field} + P1D", date))
                 .isEqualTo(ValDateTime.create(DateUtil.parseNormalDateTimeString("2024-03-31T11:00:00Z")));
-        assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.NO_SETTINGS, "${field} + 1d", date))
+        assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.NO_SETTINGS, "${field} + P1D", date))
                 .isEqualTo(ValDateTime.create(DateUtil.parseNormalDateTimeString("2024-03-31T12:00:00Z")));
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.LONDON, "${field} + 1M", ValDuration.create(1)).type()).isEqualTo(Type.ERR);
-        assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, "${field} - 1M", ValNull.INSTANCE))
+                DateFunctionTestUtil.LONDON, "${field} + P1M", ValDuration.create(1)).type()).isEqualTo(Type.ERR);
+        assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, "${field} - P1M", ValNull.INSTANCE))
                 .isEqualTo(ValNull.INSTANCE);
     }
 
@@ -498,27 +511,27 @@ class TestDateArithmetic {
     @CsvSource(delimiter = '|', value = {
             "formatISODuration(61s)|PT1M1S",
             "formatDuration(90m)|1.5h",
-            "concat(2024-01-01T00:01:01Z - 2024-01-01T00:00:00Z, '')|1m1s",
-            "concat(2024-01-01T00:00:00Z - 2024-01-01T12:00:00Z, '')|-12h"})
+            "concat(datetime('2024-01-01T00:01:01Z') - datetime('2024-01-01T00:00:00Z'), '')|1m1s",
+            "concat(datetime('2024-01-01T00:00:00Z') - datetime('2024-01-01T12:00:00Z'), '')|-12h"})
     void durationText(final String expression, final String expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValString.create(expected));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "${field} + 1M", "${field} + 1h", "1M + ${field}", "1h + ${field}", "${field} - 1M", "${field} - 1h"})
+            "${field} + P1M", "${field} + 1h", "P1M + ${field}", "1h + ${field}", "${field} - P1M", "${field} - 1h"})
     void nothingIsMadeFromABlank(final String expression) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValNull.INSTANCE);
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
-            "true() + 1d|'+' takes a number, a string, a date, a datetime, a duration, a period or a list as its 1st "
+            "true() + P1D|'+' takes a number, a string, a date, a datetime, a duration, a period or a list as its 1st "
             + "argument, but is given a boolean",
-            "1d + true()|but is given a boolean",
+            "P1D + true()|but is given a boolean",
             "true() * 1h|but is given a boolean",
             "sum(1h, true())|but is given a boolean",
-            "sum(1d, true())|but is given a boolean"})
+            "sum(P1D, true())|but is given a boolean"})
     void valuesThatAreNotNumbers(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)
@@ -528,9 +541,9 @@ class TestDateArithmetic {
     // A field of type any is checked when the query runs, and a null of a row is null.
     @Test
     void theFirstValueThatIsNotANumberDecidesTheResult() throws ParseException {
-        assertThat(eval("1d + ${field} + 1d")).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("add(1d, ${field}, 1d)")).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("sum(1d, ${field}, 1d)")).isEqualTo(ValPeriod.create(0, 0, 2));
+        assertThat(eval("P1D + ${field} + P1D")).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("add(P1D, ${field}, P1D)")).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("sum(P1D, ${field}, P1D)")).isEqualTo(ValPeriod.create(0, 0, 2));
     }
 
     // As an average is, by way of a total.
@@ -538,18 +551,18 @@ class TestDateArithmetic {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             // Left to right.
-            "2024-03-30T12:00:00Z - 1d + 2h|2024-03-29T14:00:00.000Z",
-            "2024-03-31T12:00:00+01:00 - 1h + 1d - 2h|2024-04-01T08:00:00.000Z",
-            "2024-03-31T09:00:00+01:00 - 1M + 1M|2024-03-29T09:00:00.000Z",
-            "2024-01-01T00:00:00Z + 3h / 2 * 4|2024-01-01T06:00:00.000Z",
-            "2024-01-01T00:00:00Z + 100m % 1h * 2|2024-01-01T01:20:00.000Z",
+            "datetime('2024-03-30T12:00:00Z') - P1D + 2h|2024-03-29T14:00:00.000Z",
+            "datetime('2024-03-31T12:00:00+01:00') - 1h + P1D - 2h|2024-04-01T08:00:00.000Z",
+            "datetime('2024-03-31T09:00:00+01:00') - P1M + P1M|2024-03-29T09:00:00.000Z",
+            "datetime('2024-01-01T00:00:00Z') + 3h / 2 * 4|2024-01-01T06:00:00.000Z",
+            "datetime('2024-01-01T00:00:00Z') + 100m % 1h * 2|2024-01-01T01:20:00.000Z",
             // Exponents.
-            "2024-01-01T00:00:00Z + 1e3 * 1ms|2024-01-01T00:00:01.000Z",
-            "2024-01-01T00:00:00Z + 1E-3 * 1h|2024-01-01T00:00:03.600Z",
-            "2024-01-01T00:00:00Z - 1.5e3 * 1s|2023-12-31T23:35:00.000Z",
-            "2024-01-01T00:00:00-01+1e0 * 1h|2024-01-01T02:00:00.000Z",
-            "2024-01-01T00:00:00+0100-1e1 * 1s|2023-12-31T22:59:50.000Z",
-            "2024-01-01T00:00:00Z+1e2 * 1d|2024-04-09T23:00:00.000Z"})
+            "datetime('2024-01-01T00:00:00Z') + 1e3 * 1ms|2024-01-01T00:00:01.000Z",
+            "datetime('2024-01-01T00:00:00Z') + 1E-3 * 1h|2024-01-01T00:00:03.600Z",
+            "datetime('2024-01-01T00:00:00Z') - 1.5e3 * 1s|2023-12-31T23:35:00.000Z",
+            "datetime('2024-01-01T00:00:00-01')+1e0 * 1h|2024-01-01T02:00:00.000Z",
+            "datetime('2024-01-01T00:00:00+0100')-1e1 * 1s|2023-12-31T22:59:50.000Z",
+            "datetime('2024-01-01T00:00:00Z')+1e2 * P1D|2024-04-09T23:00:00.000Z"})
     void orderAndExponents(final String expression, final String expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDateTime.create(DateUtil.parseNormalDateTimeString(expected)));
     }
@@ -557,9 +570,9 @@ class TestDateArithmetic {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "(1h < 2h) = true()|true",
-            "(toDuration(1d) = 24h) = true()|true",
+            "(toDuration(P1D) = 24h) = true()|true",
             "(1h = 2h) = false()|true",
-            "(2024-01-01T00:00:00Z < 2024-01-02T00:00:00Z) != false()|true"})
+            "(datetime('2024-01-01T00:00:00Z') < datetime('2024-01-02T00:00:00Z')) != false()|true"})
     void chainedComparisons(final String expression, final boolean expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValBoolean.create(expected));
     }
@@ -761,10 +774,11 @@ class TestDateArithmetic {
     @CsvSource(delimiter = '|', value = {
             "1ms = 1.9|Can't compare a duration and a double. Make a number a duration with its unit, as in x * 1ms",
             "1500us > 1|Can't compare a duration and a long",
-            "1d = 86400000|Can't compare a period and a long",
-            "2024-01-01T00:00:00Z > 1704067199999.5|Can't compare a datetime and a double. Make a number a datetime "
+            "P1D = 86400000|Can't compare a period and a long",
+            "datetime('2024-01-01T00:00:00Z') > 1704067199999.5|Can't compare a datetime and a double. Make a number "
+                + "a datetime "
             + "with its unit, as in fromEpoch(x, 'ms')",
-            "2024-01-01T00:00:00.000500Z = 1704067200000.5|Can't compare a datetime and a double"})
+            "datetime('2024-01-01T00:00:00.000500Z') = 1704067200000.5|Can't compare a datetime and a double"})
     void notComparedWithNumbers(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)

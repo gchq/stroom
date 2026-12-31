@@ -77,9 +77,6 @@ class TestUserGuideExamples {
     // The examples that don't compile yet: a piece of the text of each, the stage of the plan that builds its rule,
     // the rule, and a part of the message that the example is refused with today.
     private static final List<NotDue> NOT_DUE = List.of(
-            new NotDue("window EventTime by P1D", 12, "A window whose size is a period",
-                    "Expected the size of the window as a duration"),
-            new NotDue("date('2024-07-01')", 12, "date() and datetime()", "Unknown function 'date'"),
             new NotDue("startOfDay()", 15, "startOfDay()", "Unknown function 'startOfDay'"),
             new NotDue("floorClock(", 15, "floorClock()", "Unknown function 'floorClock'"),
             new NotDue("formatDuration(Elapsed, '{h} hours, {m} minutes')", 16, "Patterns with placeholders",

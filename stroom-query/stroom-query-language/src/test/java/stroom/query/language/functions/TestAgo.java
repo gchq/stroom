@@ -44,17 +44,17 @@ class TestAgo {
             // Now is 12:00 in London, an hour after which the clocks went forward.
             "ago(2h)|2024-03-31T09:00:00Z",
             "ago(24h)|2024-03-30T11:00:00Z",
-            "ago(1d)|2024-03-30T12:00:00Z",
-            "ago(1M)|2024-02-29T12:00:00Z",
+            "ago(P1D)|2024-03-30T12:00:00Z",
+            "ago(P1M)|2024-02-29T12:00:00Z",
             "ago(-1h)|2024-03-31T12:00:00Z",
             "ago(1h + 30m)|2024-03-31T09:30:00Z",
-            "ago(3M)|2023-12-31T12:00:00Z",
+            "ago(P3M)|2023-12-31T12:00:00Z",
             "ago(-1d)|2024-04-01T11:00:00Z",
-            "ago(-1M)|2024-04-30T11:00:00Z",
+            "ago(-P1M)|2024-04-30T11:00:00Z",
             // Text is cast, as it is only read as a duration or a period by a cast.
             "ago(toDuration('PT2H'))|2024-03-31T09:00:00Z",
             "ago(toDuration('1d'))|2024-03-30T11:00:00Z",
-            "ago(toPeriod('1d'))|2024-03-30T12:00:00Z",
+            "ago(toPeriod('P1D'))|2024-03-30T12:00:00Z",
             "ago(toPeriod('-P1M'))|2024-04-30T11:00:00Z"})
     void times(final String expression, final Instant expected) throws ParseException {
         final ValDateTime date = ValDateTime.create(expected.toEpochMilli());
@@ -63,7 +63,7 @@ class TestAgo {
 
     @Test
     void sameAsSubtractingFromNow() throws ParseException {
-        for (final String amount : new String[]{"1d", "2h", "3M", "1y"}) {
+        for (final String amount : new String[]{"1d", "2h", "P3M", "P1Y"}) {
             assertThat(DateFunctionTestUtil.eval(CONTEXT, "ago(" + amount + ")", ValNull.INSTANCE))
                     .isEqualTo(DateFunctionTestUtil.eval(CONTEXT, "now() - " + amount, ValNull.INSTANCE));
         }
@@ -103,11 +103,11 @@ class TestAgo {
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "ago(5)|ago() takes a duration or a period, but is given a long",
-            "ago(2024-01-01T00:00:00Z)|ago() takes a duration or a period, but is given a datetime",
+            "ago(datetime('2024-01-01T00:00:00Z'))|ago() takes a duration or a period, but is given a datetime",
             "ago('1d')|ago() takes a duration or a period, but is given a string. Cast it, as in toDuration(x)",
             "ago('soon')|but is given a string",
-            "ago(toPeriod('soon'))|'soon' is not a number and a unit",
-            "ago(toDuration('1M 2h'))|has months or years, so is not a duration"})
+            "ago(toPeriod('soon'))|'soon' is not a period",
+            "ago(toDuration('P1M'))|so is a period and not a duration"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         // Not just any exception, so that the editor can show where the mistake is.
         assertThatThrownBy(() -> eval(expression))

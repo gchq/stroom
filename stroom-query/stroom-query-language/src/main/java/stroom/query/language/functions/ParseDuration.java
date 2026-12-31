@@ -31,11 +31,13 @@ import java.util.function.Supplier;
         commonReturnDescription = "The parsed duration.",
         signatures = {
                 @FunctionSignature(
-                        description = "Parses the supplied value as a duration. It can be numbers with the units w, " +
-                                "d, h, m, s, ms, us and ns, e.g. '1d 2h' or '1.5h', ISO 8601, e.g. 'PT1H30M', or a " +
-                                "number of milliseconds as text. Units must be in lower case, as 1M is a month. " +
-                                "A day is 24 hours, and the duration is kept to the nanosecond. Use parsePeriod " +
-                                "for months and years.",
+                        description = "Parses the supplied text as a duration. It can be the short form, whole " +
+                                "numbers with the units w, d, h, m, s, ms, us and ns in lower case and with no " +
+                                "spaces, e.g. '1d2h' or '90m', or the time form of ISO 8601 in upper case, e.g. " +
+                                "'PT1H30M'. One sign can be before it, as in '-1h'. A day is 24 hours, and the " +
+                                "duration is kept to the nanosecond. Text with a fraction, as '1.5h', a plain " +
+                                "number, or a date part, as 'P1D', is not a duration. Use parsePeriod for " +
+                                "periods, as 'P1D' and 'P1M'.",
                         args = @FunctionArg(
                                 name = "value",
                                 argType = ValString.class,

@@ -33,16 +33,13 @@ class TestParsePeriod {
     @ParameterizedTest
     @CsvSource({
             "P1Y2M3D,P1Y2M3D",
-            "p1y,P1Y",
             "P2W,P14D",
             "-P1M,P-1M",
             "P12M,P12M",
-            "1y2M3d,P1Y2M3D",
-            "2w,P14D",
-            "1d1d,P2D",
-            "' 3M ',P3M",
-            "1 d,P1D",
-            "1y 2M 3 d,P1Y2M3D"})
+            "P1Y2M3D,P1Y2M3D",
+            "P1M-3D,P1M-3D",
+            "P0D,P0D",
+            "' P3M ',P3M"})
     void texts(final String text, final String expected) throws ParseException {
         final Val period = ValPeriod.create(Period.parse(expected));
 
@@ -53,15 +50,18 @@ class TestParsePeriod {
 
     @ParameterizedTest
     @CsvSource({
-            "PT1H,Use parseDuration",
-            "P1DT1H,Use parseDuration",
-            "1d2h,Use parseDuration",
-            "1m,Use parseDuration",
+            "PT1H,has a time part",
+            "P1DT1H,which parseDuration() reads",
+            "1d2h,is in the short form",
+            "1m,is read by parseDuration()",
+            "2w,'A period is written in ISO 8601, as P1D, P1M or P1Y2M3D'",
+            "1 d,is in the short form",
+            "p1y,'is ISO 8601 in lower case, which is not read. Write it in upper case, as P1Y'",
             "P1X,is not a period",
             "P,is not a period",
-            "1Y,Unknown unit 'Y'",
-            "soon,is not a number and a unit",
-            "99999999999d,too long"})
+            "P1Y P2M,is not a period",
+            "soon,'is not a period, which is written in ISO 8601, as P1Y2M3D'",
+            "P99999999999D,P99999999999D"})
     void badTexts(final String text, final String message) throws ParseException {
         final Val val = eval(ValString.create(text));
 

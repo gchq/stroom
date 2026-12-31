@@ -107,7 +107,8 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
     // Only text is parsed: a number is made a date by a function that says its unit, such as fromEpoch(x, 'ms').
     void numbers() throws ParseException {
         final ValDateTime date = ValDateTime.create(Instant.parse("2024-07-01T08:00:00Z").toEpochMilli());
-        for (final String constant : new String[]{"1719820800000", "2024-07-01T08:00:00Z", "20240701, 'yyyyMMdd'"}) {
+        for (final String constant : new String[]{"1719820800000", "datetime('2024-07-01T08:00:00Z')",
+                "20240701, 'yyyyMMdd'"}) {
             assertThatThrownBy(() -> evalInLondon("parseDate(" + constant + ")", ValNull.INSTANCE))
                     .isInstanceOf(TokenException.class)
                     .hasMessageContaining("parseDate() takes a string or a date");
@@ -309,10 +310,10 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
     }
 
     @Test
-    void dateWithNoTimeIsReadAsToDateTimeReadsIt() throws ParseException {
+    void dateWithNoTimeIsTheStartOfTheDay() throws ParseException {
         for (final String text : new String[]{"2024-07-01", " 2024-07-01 ", "2024-03-31", "1969-12-31", "0001-01-01"}) {
             assertThat(evalInLondon("parseDate(${field})", ValString.create(text)))
-                    .isEqualTo(evalInLondon("toDateTime(${field})", ValString.create(text)));
+                    .isEqualTo(ValDateTime.create(Instant.parse(text.trim() + "T00:00:00Z")));
         }
         assertThat(evalInLondon("parseDate(${field})", ValString.create("+999999999-01-01")))
                 .isEqualTo(ValErr.create("'+999999999-01-01' is not in the years 1 to 9999"));

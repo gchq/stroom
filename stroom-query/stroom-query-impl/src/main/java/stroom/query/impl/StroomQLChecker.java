@@ -34,12 +34,10 @@ import stroom.query.api.datasource.IndexField;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.datasource.QueryFieldProvider;
 import stroom.query.check.SavedQueryContent;
-import stroom.query.check.SavedQueryContent.Kind;
 import stroom.query.check.SavedQueryContentProvider;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.ExpressionContextFactory;
 import stroom.query.common.v2.IndexFieldCache;
-import stroom.query.impl.StroomQLFixes.FixListener;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.ExpressionParser;
@@ -82,6 +80,11 @@ import java.util.function.Predicate;
 public class StroomQLChecker {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StroomQLChecker.class);
+
+    /// What is said where a fix is asked for: no fix is made to what is saved in this build.
+    public static final String UPGRADE_NOT_IN_THIS_BUILD =
+            "The upgrade of saved queries is not in this build, so nothing was changed. The check still lists what "
+            + "is found.";
 
     private static final int NANOS_PER_MILLI = 1_000_000;
 
@@ -131,9 +134,8 @@ public class StroomQLChecker {
     }
 
     /// Works out the fixes of everything that is saved, where what is saved means the same after them, and makes
-    /// them if asked to, saving each document whose parts are fixed. What is found is of what is saved as it is
-    /// after the fixes, so what they fix isn't found, other than for a document that couldn't be saved, which is
-    /// found as it is. Each fix is logged.
+    /// them if asked to, saving each document whose parts are fixed. In this build no fix is made, as
+    /// [#UPGRADE_NOT_IN_THIS_BUILD] says, so nothing is changed and what is found is of what is saved as it is.
     ///
     /// @param save Whether to save the fixes, or only to list them.
     /// @return The fixes, made or that would be made, what is still found, sorted by what it is saved in, and
@@ -288,7 +290,8 @@ public class StroomQLChecker {
                         Comparator.nullsFirst(Comparator.naturalOrder())));
     }
 
-    /// Gives a part of something saved with the fixes that are certain, noting each in `fixes`.
+    /// Gives a part of something saved with the fixes that are certain, noting each in `fixes`. In this build
+    /// there are none, as [#UPGRADE_NOT_IN_THIS_BUILD] says, so the part is given as it is.
     ///
     /// @param content             The part.
     /// @param fieldsOfDataSources The types of the fields of each data source that have been looked up.
@@ -297,48 +300,8 @@ public class StroomQLChecker {
     SavedQueryContent fixed(final SavedQueryContent content,
                             final Map<DocRef, DataSourceFields> fieldsOfDataSources,
                             final List<Fix> fixes) {
-        final FixListener listener = (was, now) -> fixes.add(new Fix(content.doc(), content.part(), was, now));
-        try {
-            return switch (content.kind()) {
-                case EXPRESSION_TREE -> {
-                    final Map<String, FieldType> types = content.tree() == null
-                            ? null
-                            : fieldsOfTree(content, fieldsOfDataSources).types();
-                    if (types == null) {
-                        yield content;
-                    }
-                    final ExpressionOperator unquoted = StroomQLFixes.unquoteDateTerms(content.tree(), types,
-                            listener);
-                    final ExpressionOperator tree = StroomQLTermTyping.type(unquoted, types,
-                            indexFields(content), listener);
-                    yield tree == content.tree()
-                            ? content
-                            : content.withTree(tree);
-                }
-                case TIME_RANGE -> {
-                    if (content.timeRange() == null) {
-                        yield content;
-                    }
-                    final TimeRange timeRange = StroomQLFixes.unquoteTimeRange(content.timeRange(), listener);
-                    yield timeRange == content.timeRange()
-                            ? content
-                            : content.withTimeRange(timeRange);
-                }
-                case QUERY -> fixedText(content, StroomQLTextFixes.fixQuery(content.text(), listener));
-                case EXPRESSION -> fixedText(content, StroomQLTextFixes.fixExpression(content.text(), listener));
-                case UNREADABLE, UNSAVED -> content;
-            };
-        } catch (final RuntimeException e) {
-            // What can't be fixed is left as it is, and the check of it says why.
-            LOGGER.debug(e::getMessage, e);
-            return content;
-        }
-    }
-
-    private static SavedQueryContent fixedText(final SavedQueryContent content, final String text) {
-        return Objects.equals(text, content.text())
-                ? content
-                : content.withText(text);
+        // No fix is applied to what is saved until the upgrade is built on the reader of the old form.
+        return content;
     }
 
     /// Checks one part of something saved.

@@ -27,6 +27,7 @@ import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.ExpressionParser;
 import stroom.query.language.functions.UserTimeZoneUtil;
 import stroom.query.language.types.TextReader;
+import stroom.query.language.types.TextReading;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
@@ -40,13 +41,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /// Reads date terms and the ends of time ranges, as stroom-query-language/docs/types-and-comparisons.md says: text is
 /// read as a datetime by the one reader of datetimes, and is otherwise an expression of StroomQL that is worked out
-/// once to a datetime, such as `day() - 1w`. A datetime with no offset is in the time zone of the query.
+/// once to a datetime, such as `day() - P1W`. A datetime with no offset is in the time zone of the query.
 public class DateExpressionParser {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DateExpressionParser.class);
+
+    // Text that is meant as a date or a datetime and nothing more: its date, then a time, an offset and a zone in
+    // brackets if it has them, whatever their digits are.
+    private static final Pattern DATE_TEXT_SHAPE = Pattern.compile(
+            "\\d{4}-\\d{1,2}-\\d{1,2}(?:[Tt ][0-9:.,]*(?:[Zz]|[+-][0-9:]*)?(?:\\[[^\\]]*])?)?");
 
     private DateExpressionParser() {
     }
@@ -146,7 +153,7 @@ public class DateExpressionParser {
     }
 
     /// Reads a date term or an end of a time range: a datetime, as the one reader of datetimes reads it, or else an
-    /// expression of StroomQL that is worked out once to a datetime, such as `day() - 1w`.
+    /// expression of StroomQL that is worked out once to a datetime, such as `day() - P1W`.
     ///
     /// @param expression The date term.
     /// @param dts        The time zone of the query and the time that `now()` is, or null for UTC and now.
@@ -158,7 +165,8 @@ public class DateExpressionParser {
             return Optional.empty();
         }
         final DateTimeSettings dateTimeSettings = withReferenceTime(dts);
-        final Instant read = TextReader.readDateTime(expression, () -> UserTimeZoneUtil.getZoneId(dateTimeSettings));
+        // Constant text against a field of datetimes is a datetime, or a date, which is the start of that day.
+        final Instant read = readText(expression, dateTimeSettings);
         final Instant instant;
         if (read != null) {
             instant = read;
@@ -173,11 +181,32 @@ public class DateExpressionParser {
                 .map(time -> ZonedDateTime.ofInstant(time, zoneOf(dateTimeSettings)));
     }
 
+    // Reads constant text as a datetime, or a date, which is the start of that day. Text with the shape of one that
+    // can't be read is refused here, with why, as the reader of expressions would only say that there is no literal
+    // of a datetime. Any other text is null, for the reader of expressions to read.
+    private static Instant readText(final String text, final DateTimeSettings dateTimeSettings) {
+        final boolean hasShape = DATE_TEXT_SHAPE.matcher(text.trim()).matches();
+        final TextReading<Instant> reading;
+        try {
+            reading = TextReader.dateTimeOrStartOfDay(text, () -> UserTimeZoneUtil.getZoneId(dateTimeSettings));
+        } catch (final DateTimeException e) {
+            // The time zone can't be got.
+            if (hasShape) {
+                throw e;
+            }
+            return null;
+        }
+        if (reading.value() == null && hasShape && reading.reason() != null) {
+            throw new DateTimeException(reading.reason());
+        }
+        return reading.value();
+    }
+
     /// Splits the value of a term for between or in into its date terms, at the commas that are not inside
     /// brackets or quotes, so that a function of more than one argument, as in `floorTime(now(), 1d), now()`, is
     /// kept whole.
     ///
-    /// @param value The value, such as `day() - 1w, day()`.
+    /// @param value The value, such as `day() - P1W, day()`.
     /// @return The date terms, each trimmed, as `String.split` gives them: with no empty ones at the end.
     public static String[] splitValues(final String value) {
         final List<String> parts = new ArrayList<>();

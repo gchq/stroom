@@ -75,7 +75,7 @@ class TestRepeatedWindowTableBuilderAnalytics extends AbstractAnalyticsTest {
         final String query = """
                 from index_view
                 where UserId = 'user5'
-                window EventTime by 1M
+                window EventTime by P1M
                 group by UserId
                 having count() > 0
                 select windowStart() as Month, UserId, count() as Events""";

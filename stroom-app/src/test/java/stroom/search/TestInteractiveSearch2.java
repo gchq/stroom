@@ -85,8 +85,8 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
         final String queryString = """
                 from "Test index"
                 where UserId = 'user5' and Description contains 'e0567'
-                and EventTime >= 2000-01-01T00:00:00.000Z
-                and EventTime <= 2016-01-02T00:00:00.000Z
+                and EventTime >= datetime('2000-01-01T00:00:00.000Z')
+                and EventTime <= datetime('2016-01-02T00:00:00.000Z')
                 select
                  StreamId as "Stream Id",
                  EventId as "Event Id",
@@ -109,11 +109,11 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
             "filter EventId * 2 >= 2                                   | 5",
             "filter EventId * 2 < 0                                    | 0",
             // The alias of a column.
-            "having ${Event Time} >= 2000-01-01T00:00:00Z              | 5",
-            "having ${Event Time} > 2100-01-01T00:00:00Z               | 0",
+            "having ${Event Time} >= datetime('2000-01-01T00:00:00Z') | 5",
+            "having ${Event Time} > datetime('2100-01-01T00:00:00Z')  | 0",
             // The field of a column that has an alias.
-            "having EventTime >= 2000-01-01T00:00:00Z                  | 5",
-            "having EventTime > 2100-01-01T00:00:00Z                   | 0",
+            "having EventTime >= datetime('2000-01-01T00:00:00Z')     | 5",
+            "having EventTime > datetime('2100-01-01T00:00:00Z')      | 0",
             // A date term with a function, which is worked out again when the query runs.
             "having ${Event Time} > now() - toDuration(36500d)         | 5",
             "having ${Event Time} > now() + toDuration(1d)             | 0"})
@@ -140,8 +140,8 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
         test("""
                 from "Test index"
                 where lowerCase(User) = 'user5' and Description contains 'e0567'
-                and EventTime >= 2000-01-01T00:00:00.000Z
-                and EventTime <= 2016-01-02T00:00:00.000Z
+                and EventTime >= datetime('2000-01-01T00:00:00.000Z')
+                and EventTime <= datetime('2016-01-02T00:00:00.000Z')
                 select
                  StreamId as "Stream Id",
                  EventId as "Event Id",
@@ -171,8 +171,8 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
         return """
                 from "Test index"
                 where UserId = 'user5' and Description contains 'e0567'
-                and EventTime >= 2000-01-01T00:00:00.000Z
-                and EventTime <= 2016-01-02T00:00:00.000Z
+                and EventTime >= datetime('2000-01-01T00:00:00.000Z')
+                and EventTime <= datetime('2016-01-02T00:00:00.000Z')
                 %s
                 select
                  StreamId as "Stream Id",
@@ -189,8 +189,8 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
         final String queryString = """
                 from "Test index"
                 where UserId = 'user5' and Description contains 'e0567'
-                and EventTime >= 2000-01-01T00:00:00.000Z
-                and EventTime <= 2016-01-02T00:00:00.000Z
+                and EventTime >= datetime('2000-01-01T00:00:00.000Z')
+                and EventTime <= datetime('2016-01-02T00:00:00.000Z')
                 eval my_num = 3
                 having my_num = 3
                 select

@@ -207,17 +207,19 @@ class TestFunctionNullsAndErrors {
             if (ValString.class.equals(type)) {
                 samples.addAll(List.of("'a'", "'UTC'", "'yyyy'", "'2024-07-01T00:00:00Z'", "'P1D'", "'10.0.0.1'",
                         "'http://user@host:8080/path?query#fragment'", "'{\"a\": 1}'", "'.'", "'SHA-256'",
-                        "'hh:mm'", "'second'", "'$.a'"));
+                        "'hh:mm'", "'second'", "'$.a'",
+                        // What the constructors and the readers of a duration take.
+                        "'2024-07-01T09:30'", "'2024-07-01'", "'1h30m'", "'01:30'"));
             } else if (ValBoolean.class.equals(type)) {
                 samples.add("true");
             } else if (ValDateTime.class.equals(type)) {
-                samples.add("2024-07-01T00:00:00Z");
+                samples.add("datetime('2024-07-01T00:00:00Z')");
             } else if (ValDate.class.equals(type)) {
-                samples.add("2024-07-01");
+                samples.add("date('2024-07-01')");
             } else if (ValDuration.class.equals(type)) {
                 samples.add("1h");
             } else if (ValPeriod.class.equals(type)) {
-                samples.add("1d");
+                samples.add("P1D");
             } else if (ValIp.class.equals(type)) {
                 samples.add("toIp('10.0.0.1')");
             } else if (ValList.class.equals(type)) {
@@ -225,7 +227,7 @@ class TestFunctionNullsAndErrors {
             } else if (ValJson.class.equals(type)) {
                 samples.add("parseJson('{\"a\": [1]}')");
             } else if (Val.class.equals(type)) {
-                samples.addAll(List.of("2", "'a'", "2024-07-01T00:00:00Z", "1h", "'2024-07-01T00:00:00Z'",
+                samples.addAll(List.of("2", "'a'", "datetime('2024-07-01T00:00:00Z')", "1h", "'2024-07-01T00:00:00Z'",
                         "'P1D'", "'10.0.0.1'"));
             } else {
                 samples.addAll(List.of("2", "1"));

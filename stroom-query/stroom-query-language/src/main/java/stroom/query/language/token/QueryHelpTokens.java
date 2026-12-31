@@ -231,8 +231,8 @@ public final class QueryHelpTokens {
         }
         return switch (token.getType()) {
             case StroomQLLexer.NAME, StroomQLLexer.BRACED_NAME, StroomQLLexer.TEXT, StroomQLLexer.TRIPLE_TEXT,
-                 StroomQLLexer.BAD_TEXT, StroomQLLexer.BAD_DATE,
-                 StroomQLLexer.LONG, StroomQLLexer.DOUBLE, StroomQLLexer.DATE, StroomQLLexer.DATETIME,
+                 StroomQLLexer.BAD_TEXT, StroomQLLexer.BARE_DATE, StroomQLLexer.BARE_DATETIME,
+                 StroomQLLexer.LONG, StroomQLLexer.DOUBLE, StroomQLLexer.BAD_DURATION, StroomQLLexer.BAD_PERIOD,
                  StroomQLLexer.DURATION, StroomQLLexer.PERIOD, StroomQLLexer.TRUE, StroomQLLexer.FALSE,
                  StroomQLLexer.NULL, StroomQLLexer.RIGHT_PAREN, StroomQLLexer.RIGHT_BRACKET -> true;
             default -> false;
@@ -346,8 +346,9 @@ public final class QueryHelpTokens {
                     : TokenType.DOUBLE_QUOTED_STRING;
             case StroomQLLexer.TRIPLE_TEXT -> TokenType.DOUBLE_QUOTED_STRING;
             case StroomQLLexer.LONG, StroomQLLexer.DOUBLE -> TokenType.NUMBER;
-            case StroomQLLexer.DATE, StroomQLLexer.DATETIME, StroomQLLexer.BAD_DATE -> TokenType.DATE_TIME;
-            case StroomQLLexer.DURATION, StroomQLLexer.PERIOD -> TokenType.DURATION;
+            case StroomQLLexer.BARE_DATE, StroomQLLexer.BARE_DATETIME -> TokenType.DATE_TIME;
+            case StroomQLLexer.DURATION, StroomQLLexer.PERIOD, StroomQLLexer.BAD_DURATION,
+                 StroomQLLexer.BAD_PERIOD -> TokenType.DURATION;
             case StroomQLLexer.TRUE, StroomQLLexer.FALSE, StroomQLLexer.NULL, StroomQLLexer.DISTINCT,
                  StroomQLLexer.IS, StroomQLLexer.NAME -> TokenType.STRING;
             case StroomQLLexer.BRACED_NAME -> TokenType.PARAM;

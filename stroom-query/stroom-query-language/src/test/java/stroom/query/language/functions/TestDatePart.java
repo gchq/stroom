@@ -32,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestDatePart {
 
     // An hour ahead of UTC in July, so this is 00:30 on Monday 1 July in London.
-    private static final String TIME = "2024-06-30T23:30:45.678Z";
+    private static final String TIME = "datetime('2024-06-30T23:30:45.678Z')";
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
@@ -65,8 +65,8 @@ class TestDatePart {
             "2024-12-30T12:00:00Z|1|2025",
             "2021-01-03T12:00:00Z|53|2020"})
     void weeks(final String time, final int week, final int year) throws ParseException {
-        assertThat(eval("getWeekOfYear(" + time + ")")).isEqualTo(ValInteger.create(week));
-        assertThat(eval("getWeekBasedYear(" + time + ")")).isEqualTo(ValInteger.create(year));
+        assertThat(eval("getWeekOfYear(datetime('" + time + "'))")).isEqualTo(ValInteger.create(week));
+        assertThat(eval("getWeekBasedYear(datetime('" + time + "'))")).isEqualTo(ValInteger.create(year));
     }
 
     // Text is only read as a date by a cast, which reads data with no offset in UTC.
@@ -74,7 +74,6 @@ class TestDatePart {
     @CsvSource(delimiter = '|', value = {
             "2024-06-30T23:30:00Z|7",
             "2024-07-01T00:30:00|7",
-            "2024-07-01|7",
             "2024-06-30T23:30:00+02:00|6"})
     void text(final String text, final int expected) throws ParseException {
         assertThat(eval("getMonth(toDateTime(${field}))", ValString.create(text)))
@@ -96,7 +95,7 @@ class TestDatePart {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "getYear(${field})", "datePart(${field}, 'year')", "datePart(2024-01-01T00:00:00Z, ${field})"})
+            "getYear(${field})", "datePart(${field}, 'year')", "datePart(datetime('2024-01-01T00:00:00Z'), ${field})"})
     void nullsAndErrorsAreKept(final String expression) throws ParseException {
         assertThat(eval(expression, ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
         // Blank text is text, and not null.
@@ -109,8 +108,9 @@ class TestDatePart {
             "getYear(${field})|Text is not a date. Cast it, as in toDateTime(x)",
             "getYear(power(10, 300))|getYear() takes a date or a datetime, but is given a double. Make a number a "
             + "datetime with its unit, as in fromEpoch(x, 'ms')",
-            "datePart(2024-01-01T00:00:00Z, ${field})|Unknown part of a date 'soon'. Use one of year, quarter",
-            "getYear(2024-01-01T00:00:00Z, ${field})|Unknown time zone 'soon'"})
+            "datePart(datetime('2024-01-01T00:00:00Z'), ${field})|Unknown part of a date 'soon'. Use one of year, "
+                + "quarter",
+            "getYear(datetime('2024-01-01T00:00:00Z'), ${field})|Unknown time zone 'soon'"})
     void errors(final String expression, final String message) {
         assertRefusedOrError(() -> eval(expression, ValString.create("soon")), message);
     }
@@ -132,10 +132,11 @@ class TestDatePart {
     @ParameterizedTest
     @CsvSource({"' '", "''"})
     void blankZoneIsAnError(final String zone) throws ParseException {
-        assertThat(eval("getYear(2024-01-01T00:00:00Z, ${field})", ValString.create(zone)).toString())
+        assertThat(eval("getYear(datetime('2024-01-01T00:00:00Z'), ${field})", ValString.create(zone)).toString())
                 .contains("There is no time zone");
         // A null time zone gives null, as a function given a null does.
-        assertThat(eval("getYear(2024-01-01T00:00:00Z, ${field})", ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("getYear(datetime('2024-01-01T00:00:00Z'), ${field})", ValNull.INSTANCE))
+                .isEqualTo(ValNull.INSTANCE);
     }
 
     @ParameterizedTest
@@ -145,7 +146,7 @@ class TestDatePart {
             "getYear(${field}, '')|There is no time zone",
             "datePart(${field}, 'year', 'Mars/Base')|Unknown time zone 'Mars/Base'",
             "getYear(1h)|getYear() takes a date or a datetime, but is given a duration",
-            "getYear(1M)|getYear() takes a date or a datetime, but is given a period"})
+            "getYear(P1M)|getYear() takes a date or a datetime, but is given a period"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression)).hasMessageContaining(message);
     }

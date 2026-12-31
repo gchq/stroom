@@ -35,7 +35,8 @@ class TestListOf {
             "typeOf([1, 2.5][0])|string double",
             "[1, null, 3]|list [1, null, 3]",
             "[[1], [2, 3]]|list [[1], [2, 3]]",
-            "[2024-07-01, 2024-07-01T12:00Z]|list [2024-06-30T23:00:00.000Z, 2024-07-01T12:00:00.000Z]",
+            "[date('2024-07-01'), datetime('2024-07-01T12:00Z')]|list [2024-06-30T23:00:00.000Z, "
+                + "2024-07-01T12:00:00.000Z]",
             "typeOf(['a'])|string list",
             "['a'] = ['a']|boolean true",
             "['a', null] = [null, 'a']|boolean false"})
@@ -46,7 +47,7 @@ class TestListOf {
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
             "['a', 1]|The values of a list must be of one type, but are a string and a long",
-            "[1h, 1d]|The values of a list must be of one type, but are a duration and a period",
+            "[1h, P1D]|The values of a list must be of one type, but are a duration and a period",
             "['a'] < ['b']|A list has no order"})
     void valuesOfMoreThanOneTypeAreRefused(final String expression, final String message) {
         assertThatThrownBy(() -> ListJsonTestUtil.eval(expression))

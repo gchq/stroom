@@ -54,6 +54,8 @@ public class Tokeniser {
     private static final Pattern ENDS_WITH_AS = Pattern.compile("(?:^|\\s)as\\s+$", Pattern.CASE_INSENSITIVE);
     // An ISO 8601 date and time with optional fractional seconds and offset. The digits of an offset with no
     // colon can't go on to be something else, such as the '0100s' of a duration or the year of another date.
+    // A literal of a duration, as 1h30m, or of a period, as P1M.
+    private static final String TIME_LITERAL_REGEX = "(?:\\d++(?:ns|us|ms|s|m|h|d|w))+|P(?:\\d++[YMWD])+";
     private static final String DATE_TIME_PATTERN =
             "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?"
             + "(?:Z|[+-](?:0\\d|1[0-8])(?::?\\d{2})?(?![\\w.:]|-\\d{2}-))?";
@@ -140,7 +142,7 @@ public class Tokeniser {
 
         // Tag durations.
         // Patterns here ignore case, so a unit in the wrong case is tagged too, and is refused when it is read.
-        tokens = split("(^|\\s|\\))(" + TimeLiteral.COMPOUND_REGEX + ")", 2, TokenType.DURATION, tokens);
+        tokens = split("(^|\\s|\\))(" + TIME_LITERAL_REGEX + ")", 2, TokenType.DURATION, tokens);
         // Tag numbers.
         tokens = split("(^|\\s|\\))(\\d+(\\.\\d+)?)", 2, TokenType.NUMBER, tokens);
 

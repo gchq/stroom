@@ -1404,7 +1404,7 @@ The stages:
       copies of `mode-stroom_query.js` take the new tokens; this change to the Ace folder is approved, and no other
       file of it is touched.
     - The fixes: `addBrackets`, `castMultiple`, `cast`, `readDuration` and the fix that took quotes off date terms
-      are deleted, and `a and b or c` moves to the warnings of `BREAKING_CHANGES.md`. `StroomQLTermTyping.type()`,
+      are deleted, and `a and b or c` moves to the warnings of `BREAKING_CHANGES.md` (not yet moved: stage 25). `StroomQLTermTyping.type()`,
       `keepName` and `compareWithNull` stay as code and are not applied. `fix()` changes nothing, the start-up
       leaves its task due, and `--fix` and the screen's Fix say that the upgrade is not in this build. The check
       still lists findings.
@@ -1420,9 +1420,18 @@ The stages:
       that writes a bare date or `1M` is rewritten by hand, and the window and join tests are converted to periods.
       The tests of the deleted fixes go; `TestStroomQLChecker` shows that `fix()` changes nothing and
       `TestStroomQLFixStartup` that the task stays due.
+    - As built: a typed term of a datetime or a date is written `datetime('…')` or `date('…')` by `TermLiterals`
+      and `FieldParamLiterals`, and the audit log of a search shows that text, as quoted text beside a field is not
+      read by the field's type until stage 17. Constant quoted text is already read as the value of a date term,
+      as the start of its day or as a datetime, with the reader's reason and its note of a skipped or repeated
+      clock reading. The guard test compiles what Stroom writes, and holds a list of what doesn't compile yet.
     - Stays broken: saved content in old literals doesn't compile and isn't rewritten (stage 22). A period of days
       is still compared with a duration (13). Windows count the old way (18). Stored text in forms that are now bad
-      reads as null with no count (19b).
+      reads as null with no count (19b). The floor map's histogram query gives `floorTime()` its bucket width as
+      text, which was refused before this stage, and is listed as not due in the guard test (15). The lenient
+      readers of datetime text that are not `TextReader` live on: `DateReader.readInstant`, for the rounders
+      (15); the casts of text in `ValString.toLong` and `toDouble` (16a); and `DateReader.parseDate`,
+      `parseDateTime` and `DateUtil`'s parsers, for `parseDate` and `formatDate` (16b).
 
 13. **The values: periods apart from durations, the range of a duration, storage.**
     - Scope: every days-only path goes. A period has equality only; `min`, `max` and a sort refuse or place it by
@@ -1481,6 +1490,8 @@ The stages:
     - Tests: `TestDateArithmetic`, `TestDayArithmetic`, `TestTimeRounder`, `TestAbstractRoundingFunction`,
       `TestDateFunctionInputs`, the tests of the presets and the bucket widths; the tests of the unit rounders are
       deleted and their cases moved to the table.
+    - `DateReader.readInstant` goes with the rounders that call it, so that they read text by `TextReader` or not
+      at all. The floor map's histogram query comes off the not-due list of the guard test.
     - Stays broken: windows count the old way (18). Saved content with old names is listed as errors.
 
 16. **Calendar functions, casts, tests of type (16a); patterns (16b).**
@@ -1499,6 +1510,9 @@ The stages:
     - Case files: `expressions.md`; `patterns.md` (pattern, value, text, and whether it reads back).
     - Tests: the tests of each function above, `TestCasts`, `TestDurationPattern`, `TestFormatterCache`, and the
       test of the floor map's cell.
+    - The last lenient readers of datetime text go: the date reading of `ValString.toLong` and `toDouble` in 16a,
+      and `DateReader.parseDate`, `parseDateTime` and the parsers of `F/DateUtil` in 16b, so that `TextReader` is
+      the only reader of the text of a datetime.
     - Stays broken: column formats and preferences hold Java patterns (20b, 20d, 22c).
 
 17. **Field types at compile, constant text by type, no date term.**
@@ -1509,7 +1523,13 @@ The stages:
       read by its type, or a constant expression, to the nanosecond. A bare number is refused for a datetime and a
       duration. A matcher that outlives a search works `today()`, `now()` and `startOf…()` out again when it is
       used.
-    - Main files: `L/SearchRequestFactory`, `ConditionReader`; `C/ConditionEvaluator`, `DataSourceFieldTypes`,
+    - `TermLiterals` and `FieldParamLiterals` write a typed term of a datetime or a date as constant text, as
+      `'2024-01-01T00:00:00Z'`, with `Z` added to a datetime typed with no offset, in place of the
+      `datetime('…')` and `date('…')` of stage 12. `TermLiterals.constructed()` keeps reading that interim form,
+      which terms saved between the two stages hold. The audit log of a search shows the constant text, with its
+      `Z` or its offset, so its text of a typed date term changes a second time here.
+    - Main files: `QA/…/TermLiterals`, `C/FieldParamLiterals`, `SearchEventLogImpl`;
+      `L/SearchRequestFactory`, `ConditionReader`; `C/ConditionEvaluator`, `DataSourceFieldTypes`,
       `DateExpressionParser` (removed), `DateTermResolver`, `TypedFieldKeys`, `ExpressionPredicateFactory`,
       `WhereCheck`; `ExpressionMatcher`; `LuceneMemoryIndex`; `MetaTermValues`; `QI/StroomQLTermTyping`. What is
       left of `StroomQLFixes` goes or moves with the date term.
@@ -1517,7 +1537,7 @@ The stages:
       and untyped terms, and a field of no declared type.
     - Tests: `TestDateExpressionParser` (replaced), `TestDateTermResolver`, `TestExpressionPredicateFactory`,
       `TestExpressionMatcher`, `TestConditionReader`, `TestMetaTermValues`, `TestTypedFieldKeys`,
-      `TestStroomQLTermTyping`.
+      `TestStroomQLTermTyping`, `TestTermLiterals`, `TestFieldParamLiterals`, `TestSearchEventLogImpl`.
     - Stays broken: index queries cut a finer constant to the millisecond, and `date(Time) = date('…')` is not
       narrowed by a source (19b). Saved terms with a bare number of milliseconds are refused (22).
 

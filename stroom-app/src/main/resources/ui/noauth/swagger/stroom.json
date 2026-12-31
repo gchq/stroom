@@ -30343,9 +30343,6 @@
           "indexed" : {
             "type" : "boolean"
           },
-          "manyValues" : {
-            "type" : "boolean"
-          },
           "multiValued" : {
             "type" : "boolean"
           },

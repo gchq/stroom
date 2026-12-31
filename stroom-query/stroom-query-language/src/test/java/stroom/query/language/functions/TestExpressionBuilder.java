@@ -59,23 +59,37 @@ class TestExpressionBuilder {
             "'tab\\there'|string tab\there",
             "'\\u0041'|string A",
             "\"\"\"C:\\Users\"\"\"|string C:\\Users",
-            "2024-07-01|date 2024-07-01",
-            "2024-07-01T09:30|datetime 2024-07-01T08:30:00.000Z",
-            "2024-01-01T09:30|datetime 2024-01-01T09:30:00.000Z",
-            "2024-07-01T09:30:00.123456789+01:00|datetime 2024-07-01T08:30:00.123456789Z",
-            "2024-07-01T09:30Z|datetime 2024-07-01T09:30:00.000Z",
-            "2024-07-01T24:00Z|datetime 2024-07-02T00:00:00.000Z",
+            // A date and a datetime have no literal, and are made from constant text.
+            "date('2024-07-01')|date 2024-07-01",
+            "date(2024, 7, 1)|date 2024-07-01",
+            "datetime('2024-07-01T09:30')|datetime 2024-07-01T08:30:00.000Z",
+            "datetime('2024-01-01T09:30')|datetime 2024-01-01T09:30:00.000Z",
+            "datetime('2024-07-01 09:30')|datetime 2024-07-01T08:30:00.000Z",
+            "datetime('2024-07-01T09:30', 'UTC')|datetime 2024-07-01T09:30:00.000Z",
+            "datetime('2024-07-01T09:30:00.123456789+01:00')|datetime 2024-07-01T08:30:00.123456789Z",
+            "datetime('2024-07-01T09:30Z')|datetime 2024-07-01T09:30:00.000Z",
             "90m|duration 1h30m",
             "1h30m|duration 1h30m",
-            "1.5h|duration 1h30m",
             "250us|duration 250us",
             "1ns|duration 1ns",
             "1_000ms|duration 1s",
-            "1_000d|period P1000D",
-            "1d|period P1D",
-            "3mon|period P3M",
-            "1y2M|period P1Y2M",
-            "1w2d|period P9D"})
+            // A day and a week of a duration are 24 hours and 7 of those days.
+            "1_000d|duration 1000d",
+            "1d|duration 1d",
+            "1w2d|duration 9d",
+            "1d2h|duration 1d2h",
+            "24h = 1d|boolean true",
+            "duration(1, 30)|duration 1h30m",
+            "duration(0, 0, 1.5)|duration 1s500ms",
+            // A period is written in the date form of ISO 8601.
+            "P1D|period P1D",
+            "P1_000D|period P1000D",
+            "P3M|period P3M",
+            "P1Y2M|period P1Y2M",
+            "P1W2D|period P9D",
+            "-P1M|period P-1M",
+            "period(0, 1, -3)|period P1M-3D",
+            "period(1, 2, 3)|period P1Y2M3D"})
     void literals(final String expression, final String expected) throws ParseException {
         assertThat(describe(eval(expression, ValNull.INSTANCE))).isEqualTo(expected);
     }
@@ -87,15 +101,40 @@ class TestExpressionBuilder {
             "07|A number can't start with 0 and another digit, as 07 does",
             "007s|A number can't start with 0",
             "5L|'5L' is refused, as a value can't have a letter or digit straight after it",
-            "1H|'1H' is refused",
+            "1H|'1H' has a unit in upper case, and the units of a duration are in lower case. Write 1h",
+            "1M|'1M' is refused, as M is the month of a period, which is written P1M. A minute is m, as in 1m",
+            "1y|'1y' is refused, as a duration has no unit for a year. A period has, and is written P1Y",
+            "3mon|'3mon' is refused, as a month is of a period, which is written P3M",
+            "1.5h|'1.5h' has a fraction, and the number of each unit of a duration is whole. Write 1h30m",
+            "30m1h|30m1h",
+            "PT1H|'PT1H' is refused, as ISO 8601 is not a literal of a duration. Write 1h",
+            "P1DT2H|'P1DT2H' is refused, as a period has no time part. Add each to the date or the datetime, as in "
+            + "Time + P1D + 2h",
+            "p1d|'p1d' is refused, as a period is written in upper case. Write P1D. A field with this name is "
+            + "written ${p1d}",
+            "P1M-3D|'P1M-3D' is refused, as a literal of a period has no sign inside it. Write P1M - P3D, or its "
+            + "years, months and days, as in period(0, 1, -3)",
+            "P1D1M|P1D1M",
+            "makeDate(2024, 7, 1)|'makeDate' is not a function. A date is made from a year, a month and a day by "
+            + "date(y, m, d)",
+            "makeDateTime(2024, 7, 1)|'makeDateTime' is not a function",
+            "makePeriod(0, 1, 0)|'makePeriod' is not a function",
+            "date('2024-7-1')|2024-7-1",
+            "date('2024-02-30')|2024-02-30",
+            "datetime('2024-07-01T24:00Z')|24",
+            "datetime('2024-07-01')|startOfDay",
+            "datetime('2024-07-01T09:30Z', 'UTC')|UTC",
+            "duration()|duration",
+            "period(1, 2)|'period' needs years, months and days, all three",
+            "period(0, 1.5, 0)|period() takes a long as its 2nd argument, but is given a double",
             "5.|Write 5 or 5.0",
-            "1d2h|A period and a duration can't be in one literal, as in 1d2h. Write 1d + 2h",
-            "1.5d|A calendar unit can't have a fraction, as in 1.5d",
-            "2024-07-01T09:30-10h|straight after it",
+            "1.5d|'1.5d' has a fraction, and the number of each unit of a duration is whole. Write 1d12h",
+            "1h30x|straight after it",
             "'C:\\Users'|'\\U' is not an escape",
-            "2024-7-1|'2024-7-1' is not a date, which is written with a 4 digit year",
-            "2024-02-30|'2024-02-30' is not a date that there is",
-            "2024-02-30T10:00Z|is not a date and time that there is",
+            "2024-07-01|There is no literal of a date, so '2024-07-01' is refused. Write date('2024-07-01')",
+            "2024-7-1|There is no literal of a date, so '2024-7-1' is refused. Write date('2024-07-01')",
+            "2024-07-01T09:30Z|There is no literal of a datetime, so '2024-07-01T09:30Z' is refused. Write "
+            + "datetime('2024-07-01T09:30Z')",
             "1e400|'1e400' is out of the range of a double",
             "1 < 2 < 3|A comparison of a comparison, as in a < b < c, is refused",
             "1 = 1 = true|A comparison of a comparison",
@@ -107,7 +146,7 @@ class TestExpressionBuilder {
             "1 +|It ends before it is finished",
             "from + 1|'from' is a keyword, so a name that is one is written ${from}",
             "1 # 2|'#' is not part of StroomQL",
-            "1h in (1M)|A period of months or years has no fixed length",
+            "1h in (P1M)|A period of months or years has no fixed length",
             "1 is distinct from 'a'|Can't compare a long and a string",
             "1 in (2, null)|A comparison with null is null whatever the other value is, so is never true",
             "field = null|Ask whether a value is null with x is null, or isNull(x)",
@@ -116,7 +155,7 @@ class TestExpressionBuilder {
             "1 ! 2|'!' is only used in != and !~",
             "max(1 2)|'2' is not expected here. A ')' or ',' may be missing before it",
             "foo(1)|Unknown function 'foo'",
-            "period(1)|The 'period' function has been removed",
+            "period(1)|'period' needs years, months and days, all three, as period(1) wouldn't say its unit",
             "-true|A boolean can't be negated",
             "-(-9223372036854775808)|out of range",
             "'a' matches regex '('|'(' is not a regular expression"})
@@ -136,7 +175,7 @@ class TestExpressionBuilder {
             "10 - 3 + 2|long 9",
             "7 % 3 * 2|long 2",
             "(2 + 3) * 4|long 20",
-            "2024-07-01 - 1d|date 2024-06-30",
+            "date('2024-07-01') - P1D|date 2024-06-30",
             "not 1 = 2|boolean true",
             "not true and false|boolean false",
             "true or false and false|boolean true",
@@ -347,10 +386,11 @@ class TestExpressionBuilder {
     // A datetime with no offset needs the time zone of the query, and one with an offset doesn't.
     @Test
     void datetimeWithNoOffsetNeedsTheZone() throws ParseException {
-        assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.UNKNOWN_ZONE, "2024-07-01T09:00Z",
+        assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.UNKNOWN_ZONE,
+                "datetime('2024-07-01T09:00Z')",
                 ValNull.INSTANCE).toString()).isEqualTo("2024-07-01T09:00:00.000Z");
-        assertThatThrownBy(() -> DateFunctionTestUtil.eval(DateFunctionTestUtil.UNKNOWN_ZONE, "2024-07-01T09:00",
-                ValNull.INSTANCE))
+        assertThatThrownBy(() -> DateFunctionTestUtil.eval(DateFunctionTestUtil.UNKNOWN_ZONE,
+                "datetime('2024-07-01T09:00')", ValNull.INSTANCE))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("Mars/Base");
     }

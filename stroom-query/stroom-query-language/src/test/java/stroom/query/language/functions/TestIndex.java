@@ -85,8 +85,7 @@ class TestIndex {
             "'abc'[0]|Only a list or JSON has values to pick, as in x[0] or doc['name'], but this is a string",
             "['a']['b']|A value of a list is picked by its number, from 0",
             "['a'][0.5]|A value of a list is picked by its number, from 0",
-            "parseJson('[1]')[true]|or from JSON by its name in quotes",
-            "2024-07-01T09:30['Europe/London']|A time zone is not written in brackets after a datetime"})
+            "parseJson('[1]')[true]|or from JSON by its name in quotes"})
     void picksThatCantBeAreRefused(final String expression, final String message) {
         assertThatThrownBy(() -> ListJsonTestUtil.eval(expression))
                 .hasMessageContaining(message);

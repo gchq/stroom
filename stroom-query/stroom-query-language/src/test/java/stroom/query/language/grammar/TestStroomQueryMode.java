@@ -44,9 +44,11 @@ class TestStroomQueryMode {
     private static final Path MODE = Path.of("../../stroom-core-client-widget/src/main/java/edu/ycp/cs/dh/acegwt/"
                                              + "public/ace/mode-stroom_query.js");
     private static final Pattern STRING = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"");
-    private static final Set<Integer> LITERAL_TYPES = Set.of(StroomQLLexer.DATETIME, StroomQLLexer.DATE,
-            StroomQLLexer.BAD_DATE, StroomQLLexer.DURATION, StroomQLLexer.PERIOD, StroomQLLexer.DOUBLE,
-            StroomQLLexer.LONG);
+    private static final Set<Integer> LITERAL_TYPES = Set.of(StroomQLLexer.BARE_DATETIME, StroomQLLexer.BARE_DATE,
+            StroomQLLexer.DURATION, StroomQLLexer.PERIOD, StroomQLLexer.BAD_DURATION, StroomQLLexer.BAD_PERIOD,
+            StroomQLLexer.DOUBLE, StroomQLLexer.LONG);
+    // What the lexer reads as one word and its reader refuses, which is coloured as wrong.
+    private static final Set<String> REFUSED = Set.of("BARE_DATETIME", "BARE_DATE", "BAD_DURATION", "BAD_PERIOD");
 
     private static String mode;
     private static List<Literal> literals;
@@ -101,11 +103,18 @@ class TestStroomQueryMode {
     @Test
     void literalsAreTriedInTheLexersOrder() {
         assertThat(literals).extracting(Literal::name)
-                .containsExactly("DATETIME", "DATE", "BAD_DATE", "DURATION", "PERIOD", "DOUBLE", "LONG");
+                .containsExactly("BARE_DATETIME", "BARE_DATE", "DURATION", "PERIOD", "BAD_DURATION", "BAD_PERIOD",
+                        "DOUBLE", "LONG");
+    }
+
+    /// The literals that the mode colours as wrong are those that the reader refuses.
+    @Test
+    void refusedLiteralsAreColouredAsWrong() {
+        assertThat(words("REFUSED_LITERALS")).containsExactlyInAnyOrderElementsOf(REFUSED);
     }
 
     /// Each literal is coloured as far as the lexer reads it, as the type that it reads it as, and one that is refused
-    /// isn't coloured as a literal, other than a date, which is coloured as wrong.
+    /// isn't coloured as a literal, other than a bare date or datetime, which is coloured as wrong.
     ///
     /// @param text The text of a literal, or of one that is refused.
     @ParameterizedTest
@@ -113,7 +122,9 @@ class TestStroomQueryMode {
             "2024-01-01T10:00:00.123Z", "2024-01-01T10:00", "2024-01-01T10:00+01:00", "2024-01-01T10:00:00-0530",
             "2024-01-01", "2024-7-1", "2024-10", "2024-01-01x", "2024-01-01T10", "2024-01-01T10:00Zx",
             "1h", "1.5h", "1h30m", "90s", "250ms", "10us", "5ns", "1_000ms", "1h1d", "1hx",
-            "1d", "2w", "2mon", "1y2M", "1M", "3mo", "1D", "1H", "2024-01-01t10:00",
+            "1d", "2w", "2mon", "1y2M", "1M", "3mo", "1D", "1H", "2024-01-01t10:00", "007s", "1h30M", "1.5d",
+            "P1D", "P2W", "P3M", "P1Y", "P1Y2M3D", "P1_000D", "P1D1M", "P01D", "p1d", "P1m", "PT1H", "pt1h30m",
+            "P1DT2H", "P1DT", "P1.5D", "PT1.5S", "P", "P1", "PT", "P1Dx", "P1D-3D", "P1D.",
             "1.5", ".5", "1e5", "1.5E-3", "1_000.000_1", "1.", "1.x", "1.5.",
             "0", "10", "1_000", "0xFF", "0xff_ff", "0XFF", "07", "5L", "1_", "0x", "-1", "10-5", "2024-01-01-1d"})
     void literalIsColouredAsTheLexerReadsIt(final String text) {
@@ -138,8 +149,8 @@ class TestStroomQueryMode {
                     .as(text)
                     .isEqualTo(StroomQLLexer.VOCABULARY.getSymbolicName(first.getType()));
         } else if (match != null) {
-            // A refused date is coloured as wrong.
-            assertThat(match.name()).as(text).isEqualTo("BAD_DATE");
+            // A bare date or datetime is coloured as wrong, whatever is straight after it.
+            assertThat(match.name()).as(text).isIn("BARE_DATETIME", "BARE_DATE");
         }
     }
 

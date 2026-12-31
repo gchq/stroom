@@ -113,13 +113,13 @@ class TestAbstractRoundTimeToDuration {
     @Test
     void floorTimeToADayStartsAtLocalMidnight() throws Exception {
         // 00:30 on 1 July in London (BST, +01:00).
-        assertThat(evaluateToInstant(LONDON, "floorTime(${time}, toDuration('P1D'))", "2025-06-30T23:30:00Z"))
+        assertThat(evaluateToInstant(LONDON, "floorTime(${time}, toDuration(P1D))", "2025-06-30T23:30:00Z"))
                 .isEqualTo("2025-06-30T23:00:00Z");
     }
 
     @Test
     void ceilingTimeToADayEndsAtLocalMidnight() throws Exception {
-        assertThat(evaluateToInstant(LONDON, "ceilingTime(${time}, toDuration('P1D'))", "2025-06-30T22:30:00Z"))
+        assertThat(evaluateToInstant(LONDON, "ceilingTime(${time}, toDuration(P1D))", "2025-06-30T22:30:00Z"))
                 .isEqualTo("2025-06-30T23:00:00Z");
     }
 
@@ -140,7 +140,7 @@ class TestAbstractRoundTimeToDuration {
     @Test
     void floorTimeBefore1970FollowsTheZone() throws Exception {
         // 12:20 on 10 March 1965 in Kolkata floors to local midnight.
-        assertThat(evaluateToInstant(KOLKATA, "floorTime(${time}, toDuration('P1D'))", "1965-03-10T06:50:00Z"))
+        assertThat(evaluateToInstant(KOLKATA, "floorTime(${time}, toDuration(P1D))", "1965-03-10T06:50:00Z"))
                 .isEqualTo("1965-03-09T18:30:00Z");
     }
 

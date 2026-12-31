@@ -28,12 +28,12 @@ class TestTimeOfDay {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "timeOfDay(2024-07-01T08:30:00Z)|9h30m",
-            "timeOfDay(2024-07-01T08:30:00Z, 'UTC')|8h30m",
-            "timeOfDay(2024-07-01T00:00:00)|0ms",
-            "timeOfDay(2024-07-01T23:59:59.999)|23h59m59s999ms",
+            "timeOfDay(datetime('2024-07-01T08:30:00Z'))|9h30m",
+            "timeOfDay(datetime('2024-07-01T08:30:00Z'), 'UTC')|8h30m",
+            "timeOfDay(datetime('2024-07-01T00:00:00'))|0s",
+            "timeOfDay(datetime('2024-07-01T23:59:59.999'))|23h59m59s999ms",
             // By the clock, even though fewer hours have passed since midnight on this day.
-            "timeOfDay(2024-03-31T09:00:00)|9h"})
+            "timeOfDay(datetime('2024-03-31T09:00:00'))|9h"})
     void times(final String expression, final String expected) throws ParseException {
         final Val val = eval(expression);
         assertThat(val.type()).isEqualTo(Type.DURATION);
@@ -42,7 +42,7 @@ class TestTimeOfDay {
 
     @Test
     void outsideWorkingHoursWhereverItHappened() throws ParseException {
-        final String expression = "timeOfDay(2024-07-01T08:30:00Z, ${field}) < 9h";
+        final String expression = "timeOfDay(datetime('2024-07-01T08:30:00Z'), ${field}) < 9h";
         assertThat(eval(expression, ValString.create("Europe/London"))).isEqualTo(ValBoolean.FALSE);
         assertThat(eval(expression, ValString.create("America/New_York"))).isEqualTo(ValBoolean.TRUE);
         assertThat(eval(expression, ValString.create("Mars/Base")).toString()).contains("Unknown time zone");

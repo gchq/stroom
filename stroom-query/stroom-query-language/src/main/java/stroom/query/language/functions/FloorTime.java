@@ -37,7 +37,7 @@ import stroom.query.language.functions.TimeRounder.Mode;
                                         argType = {ValDate.class, ValDateTime.class}),
                                 @FunctionArg(
                                         name = "duration",
-                                        description = "The duration or period to floor by, e.g. 15m, 1d or 3M, or " +
+                                        description = "The duration or period to floor by, e.g. 15m, P1D or P3M, or " +
                                                 "a cast of ISO 8601 text, as in toDuration('PT15M'). Its days are " +
                                                 "24 hours, so toDuration('P7D') is not a week from a Monday.",
                                         argType = {ValDuration.class, ValPeriod.class})}),
@@ -51,7 +51,7 @@ import stroom.query.language.functions.TimeRounder.Mode;
                                         argType = {ValDate.class, ValDateTime.class}),
                                 @FunctionArg(
                                         name = "duration",
-                                        description = "The duration or period to floor by, e.g. 15m, 1d or 3M, or " +
+                                        description = "The duration or period to floor by, e.g. 15m, P1D or P3M, or " +
                                                 "a cast of ISO 8601 text, as in toDuration('PT15M'). Its days are " +
                                                 "24 hours, so toDuration('P7D') is not a week from a Monday.",
                                         argType = {ValDuration.class, ValPeriod.class}),

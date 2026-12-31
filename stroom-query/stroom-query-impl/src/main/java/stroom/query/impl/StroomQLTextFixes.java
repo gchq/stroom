@@ -20,41 +20,31 @@ import stroom.query.impl.StroomQLFixes.FixListener;
 import stroom.query.language.functions.SourceText;
 import stroom.query.language.grammar.StroomQLLexer;
 import stroom.query.language.grammar.StroomQLParser.AdditiveContext;
-import stroom.query.language.grammar.StroomQLParser.AndExpressionContext;
 import stroom.query.language.grammar.StroomQLParser.CompareConditionContext;
 import stroom.query.language.grammar.StroomQLParser.ComparisonContext;
-import stroom.query.language.grammar.StroomQLParser.ExpressionContext;
 import stroom.query.language.grammar.StroomQLParser.ExpressionSelectItemContext;
 import stroom.query.language.grammar.StroomQLParser.FilterClauseContext;
-import stroom.query.language.grammar.StroomQLParser.FunctionPrimaryContext;
 import stroom.query.language.grammar.StroomQLParser.HavingClauseContext;
-import stroom.query.language.grammar.StroomQLParser.OrExpressionContext;
 import stroom.query.language.grammar.StroomQLParser.WhereClauseContext;
-import stroom.query.language.types.TextReader;
 
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 
-import java.time.DateTimeException;
-import java.time.Duration;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 
-/// The fixes that the checker of StroomQL makes to the text of a query or an expression, each only where the text
-/// means after it what it meant when it was saved:
+/// The fixes that the checker of StroomQL can make to the text of a query or an expression, each only where the
+/// text means after it what it meant when it was saved:
 ///
-/// - `a and b or c` is written `(a and b) or c`, which is how it is read;
-/// - the multiple of `floorTime()`, `ceilingTime()` or `roundTime()` given as text, as `'PT1H'`, which was read
-///   as an ISO 8601 duration, is cast, as `toDuration('PT1H')`, whose multiples are counted from 1970 in the time
-///   zone as the text's were; where the clocks change, the function rounds as it now does, as it does a duration;
 /// - a comparison with `null()`, as `x = null()`, which was true where the value was null, is written
 ///   `x is null`, and `x != null()` is written `x is not null`, other than in `where`, `having` and `filter`,
 ///   which refused it.
+///
+/// None of them is applied to what is saved in this build: they read text with today's grammar, which is not how
+/// text saved before these rules was read, so the checker makes no fix until the upgrade is built on the reader of
+/// the old form. `a and b or c` is not rewritten at all: it is a warning, as `AndOrWithoutBrackets` finds it.
 ///
 /// Only the text that a fix changes is replaced, so that the rest, with its spaces and comments, is kept, and a
 /// fix inside another is made too. A select item with no name, which is named by its text, is given its old text
@@ -62,9 +52,7 @@ import java.util.Set;
 /// Text that doesn't read is left as it is, as its check says why.
 final class StroomQLTextFixes {
 
-    private static final Set<String> ROUND_TIME_FUNCTIONS = Set.of("floortime", "ceilingtime", "roundtime");
     private static final String NULL_FUNCTION = "null";
-    private static final int NANOS_PER_MILLI = 1_000_000;
 
     private StroomQLTextFixes() {
         // Static methods only.
@@ -139,11 +127,7 @@ final class StroomQLTextFixes {
                              final boolean nullFixes,
                              final List<Edit> edits,
                              final List<Change> fixes) {
-        if (tree instanceof final OrExpressionContext or) {
-            addBrackets(text, source, or, edits, fixes);
-        } else if (tree instanceof final FunctionPrimaryContext function) {
-            castMultiple(text, source, function, edits, fixes);
-        } else if (tree instanceof final ComparisonContext comparison && nullFixes) {
+        if (tree instanceof final ComparisonContext comparison && nullFixes) {
             compareWithNull(text, source, comparison, edits, fixes);
         }
         // The old reader of where, having and filter refused a function in a condition's value, so a comparison
@@ -185,102 +169,6 @@ final class StroomQLTextFixes {
                 .replace("'", "\\'")
                 .replace("\n", "\\n")
                 .replace("\r", "\\r");
-    }
-
-    // `a and b or c` is read as `(a and b) or c`, as AndOrWithoutBrackets says.
-    private static void addBrackets(final String text,
-                                    final SourceText source,
-                                    final OrExpressionContext or,
-                                    final List<Edit> edits,
-                                    final List<Change> fixes) {
-        if (or.andExpression().size() < 2
-            || or.andExpression().stream().noneMatch(and -> and.notExpression().size() > 1)) {
-            return;
-        }
-        final List<String> parts = new ArrayList<>();
-        for (final AndExpressionContext and : or.andExpression()) {
-            if (and.notExpression().size() > 1) {
-                edits.add(new Edit(start(text, and), start(text, and), "("));
-                edits.add(new Edit(end(text, and), end(text, and), ")"));
-                parts.add("(" + source.text(and) + ")");
-            } else {
-                parts.add(source.text(and));
-            }
-        }
-        fixes.add(new Change(source.text(or), String.join(" or ", parts)));
-    }
-
-    // The multiple of floorTime(), ceilingTime() or roundTime() given as text was read by Duration.parse, and had to
-    // be a whole number of milliseconds, at least one, which were counted in the time zone from 1970, as those of a
-    // duration are now, whether it is less than a day or more. A period of whole weeks is counted from a Monday, so
-    // a multiple of days is cast as a duration too.
-    private static void castMultiple(final String text,
-                                     final SourceText source,
-                                     final FunctionPrimaryContext function,
-                                     final List<Edit> edits,
-                                     final List<Change> fixes) {
-        if (!ROUND_TIME_FUNCTIONS.contains(function.functionName().getText().toLowerCase(Locale.ROOT))
-            || function.expression().size() != 2) {
-            return;
-        }
-        final ExpressionContext multiple = function.expression(1);
-        final String value = textLiteral(multiple);
-        if (value == null) {
-            return;
-        }
-        final String cast = cast(value);
-        if (cast != null) {
-            edits.add(new Edit(start(text, multiple), end(text, multiple), cast));
-            fixes.add(new Change(source.text(function),
-                    text.substring(start(text, function), start(text, multiple))
-                    + cast
-                    + text.substring(end(text, multiple), end(text, function))));
-        }
-    }
-
-    // The value of an expression that is only a text literal with no escapes, or null if it is anything else.
-    private static String textLiteral(final ParserRuleContext ctx) {
-        final Token token = ctx.getStart();
-        if (token != ctx.getStop() || token.getType() != StroomQLLexer.TEXT) {
-            return null;
-        }
-        final String literal = token.getText();
-        return literal.indexOf('\\') >= 0
-                ? null
-                : literal.substring(1, literal.length() - 1);
-    }
-
-    /// Gives the cast of the text multiple of `floorTime()` and the like that means what the text meant, or null if
-    /// there is none, as the text wasn't a multiple that was taken. The text is kept if the cast reads it as the
-    /// same duration, and is otherwise written as ISO 8601.
-    ///
-    /// @param value The text.
-    /// @return The cast, as `toDuration('PT1H')`, or null.
-    static String cast(final String value) {
-        final Duration duration;
-        try {
-            duration = Duration.parse(value);
-        } catch (final DateTimeParseException e) {
-            return null;
-        }
-        if (duration.compareTo(Duration.ofMillis(1)) < 0 || duration.getNano() % NANOS_PER_MILLI != 0) {
-            return null;
-        }
-        if (duration.equals(readDuration(value))) {
-            return "toDuration('" + value + "')";
-        } else if (duration.equals(readDuration(duration.toString()))) {
-            return "toDuration('" + duration + "')";
-        }
-        // Too long for a duration now, as it is longer than the time between any two datetimes.
-        return null;
-    }
-
-    private static Duration readDuration(final String value) {
-        try {
-            return TextReader.readDuration(value);
-        } catch (final DateTimeException e) {
-            return null;
-        }
     }
 
     // A comparison with null() was true where the value was null, and is now never true.

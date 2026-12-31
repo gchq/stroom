@@ -192,7 +192,7 @@ class TestDateTermResolver {
 
         assertThat(((ExpressionTerm) DateTermResolver.resolve(expression, FIELDS, LONDON).getChildren().getFirst())
                 .getLiteral())
-                .isEqualTo("(2024-06-30T23:00:00.000Z, 'a, b')");
+                .isEqualTo("(datetime('2024-06-30T23:00:00Z'), 'a, b')");
     }
 
     @Test
@@ -207,7 +207,7 @@ class TestDateTermResolver {
 
         assertThat(((ExpressionTerm) DateTermResolver.resolve(expression, FIELDS, LONDON).getChildren().getFirst())
                 .getLiteral())
-                .isEqualTo("(2024-06-30T23:00:00.000Z, 'yesterday')");
+                .isEqualTo("(datetime('2024-06-30T23:00:00Z'), 'yesterday')");
     }
 
     @Test

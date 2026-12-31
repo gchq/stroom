@@ -59,10 +59,6 @@ import org.antlr.v4.runtime.tree.TerminalNode;
 import java.math.BigInteger;
 import java.text.ParseException;
 import java.time.DateTimeException;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.Period;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -72,7 +68,6 @@ import java.util.Map;
 /// comparison, is refused here with the reason, at the place that it is written.
 final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
 
-    private static final String REMOVED_PERIOD_FUNCTION = "period";
     private static final Map<Integer, String> COMPARISONS = Map.of(
             StroomQLLexer.EQUALS, "=",
             StroomQLLexer.DOUBLE_EQUALS, "=",
@@ -365,13 +360,6 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
 
     @Override
     public Param visitPostfix(final PostfixContext ctx) {
-        if (!ctx.LEFT_BRACKET().isEmpty()
-            && ctx.primary() instanceof final LiteralPrimaryContext literal
-            && literal.literal().DATETIME() != null) {
-            throw refuse(ctx.LEFT_BRACKET(0).getSymbol(), "A time zone is not written in brackets after a datetime. "
-                                                          + "Write its offset, as in +01:00, or leave it out for the "
-                                                          + "time zone of the query");
-        }
         // Each pick in brackets is from what is before it, as in doc['groups'][0].
         Param param = visit(ctx.primary());
         for (int i = 0; i < ctx.LEFT_BRACKET().size(); i++) {
@@ -441,13 +429,17 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
             throw source.refuse(nameToken, e.getMessage(), e);
         }
         if (function == null) {
-            if (REMOVED_PERIOD_FUNCTION.equalsIgnoreCase(name)) {
-                throw refuse(nameToken, "The 'period' function has been removed. Use lag() for the value of an "
-                                        + "earlier window, as in 'lag(count(), 1)'");
+            final String hint = RemovedFunctions.hint(name);
+            if (hint != null) {
+                throw refuse(nameToken, hint);
             }
             throw refuse(nameToken, "Unknown function '" + name + "'");
         }
-        return function(nameToken, visitAll(ctx.expression()), function);
+        function(nameToken, visitAll(ctx.expression()), function);
+        // A constructor of constants, as date('2024-07-01') is, is a constant, as a literal is.
+        return function instanceof final AbstractConstructorFunction constructor && constructor.constant() != null
+                ? constructor.constant()
+                : function;
     }
 
     @Override
@@ -469,53 +461,42 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
             case StroomQLLexer.TEXT -> ValString.create(unescape(text.substring(1, text.length() - 1)));
             case StroomQLLexer.TRIPLE_TEXT -> ValString.create(text.substring(3, text.length() - 3));
             case StroomQLLexer.BAD_TEXT -> throw refuse(token, badEscape(text));
-            case StroomQLLexer.DATE -> {
-                final LocalDate date = TextReader.readDate(text);
-                if (date == null) {
-                    throw refuse(token, "'" + text + "' is not a date that there is");
-                }
-                yield ValDate.create(date);
-            }
-            case StroomQLLexer.BAD_DATE -> throw refuse(token, "'" + text + "' is not a date, which is written "
-                                                               + "with a 4 digit year and 2 digits of month and day, "
-                                                               + "as 2024-07-01");
-            case StroomQLLexer.DATETIME -> {
-                // The reader makes any mistake null, so a time zone of the query that isn't known is kept to say.
-                final QueryZone queryZone = new QueryZone(expressionContext);
-                final DateTimeException[] unknownZone = new DateTimeException[1];
-                final Instant instant = TextReader.readDateTime(text, () -> {
-                    try {
-                        return queryZone.get();
-                    } catch (final DateTimeException e) {
-                        unknownZone[0] = e;
-                        throw e;
-                    }
-                });
-                if (unknownZone[0] != null) {
-                    throw source.refuse(token, unknownZone[0].getMessage(), unknownZone[0]);
-                } else if (instant == null) {
-                    throw refuse(token, "'" + text + "' is not a date and time that there is, from the year 1 to "
-                                        + "9999");
-                }
-                yield ValDateTime.create(instant);
-            }
             case StroomQLLexer.DURATION -> {
                 try {
-                    final Duration duration = TimeLiteral.parseCompoundDuration(text.replace("_", ""));
-                    yield ValDuration.create(duration);
+                    yield ValDuration.create(TimeLiteral.readDuration(text));
                 } catch (final DateTimeException | ArithmeticException e) {
                     throw refuse(token, e.getMessage());
                 }
             }
             case StroomQLLexer.PERIOD -> {
-                final Period period = TextReader.readPeriod(text.replace("_", ""));
-                if (period == null) {
-                    throw refuse(token, "'" + text + "' is too long");
+                try {
+                    yield ValPeriod.create(TimeLiteral.readPeriod(text));
+                } catch (final DateTimeException | ArithmeticException e) {
+                    throw refuse(token, e.getMessage());
                 }
-                yield ValPeriod.create(period);
             }
+            case StroomQLLexer.BAD_DURATION -> throw refuse(token, TimeLiteral.refuseDuration(text));
+            case StroomQLLexer.BAD_PERIOD -> throw refuse(token, TimeLiteral.refusePeriod(text));
+            case StroomQLLexer.BARE_DATE -> throw refuse(token, bareDate(text));
+            case StroomQLLexer.BARE_DATETIME -> throw refuse(token,
+                    "There is no literal of a datetime, so '" + text + "' is refused. Write "
+                    + DatetimeFunction.NAME + "('" + text + "')");
             default -> throw refuse(token, "Unexpected '" + text + "'");
         };
+    }
+
+    // Says what to write for a bare date, padded or not, as 2024-07-01 and 2024-7-1 are.
+    private static String bareDate(final String text) {
+        final String[] parts = text.split("-");
+        final String padded = parts[0]
+                              + "-" + (parts[1].length() == 1
+                ? "0"
+                : "") + parts[1]
+                              + "-" + (parts[2].length() == 1
+                ? "0"
+                : "") + parts[2];
+        return "There is no literal of a date, so '" + text + "' is refused. Write " + DateFunction.NAME + "('"
+               + padded + "'). With spaces, as in 2024 - 7 - 1, it is arithmetic";
     }
 
     private long readLong(final Token token, final String sign) {

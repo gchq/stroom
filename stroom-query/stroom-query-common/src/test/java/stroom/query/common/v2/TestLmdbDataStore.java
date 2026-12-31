@@ -169,7 +169,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
 
     @Test
     void windowGroupsRowsByTheWindowTheyAreIn() {
-        final TableSettings tableSettings = windowTable("1d", null);
+        final TableSettings tableSettings = windowTable("P1D", null);
         final DataStore dataStore = create(tableSettings);
 
         addEvent(dataStore, "2026-03-10T09:14:00Z", "user1");
@@ -203,7 +203,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
 
     @Test
     void rowWithNoWindowTimeIsLeftOutAndReportedOnce() {
-        final TableSettings tableSettings = windowTable("1d", null);
+        final TableSettings tableSettings = windowTable("P1D", null);
         final DataStore dataStore = create(tableSettings);
 
         addEvent(dataStore, "2026-03-10T09:14:00Z", "user1");
@@ -224,7 +224,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
 
     @Test
     void lagAndLeadGiveTheCountOfTheWindowsEitherSide() {
-        final TableSettings tableSettings = lagTable("1d", null);
+        final TableSettings tableSettings = lagTable("P1D", null);
         final DataStore dataStore = create(tableSettings);
 
         addEvent(dataStore, "2026-03-10T09:00:00Z", "user1");
@@ -256,7 +256,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     // given every event.
     @Test
     void lagAndLeadOfRowsMergedFromTwoNodes() throws InterruptedException {
-        final TableSettings tableSettings = lagTable("1d", null);
+        final TableSettings tableSettings = lagTable("P1D", null);
         final DataStoreSettings nodeSettings = DataStoreSettings.createPayloadProducerSearchResultStoreSettings();
         final DataStore node1 = create(tableSettings, nodeSettings);
         final DataStore node2 = create(tableSettings, nodeSettings);
@@ -289,7 +289,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     // does not read through all of its rows to find its windows.
     @Test
     void rowsMergedFromTwoNodesDoNotMakeTheStoreReadThroughItsRows() throws InterruptedException {
-        final TableSettings tableSettings = lagTable("1d", null);
+        final TableSettings tableSettings = lagTable("P1D", null);
         final DataStoreSettings nodeSettings = DataStoreSettings.createPayloadProducerSearchResultStoreSettings();
         final DataStore node1 = create(tableSettings, nodeSettings);
         final DataStore node2 = create(tableSettings, nodeSettings);
@@ -360,7 +360,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     @Test
     void rowsCopiedFromAnotherWindowAreNotAmongTheRowsOfTheWindow() {
         // Showing detail keeps every row below its group.
-        final TableSettings tableSettings = lagTable("1d", null).copy().showDetail(true).build();
+        final TableSettings tableSettings = lagTable("P1D", null).copy().showDetail(true).build();
         final DataStore dataStore = create(tableSettings);
 
         addEvent(dataStore, "2026-03-10T09:00:00Z", "user1");
@@ -379,12 +379,12 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     void comparisonOfTwoExpressionsFiltersRows() {
         // What `having count() > lag(count(), 1)` is parsed into: a hidden column that is true or
         // false, and a filter on it.
-        final TableSettings tableSettings = lagTable("1d", null)
+        final TableSettings tableSettings = lagTable("P1D", null)
                 .copy()
                 .addColumns(Column.builder()
                         .id("__having_1__")
                         .name("having_1")
-                        .expression("count() > lag(count(), 1, 'window:1d|||Z')")
+                        .expression("count() > lag(count(), 1, 'window:P1D|||Z')")
                         .visible(false)
                         .special(true)
                         .build())
@@ -445,7 +445,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     void windowIsKeptUntilItIsJudgedAndNoLaterWindowReadsIt() {
         // The table reads the window before a row's own. The 10th has been judged, and the 11th,
         // which is next, reads the 10th, so every day before the 9th may be deleted.
-        final LmdbDataStore dataStore = (LmdbDataStore) create(lagTable("1d", null));
+        final LmdbDataStore dataStore = (LmdbDataStore) create(lagTable("P1D", null));
 
         assertThat(Instant.ofEpochMilli(dataStore.getDeletableWindowTime(
                 Instant.parse("2026-03-10T00:00:00Z").toEpochMilli())))
@@ -494,7 +494,7 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     // A table need not come from StroomQL, which is where the limits on a window are first applied.
     @Test
     void windowThatStroomQlWouldRefuseIsRefusedByTheStore() {
-        assertThatThrownBy(() -> create(windowTable("1d", "1m")))
+        assertThatThrownBy(() -> create(windowTable("P1D", "1m")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Each event would be in 1440 windows, and the most allowed is 100");
 
@@ -506,9 +506,9 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("must have a column that is grouped by windowKey()");
 
-        final TableSettings noTimeField = windowTable("1d", null)
+        final TableSettings noTimeField = windowTable("P1D", null)
                 .copy()
-                .window(new HoppingWindow(null, "1d", null, null, "Z"))
+                .window(new HoppingWindow(null, "P1D", null, null, "Z"))
                 .build();
         assertThatThrownBy(() -> create(noTimeField))
                 .isInstanceOf(IllegalArgumentException.class)

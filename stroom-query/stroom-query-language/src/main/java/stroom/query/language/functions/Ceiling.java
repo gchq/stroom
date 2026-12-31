@@ -64,7 +64,7 @@ import java.math.RoundingMode;
                                         name = "by",
                                         argType = {ValDuration.class, ValPeriod.class},
                                         description = "The duration or period to round to a multiple of, e.g. " +
-                                                "15m, 1d or 3M.")}),
+                                                "15m, P1D or P3M.")}),
                 @FunctionSignature(
                         description = "Rounds the supplied date up to a multiple of a duration or period, " +
                                 "counted from the " +
@@ -79,7 +79,7 @@ import java.math.RoundingMode;
                                         name = "by",
                                         argType = {ValDuration.class, ValPeriod.class},
                                         description = "The duration or period to round to a multiple of, e.g. " +
-                                                "15m, 1d or 3M."),
+                                                "15m, P1D or P3M."),
                                 @FunctionArg(
                                         name = "origin",
                                         argType = {ValDate.class, ValDateTime.class},
@@ -99,7 +99,7 @@ import java.math.RoundingMode;
                                         name = "by",
                                         argType = {ValDuration.class, ValPeriod.class},
                                         description = "The duration or period to round to a multiple of, e.g. " +
-                                                "15m, 1d or 3M."),
+                                                "15m, P1D or P3M."),
                                 @FunctionArg(
                                         name = "origin",
                                         argType = {ValDate.class, ValDateTime.class},

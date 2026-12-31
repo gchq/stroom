@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.api.DurationPattern;
 import stroom.query.language.token.TimeLiteral;
 import stroom.query.language.types.TextReader;
+import stroom.query.language.types.TextReading;
 import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.NullSafe;
 
@@ -28,6 +29,7 @@ import java.math.RoundingMode;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.format.DateTimeParseException;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.LongFunction;
 import java.util.regex.Matcher;
@@ -39,14 +41,7 @@ public class ValDurationUtil {
     private static final long NANOS_PER_SECOND = 1_000_000_000L;
     // Numbers and exact units such as 1d2h30m, -12h or 1h 30m, as a duration is shown.
     private static final Pattern EXACT_PATTERN = Pattern.compile("\\s*-?\\s*(?:\\d++(?:ms|[wdhms])\\s*+)++");
-    private static final Pattern ISO_PATTERN = Pattern.compile("[+-]?[Pp][-+\\dTt].*");
-    // ISO 8601 text that has months or years, with or without the time that makes it neither a period nor a duration.
-    private static final Pattern ISO_MONTHS_PATTERN = Pattern.compile(
-            "[+-]?P(?:[+-]?\\d++[WD])*+[+-]?\\d++[YM](?:[+-]?\\d++[YMWD])*+(?:T(?:[+-]?\\d++(?:\\.\\d++)?[HMS])++)?+",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern UNITS_PATTERN = Pattern.compile(
-            "([+-]?)\\s*+((?:(?:\\d++(?:\\.\\d*+)?|\\.\\d++)\\s*+[A-Za-z]++\\s*+)++)");
-    private static final Pattern UNIT_PATTERN = Pattern.compile("([\\d.]++)\\s*+([A-Za-z]++)");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final Pattern QUOTED_PATTERN = Pattern.compile("['\"]?+(.*?)['\"]?");
     static final String PARSE_ERROR_MESSAGE = "Text cannot be parsed to a Duration";
 
@@ -267,7 +262,9 @@ public class ValDurationUtil {
                 return toWholeMillis(value, Duration.parse(value));
             }
             if (EXACT_PATTERN.matcher(value).matches()) {
-                return toWholeMillis(value, TimeLiteral.parseCompoundDuration(value));
+                // Spaces were read between the sign, the numbers and the units of this text, and still are, as
+                // what is read as a number is left as it was.
+                return toWholeMillis(value, TimeLiteral.readDuration(WHITESPACE.matcher(value).replaceAll("")));
             }
             // Not ISO 8601 so have a go with our ModelStringUtil format
             return ModelStringUtil.parseDurationString(value);
@@ -310,20 +307,20 @@ public class ValDurationUtil {
 
     /// Reads text as a duration, to the nanosecond.
     ///
-    /// It can be in ISO 8601 format, a number of milliseconds, or numbers with the units `w`, `d`, `h`, `m`, `s`, `ms`,
-    /// `us` and `ns`, such as `1d 2h`, `-1.5h` and `1500us`. A day is 24 hours and a week is 7 of those. Any part of a
-    /// nanosecond is cut off towards zero.
+    /// It is read by the one reader of the text of a duration, [TextReader#duration(String)]: the short form, as
+    /// `1h30m`, or the time form of ISO 8601, as `PT1H30M`.
     ///
     /// @param value The text.
     /// @return The duration.
     /// @throws DateTimeParseException If the text is not a duration or is too long. The message is fit to show the
     ///                                query's author.
     public static Duration parseDuration(final String value) {
-        final Duration duration = readDuration(value);
-        if (duration == null) {
-            throw new DateTimeParseException(PARSE_ERROR_MESSAGE, value, 0);
+        final TextReading<Duration> reading = TextReader.duration(removeQuotes(value.trim()));
+        if (reading.value() == null) {
+            throw new DateTimeParseException(
+                    Objects.requireNonNullElse(reading.reason(), PARSE_ERROR_MESSAGE), value, 0);
         }
-        return duration;
+        return reading.value();
     }
 
     /// Reads text as a duration, as [#parseDuration(String)] does, in milliseconds. Any part of a millisecond is
@@ -370,22 +367,9 @@ public class ValDurationUtil {
         return duration;
     }
 
+    // The one reader of the text of a duration reads it. Text that it can't read is null.
     private static Duration readUnchecked(final String text) {
-        if (ISO_MONTHS_PATTERN.matcher(text).matches()) {
-            throw createPeriodException(text);
-        } else if (ISO_PATTERN.matcher(text).matches()) {
-            return parseIso(text);
-        } else if (TimeRounder.isNumber(text)) {
-            return ofMillis(new BigDecimal(text));
-        }
-        final Matcher matcher = UNITS_PATTERN.matcher(text);
-        if (matcher.matches()) {
-            final BigDecimal millis = sumUnits(text, matcher.group(2));
-            return ofMillis("-".equals(matcher.group(1))
-                    ? millis.negate()
-                    : millis);
-        }
-        return null;
+        return TextReader.readDuration(text);
     }
 
     /// Removes the quotes that some sources put around their text.
@@ -421,42 +405,6 @@ public class ValDurationUtil {
             }
             throw e;
         }
-    }
-
-    private static BigDecimal sumUnits(final String text, final String unsigned) {
-        BigDecimal millis = BigDecimal.ZERO;
-        final Matcher matcher = UNIT_PATTERN.matcher(unsigned);
-        while (matcher.find()) {
-            millis = millis.add(new BigDecimal(matcher.group(1)).multiply(getUnitMillis(text, matcher.group(2))));
-        }
-        return millis;
-    }
-
-    private static BigDecimal getUnitMillis(final String text, final String unit) {
-        return switch (unit) {
-            case "ns" -> new BigDecimal("0.000001");
-            case "us" -> new BigDecimal("0.001");
-            case "ms" -> BigDecimal.ONE;
-            case "s" -> toBigDecimal(Duration.ofSeconds(1));
-            case "m" -> toBigDecimal(Duration.ofMinutes(1));
-            case "h" -> toBigDecimal(Duration.ofHours(1));
-            case "d" -> toBigDecimal(Duration.ofDays(1));
-            case "w" -> toBigDecimal(Duration.ofDays(7));
-            case "M", "mon", "y" -> throw createPeriodException(text);
-            default -> throw new DateTimeException(
-                    "Unknown unit '" + unit + "' in a duration. Use ns, us, ms, s, m, h, d or w");
-        };
-    }
-
-    private static BigDecimal toBigDecimal(final Duration duration) {
-        return BigDecimal.valueOf(duration.toMillis());
-    }
-
-    private static DateTimeException createPeriodException(final String text) {
-        return new DateTimeException("'" + text + "' " + (isPeriod(text)
-                ? "is a period of months or years"
-                : "has months or years")
-                                     + ", so is not a duration");
     }
 
     private static boolean isPeriod(final String text) {

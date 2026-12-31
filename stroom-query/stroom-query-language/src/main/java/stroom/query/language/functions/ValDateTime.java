@@ -243,7 +243,14 @@ public final class ValDateTime implements Val {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        sb.append(this);
+        // This is read again when an expression is compiled from its text. There is no literal of a datetime, so
+        // it is its instant in UTC, with no fraction for a whole second and otherwise 3, 6 or 9 digits.
+        final Instant instant = toInstant();
+        sb.append(DatetimeFunction.NAME).append("('").append(TO_SECONDS.format(instant));
+        if (instant.getNano() != 0) {
+            sb.append('.').append(fraction(instant));
+        }
+        sb.append("Z')");
     }
 
     @Override

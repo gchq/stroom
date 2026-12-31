@@ -31,13 +31,13 @@ import java.util.function.Supplier;
         commonReturnDescription = "The date and time.",
         signatures = @FunctionSignature(
                 description = "Gets the time that was a duration or period before now, in the time zone of the " +
-                        "query. ago(1d) is the same as now() - 1d, which is 23 or 25 hours ago if the clocks have " +
+                        "query. ago(P1D) is the same as now() - P1D, which is 23 or 25 hours ago if the clocks have " +
                         "changed. Use ago(24h) for exactly 24 hours.",
                 args = {
                         @FunctionArg(
                                 name = "amount",
                                 argType = {ValDuration.class, ValPeriod.class},
-                                description = "The duration or period, e.g. 2h or 1M. Cast text first, as in "
+                                description = "The duration or period, e.g. 2h or P1M. Cast text first, as in "
                                               + "toDuration(x).")}))
 class Ago extends AbstractCalendarFunction {
 

@@ -78,9 +78,9 @@ class TestValDuration {
     // Written as one literal, which is read again when an expression is compiled from its text.
     @Test
     void appendString() {
-        assertThat(appended(ValDuration.create(Duration.ofNanos(1_500_000L)))).isEqualTo("1500us");
+        assertThat(appended(ValDuration.create(Duration.ofNanos(1_500_000L)))).isEqualTo("1ms500us");
         assertThat(appended(ValDuration.create(Duration.ofNanos(-1L)))).isEqualTo("-1ns");
-        assertThat(appended(ValDuration.create(Duration.ofMinutes(90)))).isEqualTo("90m");
+        assertThat(appended(ValDuration.create(Duration.ofMinutes(90)))).isEqualTo("1h30m");
     }
 
     @Test
@@ -141,7 +141,7 @@ class TestValDuration {
                 .withOutputType(String.class)
                 .withSingleArgTestFunction(ValDuration::toString)
                 .withSimpleEqualityAssertion()
-                .addCase(ValDuration.create(0L), "0ms")
+                .addCase(ValDuration.create(0L), "0s")
                 .addCase(ValDuration.create(1L), "1ms")
                 .addCase(ValDuration.create(1_000L), "1s")
                 .addCase(ValDuration.create(60_000L), "1m")

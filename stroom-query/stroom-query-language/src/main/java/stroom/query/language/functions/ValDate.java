@@ -125,7 +125,8 @@ public final class ValDate implements Val {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        sb.append(this);
+        // This is read again when an expression is compiled from its text. There is no literal of a date.
+        sb.append(DateFunction.NAME).append("('").append(this).append("')");
     }
 
     @Override

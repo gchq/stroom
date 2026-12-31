@@ -79,7 +79,7 @@ class TestColumnConditions {
                     ValDateTime.create(Instant.parse("2024-06-30T10:00:00Z")),
                     ValDuration.create(Duration.ofMinutes(30))),
             List.of(ValString.create("N/A"), ValString.create("Banana"), ValString.create("a*b"),
-                    ValString.create("02/07/2024"), ValString.create("02:00:00")),
+                    ValString.create("02/07/2024"), ValString.create("PT2H")),
             List.of(ValNull.INSTANCE, ValNull.INSTANCE, ValNull.INSTANCE, ValNull.INSTANCE, ValNull.INSTANCE),
             List.of(ValErr.create("Bad"), ValString.create("a, b"), ValString.create("c:\\temp"),
                     ValErr.create("Bad"), ValErr.create("Bad")));
@@ -145,7 +145,7 @@ class TestColumnConditions {
             "Time     | GREATER_THAN              | 01/07/2024 | 1, 3, 5",
             "Time     | LESS_THAN                 | 2024-07-01T00:00:00Z | 2",
             "Duration | GREATER_THAN              | 1h         | 1, 3, 5",
-            "Duration | EQUALS                    | 01:30:00   | 1",
+            "Duration | EQUALS                    | PT1H30M    | 1",
             "Duration | BETWEEN                   | 30m,90m    | 1, 2"})
     void termMatchesAsAColumnFilterDoes(final String column,
                                         final Condition condition,

@@ -45,6 +45,7 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.types.FieldValueReader;
 import stroom.query.language.types.TextReader;
+import stroom.query.language.types.TextReading;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.CompareUtil;
@@ -54,8 +55,8 @@ import jakarta.inject.Inject;
 
 import java.math.BigDecimal;
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.ZonedDateTime;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -781,15 +782,13 @@ public class ExpressionPredicateFactory {
     private static long getTermDuration(final ExpressionTerm term, final String value) {
         final Long duration = readTermDuration(term, value);
         if (duration == null) {
-            try {
-                ValDurationUtil.parseMilliseconds(value);
-            } catch (final DateTimeParseException e) {
-                throw new MatchException(
-                        "Expected a duration for field \"" + term.getField() +
-                        "\" but was given string \"" + value + "\": " + e.getMessage());
-            }
+            // The one reader of durations says why the text is not one.
+            final TextReading<Duration> reading = TextReader.duration(value);
             throw new MatchException(
-                    "Expected a duration for field \"" + term.getField() + "\" but was given string \"" + value + "\"");
+                    "Expected a duration for field \"" + term.getField() + "\" but was given string \"" + value + "\""
+                    + (reading.isBad()
+                            ? ": " + reading.reason()
+                            : ""));
         }
         return duration;
     }

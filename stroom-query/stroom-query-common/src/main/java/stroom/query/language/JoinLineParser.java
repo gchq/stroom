@@ -191,14 +191,7 @@ final class JoinLineParser {
             throw source.refuse(ctx, "Expected a window after the keys, " + WINDOW_EXAMPLE);
         }
         final Token duration = ctx.size;
-        if (duration.getType() != StroomQLLexer.DURATION && duration.getType() != StroomQLLexer.PERIOD) {
-            throw source.refuse(duration, "Expected a duration such as 10m, " + WINDOW_EXAMPLE);
-        }
-        try {
-            TimeLiteral.parse(duration.getText());
-        } catch (final DateTimeException e) {
-            throw source.refuse(duration, e.getMessage());
-        }
+        checkSize(source, duration, "Expected a duration such as 10m or a period such as P1D, " + WINDOW_EXAMPLE);
         final Token direction = ctx.direction;
         final String directionText = direction.getText().toLowerCase(Locale.ROOT);
         if (!("after".equals(directionText) || "before".equals(directionText))) {
@@ -206,6 +199,30 @@ final class JoinLineParser {
         }
         return new JoinWindow(duration.getText(), "after".equals(directionText),
                 ConditionReader.name(ctx.qualifiedName()));
+    }
+
+    /// Checks the size of a `within` or of a `window`: a literal of a duration or of a period that
+    /// [TimeLiteral#parseSize(String)] reads.
+    ///
+    /// @param source   The text of the query.
+    /// @param size     The token of the size.
+    /// @param expected What to say if the token is not a literal of a duration or a period.
+    /// @throws TokenException If it is not a size. The message says what to write.
+    static void checkSize(final SourceText source, final Token size, final String expected) {
+        final String refusal = switch (size.getType()) {
+            case StroomQLLexer.BAD_DURATION -> TimeLiteral.refuseDuration(size.getText());
+            case StroomQLLexer.BAD_PERIOD -> TimeLiteral.refusePeriod(size.getText());
+            case StroomQLLexer.DURATION, StroomQLLexer.PERIOD -> null;
+            default -> expected;
+        };
+        if (refusal != null) {
+            throw source.refuse(size, refusal);
+        }
+        try {
+            TimeLiteral.parseSize(size.getText());
+        } catch (final DateTimeException e) {
+            throw source.refuse(size, e.getMessage());
+        }
     }
 
     /// Gets the message for a join line that has no keys.

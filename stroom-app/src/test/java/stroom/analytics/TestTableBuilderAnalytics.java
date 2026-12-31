@@ -104,7 +104,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
         final String query = """
                 from index_view
                 where UserId = 'user5'
-                window EventTime by 1M
+                window EventTime by P1M
                 eval count = count()
                 group by UserId
                 having count > 0
@@ -123,7 +123,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
         final String query = """
                 from index_view
                 where UserId = 'user5'
-                window EventTime by 1M
+                window EventTime by P1M
                 group by UserId
                 having count() > 0 and count() >= lag(count(), 1, 0) + 1
                 select windowStart() as Month, UserId, count() as Events""";
@@ -137,7 +137,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
         final String query = """
                 from index_view
                 where UserId = 'user5'
-                window EventTime by 1M
+                window EventTime by P1M
                 eval before = lag(count(), 1, -1)
                 group by UserId
                 having before = -1
@@ -153,7 +153,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
         final String query = """
                 from index_view
                 where UserId = 'user5'
-                window EventTime by 1M
+                window EventTime by P1M
                 eval after = lead(count(), 1, -1)
                 group by UserId
                 having count() > 0
@@ -171,7 +171,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
         final String query = """
                 from index_view
                 where UserId = 'user5'
-                window EventTime by 1M
+                window EventTime by P1M
                 eval before = lag(count(), 1, 0)
                 group by UserId
                 having count() > before and before = 0

@@ -15,20 +15,20 @@ A case of a later stage than the one that is built isn't run, unless the system 
 
 ## Rows
 
-Each value is a literal of StroomQL, read as StroomQL reads it, or `null` for none. `Name` is text, `Count` a long,
+Each value is a constant of StroomQL, read as StroomQL reads it, or `null` for none. `Name` is text, `Count` a long,
 `Size` a double and `Time` a datetime.
 
 | Row | Name | Count | Size | Time | Stage |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `'apple'` | `5` | `1.5` | `2024-07-01T00:00:00Z` | 0 |
-| 2 | `'Apple'` | `-3` | `-0.5` | `2024-07-01T12:00:00Z` | 0 |
-| 3 | `'apple pie'` | `0` | `0.0` | `2024-06-30T00:00:00Z` | 0 |
-| 4 | `'apple*'` | `10` | `2.5` | `2024-07-02T00:00:00Z` | 0 |
+| 1 | `'apple'` | `5` | `1.5` | `datetime('2024-07-01T00:00:00Z')` | 0 |
+| 2 | `'Apple'` | `-3` | `-0.5` | `datetime('2024-07-01T12:00:00Z')` | 0 |
+| 3 | `'apple pie'` | `0` | `0.0` | `datetime('2024-06-30T00:00:00Z')` | 0 |
+| 4 | `'apple*'` | `10` | `2.5` | `datetime('2024-07-02T00:00:00Z')` | 0 |
 | 5 | `'crème'` | `7` | `null` | `null` | 0 |
-| 6 | `'creme'` | `null` | `3.0` | `2024-07-03T00:00:00Z` | 0 |
+| 6 | `'creme'` | `null` | `3.0` | `datetime('2024-07-03T00:00:00Z')` | 0 |
 | 7 | `''` | `1` | `null` | `null` | 0 |
 | 8 | `null` | `null` | `null` | `null` | 0 |
-| 9 | `'Pie, apple'` | `2` | `0.5` | `2024-06-29T00:00:00Z` | 0 |
+| 9 | `'Pie, apple'` | `2` | `0.5` | `datetime('2024-06-29T00:00:00Z')` | 0 |
 
 ## Text
 
@@ -85,10 +85,10 @@ Each value is a literal of StroomQL, read as StroomQL reads it, or `null` for no
 
 | Where | Rows | Stage |
 | --- | --- | --- |
-| `Time = 2024-07-01T00:00:00Z` | 1 | 4 |
-| `Time > 2024-07-01T00:00:00Z` | 2, 4, 6 | 4 |
-| `Time < 2024-07-01T00:00:00Z` | 3, 9 | 4 |
-| `Time between 2024-06-30T00:00:00Z and 2024-07-01T12:00:00Z` | 1, 2, 3 | 4 |
+| `Time = datetime('2024-07-01T00:00:00Z')` | 1 | 4 |
+| `Time > datetime('2024-07-01T00:00:00Z')` | 2, 4, 6 | 4 |
+| `Time < datetime('2024-07-01T00:00:00Z')` | 3, 9 | 4 |
+| `Time between datetime('2024-06-30T00:00:00Z') and datetime('2024-07-01T12:00:00Z')` | 1, 2, 3 | 4 |
 | `Time is null` | 5, 7, 8 | 4 |
 
 ## Logic

@@ -68,8 +68,9 @@ class TestDateDiff {
             "day|2024-10-26T00:30:00Z|2024-10-27T00:30:00Z|1",
             "day|2024-10-26T00:30:00Z|2024-10-27T01:10:00Z|1"})
     void units(final String unit, final String start, final String end, final long expected) throws ParseException {
-        assertThat(eval("dateDiff('" + unit + "', " + start + ", " + end + ")")).isEqualTo(ValLong.create(expected));
-        assertThat(eval("dateDiff(${field}, " + start + ", " + end + ")", ValString.create(unit)))
+        assertThat(eval("dateDiff('" + unit + "', " + datetime(start) + ", " + datetime(end) + ")"))
+                .isEqualTo(ValLong.create(expected));
+        assertThat(eval("dateDiff(${field}, " + datetime(start) + ", " + datetime(end) + ")", ValString.create(unit)))
                 .isEqualTo(ValLong.create(expected));
     }
 
@@ -144,17 +145,19 @@ class TestDateDiff {
     @Test
     void theTimeZoneIsOnlyNeededForLongerUnits() throws ParseException {
         assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.UNKNOWN_ZONE,
-                "dateDiff('hour', 2024-01-01T00:00:00Z, 2024-01-01T02:00:00Z)", ValNull.INSTANCE))
+                "dateDiff('hour', datetime('2024-01-01T00:00:00Z'), datetime('2024-01-01T02:00:00Z'))",
+                ValNull.INSTANCE))
                 .isEqualTo(ValLong.create(2));
         assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.UNKNOWN_ZONE,
-                "dateDiff('day', 2024-01-01T00:00:00Z, 2024-01-01T02:00:00Z)", ValNull.INSTANCE).toString())
+                "dateDiff('day', datetime('2024-01-01T00:00:00Z'), datetime('2024-01-01T02:00:00Z'))",
+                ValNull.INSTANCE).toString())
                 .contains("Unknown time zone 'Mars/Base'");
     }
 
     @Test
     void zones() throws ParseException {
         // 25 hours in London on this day but 24 in UTC.
-        final String dates = "2024-10-26T23:00:00Z, 2024-10-27T23:30:00Z";
+        final String dates = "datetime('2024-10-26T23:00:00Z'), datetime('2024-10-27T23:30:00Z')";
         assertThat(eval("dateDiff('day', " + dates + ")")).isEqualTo(ValLong.create(0));
         assertThat(eval("dateDiff('day', " + dates + ", 'UTC')")).isEqualTo(ValLong.create(1));
         assertThat(eval("dateDiff('day', " + dates + ", ${field})", ValString.create("UTC")))
@@ -163,14 +166,16 @@ class TestDateDiff {
 
     @Test
     void nulls() throws ParseException {
-        assertThat(eval("dateDiff('day', ${field}, 2024-01-01T00:00:00Z)")).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("dateDiff('day', 2024-01-01T00:00:00Z, ${field})")).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("dateDiff('day', ${field}, datetime('2024-01-01T00:00:00Z'))")).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("dateDiff('day', datetime('2024-01-01T00:00:00Z'), ${field})")).isEqualTo(ValNull.INSTANCE);
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "dateDiff(${field}, 2024-01-01T00:00:00Z, 2024-01-01T00:00:00Z)|Unknown unit 'soon'. Use one of year",
-            "dateDiff('day', ${field}, 2024-01-01T00:00:00Z)|Text is not a date. Cast it, as in toDateTime(x)"})
+            "dateDiff(${field}, datetime('2024-01-01T00:00:00Z'), datetime('2024-01-01T00:00:00Z'))|Unknown unit "
+                + "'soon'. Use one of year",
+            "dateDiff('day', ${field}, datetime('2024-01-01T00:00:00Z'))|Text is not a date. Cast it, as in "
+                + "toDateTime(x)"})
     void errors(final String expression, final String message) throws ParseException {
         final Val val = eval(expression, ValString.create("soon"));
         assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
@@ -181,7 +186,8 @@ class TestDateDiff {
     @CsvSource(delimiter = '|', value = {
             "dateDiff('days', ${field}, ${field})|Unknown unit 'days'",
             "dateDiff('day', ${field}, ${field}, 'Mars/Base')|Unknown time zone",
-            "dateDiff('day', 1d, 2024-01-01T00:00:00Z)|dateDiff() takes a date or a datetime as its 2nd argument, but "
+            "dateDiff('day', P1D, datetime('2024-01-01T00:00:00Z'))|dateDiff() takes a date or a datetime as its 2nd "
+                + "argument, but "
             + "is given a period"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression)).hasMessageContaining(message);
@@ -194,5 +200,10 @@ class TestDateDiff {
 
     private static Val eval(final String expression) throws ParseException {
         return eval(expression, ValNull.INSTANCE);
+    }
+
+    // A datetime as an expression makes it from its text.
+    private static String datetime(final String text) {
+        return "datetime('" + text + "')";
     }
 }

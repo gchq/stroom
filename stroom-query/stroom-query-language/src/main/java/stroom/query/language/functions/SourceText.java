@@ -20,6 +20,7 @@ import stroom.query.api.token.TokenException;
 import stroom.query.api.token.TokenType;
 import stroom.query.language.grammar.StroomQLLexer;
 import stroom.query.language.grammar.StroomQLParser;
+import stroom.query.language.token.TimeLiteral;
 
 import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStreams;
@@ -43,11 +44,9 @@ public final class SourceText {
     private static final Set<Integer> LITERALS = Set.of(
             StroomQLLexer.LONG,
             StroomQLLexer.DOUBLE,
-            StroomQLLexer.DATE,
-            StroomQLLexer.DATETIME,
             StroomQLLexer.DURATION,
             StroomQLLexer.PERIOD);
-    private static final Set<String> CALENDAR_UNITS = Set.of("d", "w", "M", "y", "mon");
+    private static final Set<Integer> SIGNS = Set.of(StroomQLLexer.MINUS, StroomQLLexer.PLUS);
 
     private final char[] chars;
     private final int start;
@@ -180,11 +179,22 @@ public final class SourceText {
         }
     }
 
-    // A literal that a letter or a digit comes straight after is refused, as in 07, 5L, 1d2h and 1.5d.
+    // A literal that a letter or a digit comes straight after is refused, as in 07, 5L and 1h30x, and so is a period
+    // with a sign inside it, as in P1M-3D. P3D+1h is not one, as 1h is not a part of a period.
     private void checkNothingAfterLiterals(final List<Token> tokens) {
         for (int i = 0; i + 1 < tokens.size(); i++) {
             final Token literal = tokens.get(i);
             final Token next = tokens.get(i + 1);
+            if (literal.getType() == StroomQLLexer.PERIOD
+                && SIGNS.contains(next.getType())
+                && i + 2 < tokens.size()
+                && touches(literal, next)
+                && touches(next, tokens.get(i + 2))
+                && TimeLiteral.isPeriodPart(tokens.get(i + 2).getText())) {
+                final Token last = tokens.get(i + 2);
+                throw refuse(literal, last,
+                        TimeLiteral.refuseSignInside(literal.getText(), next.getText(), last.getText()), null);
+            }
             if (LITERALS.contains(literal.getType())
                 && next.getType() != Token.EOF
                 && next.getChannel() == Token.DEFAULT_CHANNEL
@@ -197,17 +207,19 @@ public final class SourceText {
         }
     }
 
+    // Whether a token comes straight after another, with nothing between them.
+    private static boolean touches(final Token first, final Token next) {
+        return next.getType() != Token.EOF
+               && next.getChannel() == Token.DEFAULT_CHANNEL
+               && next.getStartIndex() == first.getStopIndex() + 1;
+    }
+
     private static String nothingAfter(final Token literal, final Token next) {
         final String both = literal.getText() + next.getText();
         if (literal.getType() == StroomQLLexer.LONG
             && literal.getText().equals("0")
             && Character.isDigit(next.getText().charAt(0))) {
             return "A number can't start with 0 and another digit, as " + both + " does";
-        } else if (literal.getType() == StroomQLLexer.PERIOD && next.getType() == StroomQLLexer.DURATION) {
-            return "A period and a duration can't be in one literal, as in " + both + ". Write "
-                   + literal.getText() + " + " + next.getText() + ", or the duration in hours";
-        } else if (literal.getType() == StroomQLLexer.DOUBLE && CALENDAR_UNITS.contains(next.getText())) {
-            return "A calendar unit can't have a fraction, as in " + both + ". Use an exact unit, as in 36h";
         } else if (next.getType() == StroomQLLexer.DOT) {
             return "'" + both + "' is refused. Write " + literal.getText() + " or " + literal.getText() + ".0";
         }
@@ -228,7 +240,10 @@ public final class SourceText {
                 default -> "'" + tokenText + "' is not part of StroomQL. A name with a space or a symbol is "
                            + "written ${…}, as in ${annotation:Status}";
             };
-        } else if (token.getType() != StroomQLLexer.NAME && WORD.matcher(tokenText).matches()) {
+        } else if (token.getType() != StroomQLLexer.NAME
+                   && token.getType() != StroomQLLexer.PERIOD
+                   && token.getType() != StroomQLLexer.DURATION
+                   && WORD.matcher(tokenText).matches()) {
             return "'" + tokenText + "' is a keyword, so a name that is one is written ${" + tokenText + "}";
         } else if (parser.getExpectedTokens().contains(StroomQLLexer.RIGHT_PAREN)) {
             return "'" + tokenText + "' is not expected here. A ')' or ',' may be missing before it";

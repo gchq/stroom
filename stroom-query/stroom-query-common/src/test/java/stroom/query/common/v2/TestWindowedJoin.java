@@ -205,7 +205,7 @@ class TestWindowedJoin extends AbstractJoinSearchTest {
         assertThatThrownBy(() -> WindowedJoin.create(
                 query, new FieldIndex(), ExpressionContext.builder().build(), Map.of(), "EventTime"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("must be a duration such as 10m, not '1H': Unknown unit 'H'");
+                .hasMessageContaining("must be a duration such as 10m or a period such as P1D, not '1H'");
     }
 
     @Test

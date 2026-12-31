@@ -53,8 +53,8 @@ class TestRowValueFilter {
             ValDuration.create(3_600_000L),
             ValDuration.create(178_205_000L),
             ValLong.create(5_000L),
-            ValString.create("1.5h 30m"),
-            ValString.create("-1.5h"),
+            ValString.create("PT2H"),
+            ValString.create("-90m"),
             ValPeriod.create(0, 0, 1),
             ValString.create("1M"),
             ValString.create("soon"),
@@ -71,14 +71,14 @@ class TestRowValueFilter {
             // Case matters, which a duration hasn't.
             "==1h|1h",
             "==60m|1h",
-            "!==1h|2d1h30m5s;5000;1.5h 30m;-1.5h;P1D;1M;soon;1970-01-01T00:00:00.000Z;null",
-            "=2h|1.5h 30m",
+            "!==1h|2d1h30m5s;5000;PT2H;-90m;P1D;1M;soon;1970-01-01T00:00:00.000Z;null",
+            "=2h|PT2H",
             "=24h|P1D",
-            ">1h|2d1h30m5s;1.5h 30m;P1D",
-            ">=1h|1h;2d1h30m5s;1.5h 30m;P1D",
-            "<1h|5000;-1.5h",
-            "<=5s|5000;-1.5h",
-            "<0|-1.5h",
+            ">1h|2d1h30m5s;PT2H;P1D",
+            ">=1h|1h;2d1h30m5s;PT2H;P1D",
+            "<1h|5000;-90m",
+            "<=5s|5000;-90m",
+            "<0|-90m",
             // What is not a duration is text.
             "=soon|soon",
             "=so*|soon",
@@ -137,14 +137,14 @@ class TestRowValueFilter {
             "TEXT|=1970-01-01T00:00:00.000Z|1970-01-01T00:00:00.000Z",
             "DATE_TIME|=1970-01-01T00:00:00.000Z|1970-01-01T00:00:00.000Z",
             // A number is a number, and text is text, with no format.
-            "GENERAL|>1969-01-01T00:00:00.000Z|P1D;1M;soon;1970-01-01T00:00:00.000Z",
+            "GENERAL|>1969-01-01T00:00:00.000Z|PT2H;P1D;1M;soon;1970-01-01T00:00:00.000Z",
             // Text is in the order of text, ignoring case.
-            "TEXT|>1969-01-01T00:00:00.000Z|1h;2d1h30m5s;5000;P1D;1M;soon;1970-01-01T00:00:00.000Z",
+            "TEXT|>1969-01-01T00:00:00.000Z|1h;2d1h30m5s;5000;PT2H;P1D;1M;soon;1970-01-01T00:00:00.000Z",
             // A number is the milliseconds of a datetime, and text that isn't one has no place in the order.
             "DATE_TIME|>1969-01-01T00:00:00.000Z|5000;1970-01-01T00:00:00.000Z",
             // Not equal finds no value too.
-            "GENERAL|!=1970-01-01T00:00:00.000Z|1h;2d1h30m5s;5000;1.5h 30m;-1.5h;P1D;1M;soon;null",
-            "DATE_TIME|!=1970-01-01T00:00:00.000Z|1h;2d1h30m5s;5000;1.5h 30m;-1.5h;P1D;1M;soon;null"})
+            "GENERAL|!=1970-01-01T00:00:00.000Z|1h;2d1h30m5s;5000;PT2H;-90m;P1D;1M;soon;null",
+            "DATE_TIME|!=1970-01-01T00:00:00.000Z|1h;2d1h30m5s;5000;PT2H;-90m;P1D;1M;soon;null"})
     void filterOfDates(final String format, final String filter, final String expected) {
         final Column column = Column.builder()
                 .id("c")

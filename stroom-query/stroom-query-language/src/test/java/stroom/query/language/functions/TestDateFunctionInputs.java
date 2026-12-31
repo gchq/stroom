@@ -40,8 +40,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// be given, and checks that they all follow the same rules.
 class TestDateFunctionInputs {
 
-    private static final String DATE = "2024-07-03T09:00:00Z";
-    private static final String LATER_DATE = "2024-08-05T10:00:00Z";
+    private static final String DATE_TEXT = "2024-07-03T09:00:00Z";
+    private static final String DATE = "datetime('" + DATE_TEXT + "')";
+    private static final String LATER_DATE = "datetime('2024-08-05T10:00:00Z')";
     private static final String NO_VALUE = "null";
     private static final String ERROR = "error";
 
@@ -49,8 +50,8 @@ class TestDateFunctionInputs {
     private static final ExpressionContext UNKNOWN_ZONE = createContext("Mars/Base");
 
     private static final List<Input> DATES = List.of(
-            literal(DATE, ValDateTime.create(Instant.parse(DATE).toEpochMilli())),
-            text(DATE),
+            literal(DATE, ValDateTime.create(Instant.parse(DATE_TEXT).toEpochMilli())),
+            text(DATE_TEXT),
             text("2024-07-03T09:00:00"),
             text("2024-07-03"),
             text("2024-07-03T09:00:00.123+02:00"),
@@ -78,15 +79,15 @@ class TestDateFunctionInputs {
             text("-2h"),
             text("-1.5h"));
     private static final List<Input> PERIODS = List.of(
-            literal("1d", ValPeriod.create(0, 0, 1)),
-            literal("1M", ValPeriod.create(0, 1, 0)),
+            literal("P1D", ValPeriod.create(0, 0, 1)),
+            literal("P1M", ValPeriod.create(0, 1, 0)),
             text("1d"),
             text("1 d"),
             text("P1D"),
-            text("1M"),
+            text("P1M"),
             text("1 M"),
             text("P1M"),
-            text("1y"));
+            text("P1Y"));
     private static final List<Input> NULLS = List.of(
             literal("null()", ValNull.INSTANCE),
             text(""),
@@ -95,7 +96,7 @@ class TestDateFunctionInputs {
             literal("true()", ValBoolean.TRUE),
             text("true"),
             text("soon"),
-            text("1M 2h"),
+            text("P1M 2h"),
             text("NaN"),
             text("Infinity"),
             field("NaN", ValDouble.create(Double.NaN)),
@@ -153,7 +154,7 @@ class TestDateFunctionInputs {
                                     "roundHour", "roundMinute", "roundSecond", "roundWeek", "roundMonth", "roundYear")
                             .map(name -> name + "({})"),
                     Stream.of("floorTime({}, 1h)",
-                            "ceilingTime({}, 1M)",
+                            "ceilingTime({}, P1M)",
                             "roundTime({}, 1d)"))
             .map(Argument::new)
             .toList();
@@ -164,19 +165,19 @@ class TestDateFunctionInputs {
                     .toList();
     // These round a date or a duration.
     private static final List<Argument> DATE_OR_DURATION_ARGUMENTS =
-            Stream.of("floor({}, 1d)", "ceiling({}, 1M)", "round({}, 1h)")
+            Stream.of("floor({}, 1d)", "ceiling({}, P1M)", "round({}, 1h)")
                     .map(Argument::new)
                     .toList();
     private static final List<Argument> OTHER_ARGUMENTS = Stream.of(
                     "ago({})",
                     "parsePeriod({})",
                     "formatPeriod({})",
-                    "makeDate({}, 7, 1)",
-                    "makeDate(2024, {}, 1)",
-                    "makeDateTime({}, 7, 1)",
-                    "makeDateTime(2024, 7, 1, {}, 0)",
-                    "makePeriod({}, 0, 0)",
-                    "makePeriod(0, 0, {})",
+                    "date({}, 7, 1)",
+                    "date(2024, {}, 1)",
+                    "duration({})",
+                    "duration(1, {}, 0)",
+                    "period({}, 0, 0)",
+                    "period(0, 0, {})",
                     "fromEpoch({}, 'ms')",
                     // Units.
                     "datePart(" + DATE + ", {})",
@@ -190,7 +191,6 @@ class TestDateFunctionInputs {
                     "datePart(" + DATE + ", 'hour', {})",
                     "dateDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
                     "periodBetween(" + DATE + ", " + LATER_DATE + ", {})",
-                    "makeDateTime(2024, 7, 1, 0, 0, 0, 0, {})",
                     "dateTimeDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
                     "floor(" + DATE + ", 1d, null(), {})",
                     "formatDate(" + DATE + ", 'HH', {})",
@@ -210,7 +210,7 @@ class TestDateFunctionInputs {
                     "ceilingTime(" + DATE + ", {})",
                     "roundTime(" + DATE + ", {})",
                     "floor(" + DATE + ", 1d, {})",
-                    "floor(" + DATE + ", 1M, {}, 'America/New_York')",
+                    "floor(" + DATE + ", P1M, {}, 'America/New_York')",
                     "ceilingTime(" + DATE + ", 1h, {})")
             .map(Argument::new)
             .toList();
@@ -233,9 +233,7 @@ class TestDateFunctionInputs {
                     "formatDate(" + DATE + ", {})",
                     "parseDate('2024', {})",
                     "parseISODuration({})",
-                    "parseDuration('1:30', {})",
-                    // The last can be an hour or a time zone.
-                    "makeDateTime(2024, 7, 1, {})")
+                    "parseDuration('1:30', {})")
             .map(Argument::new)
             .toList();
     // There is no origin if it is written as null(), but a named one could be a query parameter with no value.
@@ -406,7 +404,7 @@ class TestDateFunctionInputs {
     @MethodSource("dateOrDurationArguments")
     void onlyADateOrADurationIsRoundedAsOne(final Argument argument) {
         // A duration can't be rounded to a multiple of months.
-        if (argument.template().contains("1M")) {
+        if (argument.template().contains("P1M")) {
             assertOnly(argument, DATES.getFirst());
         } else {
             assertOnly(argument, DATES.getFirst(), DURATIONS.getFirst());

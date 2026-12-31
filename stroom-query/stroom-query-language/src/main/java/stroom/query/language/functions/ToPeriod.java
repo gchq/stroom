@@ -23,9 +23,8 @@ package stroom.query.language.functions;
         commonReturnType = ValPeriod.class,
         commonReturnDescription = "The value as a period, or null if it can't be read as one.",
         signatures = @FunctionSignature(
-                description = "Converts a value to a period of months and days. Text is whole numbers and units, y, " +
-                              "M or mon, w and d, such as '1y2M3d', or ISO 8601, such as 'P1Y2M3D', and null if it " +
-                              "isn't one.",
+                description = "Converts a value to a period of months and days. Text is ISO 8601 in upper case, " +
+                              "such as 'P1Y2M3D', 'P1W' or '-P1M', and null if it isn't one.",
                 args = @FunctionArg(
                         name = "value",
                         argType = Val.class,

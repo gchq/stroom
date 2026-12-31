@@ -164,25 +164,32 @@ public class SavedQueryProblemsService {
         return start(Work.CHECK, null);
     }
 
-    /// Starts making the fixes of the given documents, unless a check or fix is running.
+    /// Says that the upgrade of saved queries is not in this build, as the error of what is kept, and changes
+    /// nothing that is saved. The fixes of the given documents are made here once the upgrade is built.
     ///
     /// @param docRefs The documents.
-    /// @return What the last check found, and what is now running.
+    /// @return What the last check found, with that said.
     public SavedQueryProblems fix(final List<DocRef> docRefs) {
-        final Set<DocRef> docs = NullSafe.stream(docRefs)
-                .filter(docRef -> docRef != null && docRef.getUuid() != null)
-                .collect(Collectors.toUnmodifiableSet());
-        if (docs.isEmpty()) {
-            return get();
-        }
-        return start(Work.FIX, docs);
+        return upgradeNotInThisBuild();
     }
 
-    /// Starts making every fix, unless a check or fix is running.
+    /// Says that the upgrade of saved queries is not in this build, as the error of what is kept, and changes
+    /// nothing that is saved. Every fix is made here once the upgrade is built.
     ///
-    /// @return What the last check found, and what is now running.
+    /// @return What the last check found, with that said.
     public SavedQueryProblems fixAll() {
-        return start(Work.FIX_ALL, null);
+        return upgradeNotInThisBuild();
+    }
+
+    // Keeps, for every node to show, that no fix is made in this build, unless a check is running, whose result
+    // would replace it.
+    private SavedQueryProblems upgradeNotInThisBuild() {
+        if (store.isEmpty()) {
+            return get().withError(StroomQLChecker.UPGRADE_NOT_IN_THIS_BUILD);
+        }
+        store.get().updateResult(json -> JsonUtil.writeValueAsString(
+                readKept(json).withError(StroomQLChecker.UPGRADE_NOT_IN_THIS_BUILD)));
+        return get();
     }
 
     /// Checks the documents an import read, on another thread, and replaces what was kept of them, if a check has

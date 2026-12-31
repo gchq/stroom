@@ -113,8 +113,8 @@ class TestExpressionPredicateFactory {
             ValDuration.create(3_600_000L),
             ValDuration.create(178_205_000L),
             ValLong.create(5_000L),
-            ValString.create("1.5h 30m"),
-            ValString.create("-1.5h"),
+            ValString.create("PT2H"),
+            ValString.create("-90m"),
             ValPeriod.create(0, 0, 1),
             ValString.create("1M"),
             ValString.create("soon"),
@@ -124,23 +124,23 @@ class TestExpressionPredicateFactory {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "EQUALS|1h|1h",
-            "NOT_EQUALS|1h|2d1h30m5s;5000;1.5h 30m;-1.5h;P1D;1M;soon;1970-01-01T00:00:00.000Z;null",
-            "BETWEEN|1h, 1d|1h;1.5h 30m;P1D",
-            "IN|1h, 1h 60m, soon, so|1h;1.5h 30m;soon",
-            "IN|1h 60m|1.5h 30m",
+            "NOT_EQUALS|1h|2d1h30m5s;5000;PT2H;-90m;P1D;1M;soon;1970-01-01T00:00:00.000Z;null",
+            "BETWEEN|1h, 1d|1h;PT2H;P1D",
+            "IN|1h, 2h, soon, so|1h;PT2H;soon",
+            "IN|120m|PT2H",
             "IN|nothing|",
             // As in a text column, words are exact, and blanks are left out.
             "IN|*|",
             "IN|so?n|",
             "IN|Soon|",
-            "IN|1h,,2h, |1h;1.5h 30m",
+            "IN|1h,,2h, |1h;PT2H",
             "IN|,|",
             "IN|''|",
             // As in a text column, these can have wildcards, and ignore case.
             "EQUALS|So*|soon",
             "EQUALS_CASE_SENSITIVE|soon|soon",
             "EQUALS_CASE_SENSITIVE|Soon|",
-            "CONTAINS|h|1h;2d1h30m5s;1.5h 30m;-1.5h",
+            "CONTAINS|h|1h;2d1h30m5s;PT2H",
             "STARTS_WITH|s|soon"})
     void durationConditions(final Condition condition, final String value, final String expected) {
         assertDurations(durationTerm(condition, value), expected);
@@ -165,7 +165,8 @@ class TestExpressionPredicateFactory {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "GREATER_THAN|1H|Expected a duration for field \"c\" but was given string \"1H\": Unknown unit 'H'",
+            "GREATER_THAN|1H|Expected a duration for field \"c\" but was given string \"1H\": '1H' has a unit in "
+                + "upper case",
             "LESS_THAN|soon|Expected a duration for field \"c\" but was given string \"soon\"",
             "GREATER_THAN|''|Expected a duration for field \"c\" but was given string \"\"",
             "BETWEEN|1h|2 durations needed for between query",
@@ -834,8 +835,8 @@ class TestExpressionPredicateFactory {
         assertThat(matches(duration, Condition.EQUALS, "1ms", utc, "1500us")).isFalse();
         assertThat(matches(duration, Condition.GREATER_THAN, "1ms", utc, "1500us")).isTrue();
         // A duration can have spaces, so in splits only at commas.
-        assertThat(matches(duration, Condition.IN, "1h 30m, 2h", utc, "90m")).isTrue();
-        assertThat(matches(duration, Condition.IN, "1h 30m, 2h", utc, "30m")).isFalse();
+        assertThat(matches(duration, Condition.IN, "1h30m, 2h", utc, "90m")).isTrue();
+        assertThat(matches(duration, Condition.IN, "1h30m, 2h", utc, "30m")).isFalse();
     }
 
     // A condition of text, as contains, matches the text of a value, as before the field had its type.
@@ -857,9 +858,9 @@ class TestExpressionPredicateFactory {
         final DateTimeSettings utc = DateTimeSettings.builder().build();
 
         assertThat(matches(QueryField.createDay("Day"), Condition.BETWEEN,
-                "2024-02-01, 2024-02-28T00:00:00Z + 1d", utc, "2024-02-29")).isTrue();
+                "2024-02-01, datetime('2024-02-28T00:00:00Z') + 1d", utc, "2024-02-29")).isTrue();
         assertThat(matches(QueryField.createDay("Day"), Condition.BETWEEN,
-                "2024-02-01, 2024-02-28T00:00:00Z + 1d", utc, "2024-03-01")).isFalse();
+                "2024-02-01, datetime('2024-02-28T00:00:00Z') + 1d", utc, "2024-03-01")).isFalse();
     }
 
     @Test

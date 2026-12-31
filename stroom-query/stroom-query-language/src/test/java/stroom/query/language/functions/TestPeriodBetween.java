@@ -56,7 +56,7 @@ class TestPeriodBetween {
             "2024-02-29T00:00:00|2024-03-31T00:00:00|P1M2D",
             "2024-01-15T09:00:00|2024-01-15T09:00:00|P0D"})
     void periods(final String start, final String end, final String expected) throws ParseException {
-        assertThat(eval("periodBetween(" + start + ", " + end + ")"))
+        assertThat(eval("periodBetween(" + datetime(start) + ", " + datetime(end) + ")"))
                 .isEqualTo(ValPeriod.create(Period.parse(expected)));
     }
 
@@ -68,7 +68,7 @@ class TestPeriodBetween {
         final ZonedDateTime start = LocalDateTime.parse(startText).atZone(zone);
         for (int hours = 0; hours < 24 * 500; hours += 7) {
             final ZonedDateTime end = start.plusHours(hours);
-            final Val val = eval("periodBetween(" + start.toInstant() + ", ${field})",
+            final Val val = eval("periodBetween(" + datetime(start.toInstant().toString()) + ", ${field})",
                     ValDateTime.create(end.toInstant().toEpochMilli()));
             final Period period = ((ValPeriod) val).toPeriod();
             assertThat(start.plus(period)).as(period + " to " + end).isBeforeOrEqualTo(end);
@@ -87,7 +87,7 @@ class TestPeriodBetween {
         final ZonedDateTime start = LocalDateTime.parse(startText).atZone(zone);
         for (int hours = 1; hours < 24 * 500; hours += 7) {
             final ZonedDateTime end = start.minusHours(hours);
-            final Val val = eval("periodBetween(" + start.toInstant() + ", ${field})",
+            final Val val = eval("periodBetween(" + datetime(start.toInstant().toString()) + ", ${field})",
                     ValDateTime.create(end.toInstant().toEpochMilli()));
             final Period period = ((ValPeriod) val).toPeriod();
             assertThat(start.plus(period)).as(period + " to " + end).isAfterOrEqualTo(end);
@@ -142,15 +142,15 @@ class TestPeriodBetween {
     @Test
     void monthsThatGoBackToATimeThatIsSkipped() throws ParseException {
         // Two months before is 01:30 on 31 March, which doesn't happen.
-        assertThat(eval("periodBetween(2024-05-31T00:30:00Z, 2024-03-30T02:00:00Z)"))
+        assertThat(eval("periodBetween(datetime('2024-05-31T00:30:00Z'), datetime('2024-03-30T02:00:00Z'))"))
                 .isEqualTo(ValPeriod.create(0, -2, 0));
-        assertThat(eval("periodBetween(2024-05-31T00:30:00Z, 2024-03-30T01:30:00Z)"))
+        assertThat(eval("periodBetween(datetime('2024-05-31T00:30:00Z'), datetime('2024-03-30T01:30:00Z'))"))
                 .isEqualTo(ValPeriod.create(0, -2, -1));
     }
 
     @Test
     void zones() throws ParseException {
-        final String dates = "2024-10-26T23:00:00Z, 2024-10-27T23:30:00Z";
+        final String dates = "datetime('2024-10-26T23:00:00Z'), datetime('2024-10-27T23:30:00Z')";
         assertThat(eval("periodBetween(" + dates + ")")).isEqualTo(ValPeriod.create(0, 0, 0));
         assertThat(eval("periodBetween(" + dates + ", 'UTC')")).isEqualTo(ValPeriod.create(0, 0, 1));
         assertThat(eval("periodBetween(" + dates + ", ${field})", ValString.create("UTC")))
@@ -164,5 +164,10 @@ class TestPeriodBetween {
 
     private static Val eval(final String expression) throws ParseException {
         return eval(expression, ValNull.INSTANCE);
+    }
+
+    // A datetime as an expression makes it from its text.
+    private static String datetime(final String text) {
+        return "datetime('" + text + "')";
     }
 }

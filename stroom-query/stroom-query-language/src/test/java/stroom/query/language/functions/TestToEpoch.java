@@ -35,8 +35,8 @@ class TestToEpoch {
             "2024-01-01T00:00:00.123Z|ns|1704067200123000000",
             "1969-12-31T23:59:59.500Z|s|-1"})
     void epochs(final String date, final String unit, final long expected) throws ParseException {
-        assertThat(eval("toEpoch(" + date + ", '" + unit + "')")).isEqualTo(ValLong.create(expected));
-        assertThat(eval("toEpoch(" + date + ", ${field})", ValString.create(unit)))
+        assertThat(eval("toEpoch(datetime('" + date + "'), '" + unit + "')")).isEqualTo(ValLong.create(expected));
+        assertThat(eval("toEpoch(datetime('" + date + "'), ${field})", ValString.create(unit)))
                 .isEqualTo(ValLong.create(expected));
     }
 
@@ -48,7 +48,7 @@ class TestToEpoch {
     @Test
     void noTimeZoneIsNeeded() throws ParseException {
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(2024-01-01T00:00:00Z, 's')", ValNull.INSTANCE))
+                DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(datetime('2024-01-01T00:00:00Z'), 's')", ValNull.INSTANCE))
                 .isEqualTo(ValLong.create(1704067200L));
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.UNKNOWN_ZONE, "toEpoch(toDateTime(${field}), 's')",

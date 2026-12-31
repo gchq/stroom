@@ -39,25 +39,34 @@ var CONSTANTS = ["true", "false", "null"];
 var CONTEXT_WORDS = ["sql", "within", "before", "after", "asc", "desc", "dictionary", "advance", "offset",
     "inner", "left", "right", "full", "outer", "semi", "anti"];
 
-// The literals, in the order they are tried, as the lexer takes the longest match: a datetime before a date, a
-// duration or period before a number, and a number with a point before a whole one. A literal with a letter, a digit,
-// '_' or '.' straight after it is refused, so isn't coloured as one; a date that is refused so is coloured as one
-// that is wrong.
+// The literals, in the order they are tried, as the lexer takes the longest match: a bare datetime before a bare
+// date, a duration or a period before what has the shape of one and is refused, those before a number, and a number
+// with a point before a whole one. A literal with a letter, a digit, '_' or '.' straight after it is refused, so
+// isn't coloured as one. What the lexer reads as one word and its reader refuses is coloured as wrong: a bare date or
+// datetime, as there is no literal of either, and the shape of a duration or of ISO 8601 that is not a literal, as
+// 1M, 1y, 1.5h, PT1H, P1DT2H and p1d.
 var INTEGER = "(?:0|[1-9](?:_?[0-9])*)";
 var DIGITS = "[0-9](?:_?[0-9])*";
 var EXPONENT = "[eE][+-]?" + DIGITS;
 var END = "(?![\\w.])";
+var ISO_NUMBER = "[0-9]+(?:[.][0-9]+)?";
 var LITERALS = [
-    ["DATETIME", "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\\.[0-9]+)?)?"
-        + "(?:Z|[+-][0-9]{2}(?::?[0-9]{2})?)?(?![\\w.:])"],
-    ["DATE", "[0-9]{4}-[0-9]{2}-[0-9]{2}" + END],
-    ["BAD_DATE", "[0-9]{4}-[0-9]{2}-[0-9]{2}[\\w:.+-]*|[0-9]{4}-[0-9]{1,2}(?:-[0-9]{1,2})?" + END],
-    ["DURATION", "(?:" + INTEGER + "(?:\\." + DIGITS + ")?(?:ns|us|ms|s|m|h))+" + END],
-    ["PERIOD", "(?:" + INTEGER + "(?:d|w|M|mon|y))+" + END],
+    ["BARE_DATETIME", "[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}[Tt][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]+)?)?"
+        + "(?:[Zz]|[+-][0-9]{2}(?::?[0-9]{2}(?::?[0-9]{2})?)?)?"],
+    ["BARE_DATE", "[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}"],
+    ["DURATION", "(?:" + INTEGER + "(?:ns|us|ms|s|m|h|d|w))+" + END],
+    ["PERIOD", "P(?:" + INTEGER + "[YMWD])+" + END],
+    ["BAD_DURATION", "(?:" + DIGITS + "(?:\\." + DIGITS + ")?"
+        + "(?:[nN][sS]|[uU][sS]|[mM][sS]|[mM][oO][nN]|[sS]|[mM]|[hH]|[dD]|[wW]|[yY]))+" + END],
+    ["BAD_PERIOD", "[pP](?:(?:" + ISO_NUMBER + "[yYmMwWdD])+(?:[tT](?:" + ISO_NUMBER + "[hHmMsS])*)?"
+        + "|[tT](?:" + ISO_NUMBER + "[hHmMsS])+)" + END],
     ["DOUBLE", "(?:" + INTEGER + "\\." + DIGITS + "(?:" + EXPONENT + ")?|\\." + DIGITS + "(?:" + EXPONENT + ")?|"
         + INTEGER + EXPONENT + ")" + END],
     ["LONG", "(?:0x[0-9a-fA-F](?:_?[0-9a-fA-F])*|" + INTEGER + ")" + END]
 ];
+
+// The literals that are coloured as wrong, as their readers refuse them.
+var REFUSED_LITERALS = ["BARE_DATETIME", "BARE_DATE", "BAD_DURATION", "BAD_PERIOD"];
 
 // What is left of a literal that is refused, as the 7 of 07, which is coloured as wrong rather than as a number.
 var REFUSED_LITERAL = "[0-9][\\w.]*|\\.[0-9][\\w.]*";
@@ -84,7 +93,7 @@ var wordsRegex = function(words) {
 
 var literalRules = LITERALS.map(function(literal) {
     return {
-        token : literal[0] === "BAD_DATE" ? "invalid" : "constant.numeric",
+        token : REFUSED_LITERALS.indexOf(literal[0]) >= 0 ? "invalid" : "constant.numeric",
         regex : literal[1]
     };
 }).concat([{
@@ -147,12 +156,12 @@ var StroomQueryHighlightRules = function() {
             // or desc after a sort item's field and at its end, and advance or offset before a size.
             token : "keyword",
             regex : anyCase("sql") + "(?=\\s*[\"'])"
-                    + "|" + anyCase("within") + "(?=\\s+[0-9])"
+                    + "|" + anyCase("within") + "(?=\\s+[0-9P])"
                     + "|(?<=" + anyCase("within") + "\\s+[\\w.]+\\s+)(?:" + anyCase("before") + "|"
                     + anyCase("after") + ")(?!\\w)"
                     + "|(?<=[\\w)}\"'`]\\s+)(?:" + anyCase("asc") + "|" + anyCase("desc") + ")"
                     + "(?=\\s*(?:,|$|//|/\\*|" + KEYWORDS.map(anyCase).join("|") + ")(?!\\w))"
-                    + "|(?:" + anyCase("advance") + "|" + anyCase("offset") + ")(?=\\s+-?[0-9])"
+                    + "|(?:" + anyCase("advance") + "|" + anyCase("offset") + ")(?=\\s+-?[0-9P])"
         },  {
             token : "keyword",
             regex : wordsRegex(KEYWORDS)

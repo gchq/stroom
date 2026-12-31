@@ -49,24 +49,32 @@ public class TestParseDuration extends AbstractFunctionTest<ParseDuration> {
                         Val.create("")),
                 TestCase.of(
                         "foo",
-                        ValErr.create(ValDurationUtil.PARSE_ERROR_MESSAGE),
+                        ValErr.create("'foo' is not a duration, which is written as 1h30m or PT1H30M"),
                         Val.create("foo")),
                 TestCase.of(
                         "P1D foo",
-                        ValErr.create(ValDurationUtil.PARSE_ERROR_MESSAGE),
+                        ValErr.create("'P1D foo' is not a duration, which is written as 1h30m or PT1H30M"),
                         Val.create("P1D foo")),
                 TestCase.of(
                         "1000 (str)",
-                        Val.create(Duration.ofMillis(1_000)),
+                        ValErr.create("'1000' is a number with no unit, so is not a duration"),
                         Val.create("1000")),
                 TestCase.of(
                         "P2DT3H",
-                        Val.create(Duration.ofDays(2).plusHours(3)),
+                        ValErr.create("'P2DT3H' has a date part, so is a period and not a duration"),
                         Val.create("P2DT3H")),
                 TestCase.of(
                         "P2D",
-                        Val.create(Duration.ofDays(2)),
+                        ValErr.create("'P2D' has a date part, so is a period and not a duration"),
                         Val.create("P2D")),
+                TestCase.of(
+                        "PT51H",
+                        Val.create(Duration.ofDays(2).plusHours(3)),
+                        Val.create("PT51H")),
+                TestCase.of(
+                        "2d3h",
+                        Val.create(Duration.ofDays(2).plusHours(3)),
+                        Val.create("2d3h")),
                 TestCase.of(
                         "1h",
                         Val.create(Duration.ofHours(1)),
@@ -128,7 +136,7 @@ public class TestParseDuration extends AbstractFunctionTest<ParseDuration> {
             "'soon'|Text is not a duration in the pattern 'hh:mm'. Text: 'soon'.",
             "'1:60'|Text is not a duration in the pattern 'hh:mm'. Text: '1:60'.",
             "'1h'|Text is not a duration in the pattern 'hh:mm'. Text: '1h'.",
-            "'1M'|Text is not a duration in the pattern 'hh:mm'. Text: '1M'.",
+            "'P1M'|Text is not a duration in the pattern 'hh:mm'. Text: 'P1M'.",
             "'90'|Text is not a duration in the pattern 'hh:mm'. Text: '90'.",
             "'9999999999999999:00'|The duration is too long. Text: '9999999999999999:00'."})
     void valuesThatAreNotInThePattern(final String value, final String message) throws ParseException {
@@ -148,7 +156,7 @@ public class TestParseDuration extends AbstractFunctionTest<ParseDuration> {
             assertThat(eval("parseDuration(${field})", val).toString()).as(val.toString())
                     .startsWith("ERR: parseDuration() takes text, but is given ");
         }
-        for (final String constant : new String[]{"90", "1.5", "1M", "1h", "2024-07-01T00:00:00Z"}) {
+        for (final String constant : new String[]{"90", "1.5", "P1M", "1h", "datetime('2024-07-01T00:00:00Z')"}) {
             assertThatThrownBy(() -> eval("parseDuration(" + constant + ", 'm')", ValNull.INSTANCE))
                     .as(constant)
                     .isInstanceOf(TokenException.class)

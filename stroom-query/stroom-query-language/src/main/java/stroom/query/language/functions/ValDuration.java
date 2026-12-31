@@ -188,9 +188,9 @@ public final class ValDuration implements Val {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        // This is read again when an expression is compiled from its text, so unlike the text that is shown
-        // it must be one literal.
-        sb.append(TimeLiteral.formatExact(toDuration()));
+        // This is read again when an expression is compiled from its text, so is the literal in the short form, from
+        // days down, as in 1d2h30m. The sign of a negative one is an operator.
+        sb.append(TimeLiteral.formatCompound(toDuration()));
     }
 
     @Override

@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestWholeWindowFilter {
 
-    private static final HoppingWindow DAYS = new HoppingWindow("EventTime", "1d", null, null, "Z");
+    private static final HoppingWindow DAYS = new HoppingWindow("EventTime", "P1D", null, null, "Z");
     private static final TimeWindows TIME_WINDOWS = TimeWindows.create(DAYS);
 
     @Test
@@ -111,7 +111,7 @@ class TestWholeWindowFilter {
     @Test
     void hoppingWindowsAreSearchedFromTheEarliestWindowJudged() {
         final WholeWindowFilter filter = new WholeWindowFilter(
-                new HoppingWindow("EventTime", "1d", "6h", null, "Z"),
+                new HoppingWindow("EventTime", "P1D", "6h", null, "Z"),
                 new int[]{1},
                 new TimeFilter(time("2026-03-10T00:00:00Z"), time("2026-03-11T00:00:00Z")));
 
@@ -123,7 +123,7 @@ class TestWholeWindowFilter {
     @Test
     void monthWindowsAreSearchedFromTheStartOfTheMonthRead() {
         final WholeWindowFilter filter = new WholeWindowFilter(
-                new HoppingWindow("EventTime", "1M", null, null, "Z"),
+                new HoppingWindow("EventTime", "P1M", null, null, "Z"),
                 new int[]{1},
                 new TimeFilter(time("2026-03-01T00:00:00Z"), time("2026-04-01T00:00:00Z")));
 

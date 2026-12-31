@@ -35,15 +35,14 @@ class TestToDuration {
     @CsvSource(delimiter = '|', value = {
             "toDuration('1h30m')|5400000",
             "toDuration('PT1H')|3600000",
-            "toDuration('1.5h')|5400000",
             "toDuration(90m)|5400000",
             "toDuration('PT1M')|60000",
             "toDuration('1m')|60000",
             "toDuration(' PT1H ')|3600000",
             "toDuration('-PT1H')|-3600000",
-            "toDuration(' 1h  30m ')|5400000",
-            "toDuration('-1.5h')|-5400000",
-            "toDuration('0.7d')|60480000",
+            "toDuration(' 1h30m ')|5400000",
+            "toDuration('-1h30m')|-5400000",
+            "toDuration('16h48m')|60480000",
             "toDuration(1d)|86400000"})
     void durations(final String expression, final long expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValDuration.create(expected));
@@ -61,7 +60,7 @@ class TestToDuration {
 
     // Text that isn't a duration is null, as a number is: one is made a duration by multiplying it by a unit.
     @ParameterizedTest
-    @ValueSource(strings = {"", "soon", "-5", "1E3", "2.0", "1 h", "1M", "1y", "100MS", "99999999999999999999"})
+    @ValueSource(strings = {"", "soon", "-5", "1E3", "2.0", "1 h", "P1M", "P1Y", "100MS", "99999999999999999999"})
     void nulls(final String text) throws ParseException {
         assertThat(eval("toDuration(${field})")).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("toDuration(${field})", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
@@ -91,17 +90,17 @@ class TestToDuration {
 
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
-            "toDuration(2024-01-01T00:00:00Z)|A datetime can't be cast to a duration",
+            "toDuration(datetime('2024-01-01T00:00:00Z'))|A datetime can't be cast to a duration",
             "toDuration(1000)|A long is not a duration. Multiply it by a unit, as in x * 1ms",
-            "toDuration('-5')|'-5' can't be read as a duration",
+            "toDuration('-5')|'-5' is a number with no unit, so is not a duration",
             "toDuration('')|'' can't be read as a duration",
-            "toDuration(1M)|can't be used as a duration",
-            "toDuration('1M')|'1M' is a period of months or years",
-            "toDuration(' -1 M ')|'-1 M' has months or years",
-            "toDuration('1.5M')|has months or years",
-            "toDuration('100MS')|Unknown unit 'MS'",
-            "toDuration('99999999999999999999')|The duration is too long",
-            "toDuration('1y')|is a period of months or years"})
+            "toDuration(P1M)|can't be used as a duration",
+            "toDuration('P1M')|'P1M' has a date part, so is a period and not a duration",
+            "toDuration(' -1 M ')|'-1 M' has a space in it",
+            "toDuration('1.5h')|'1.5h' has a fraction. The number of each unit is whole, as in 1h30m",
+            "toDuration('100MS')|'100MS' has a unit in upper case",
+            "toDuration('99999999999999999999h')|is out of range",
+            "toDuration('P1Y')|a period is read by parsePeriod()"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)

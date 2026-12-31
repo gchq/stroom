@@ -176,7 +176,8 @@ class TestDataConnectionCsvIntegration extends AbstractCoreIntegrationTest {
         final DataConnectionDoc doc = saveDocument(UnaryOperator.identity());
 
         final SearchResponse response = search("from \"" + doc.getName() + "\"\n"
-                                                + "where active = true and founded > 2020-06-01T00:00:00.000Z\n"
+                                                + "where active = true and "
+                                                + "founded > datetime('2020-06-01T00:00:00.000Z')\n"
                                                 + "select team", null);
 
         assertThat(messages(response, Severity.ERROR)).isEmpty();

@@ -23,10 +23,10 @@ package stroom.query.language.functions;
         commonReturnType = ValDuration.class,
         commonReturnDescription = "The value as a duration, or null if it can't be read as one.",
         signatures = @FunctionSignature(
-                description = "Converts a value to a duration. Text is numbers and units, such as '1h30m' or " +
-                              "'1.5d', ISO 8601, such as 'PT1H30M', or a clock, such as '1.02:30:00', and null if " +
-                              "it isn't one. A period of days is 24 hours a day, and one with months or years is " +
-                              "null. A number is refused: multiply it by a unit, as in x * 1ms.",
+                description = "Converts a value to a duration. Text is whole numbers and units in lower case, " +
+                              "such as '1h30m' or '1d', or the time form of ISO 8601, such as 'PT1H30M', and null " +
+                              "if it isn't one. A period of days is 24 hours a day, and one with months or years " +
+                              "is null. A number is refused: multiply it by a unit, as in x * 1ms.",
                 args = {
                         @FunctionArg(
                                 name = "value",

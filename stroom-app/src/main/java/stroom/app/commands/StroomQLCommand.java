@@ -69,7 +69,8 @@ public class StroomQLCommand extends AbstractStroomAppCommand {
         group.addArgument(asArg(FIX_ARG_NAME))
                 .dest(FIX_ARG_NAME)
                 .action(Arguments.storeTrue())
-                .help("Make and list each fix, and list what is still found");
+                .help("Say that the upgrade of saved queries is not in this build, and list what is found, "
+                      + "changing nothing");
     }
 
     @Override
@@ -82,9 +83,13 @@ public class StroomQLCommand extends AbstractStroomAppCommand {
                                      final Namespace namespace,
                                      final Config config,
                                      final Injector injector) {
-        final boolean save = Boolean.TRUE.equals(namespace.getBoolean(FIX_ARG_NAME));
-        final Report report = injector.getInstance(StroomQLChecker.class).fix(save);
-        for (final String line : describe(report, save)) {
+        final boolean fix = Boolean.TRUE.equals(namespace.getBoolean(FIX_ARG_NAME));
+        if (fix) {
+            // No fix is made to what is saved in this build, so --fix says so and lists what a check finds.
+            info(LOGGER, StroomQLChecker.UPGRADE_NOT_IN_THIS_BUILD);
+        }
+        final Report report = injector.getInstance(StroomQLChecker.class).fix(false);
+        for (final String line : describe(report, false)) {
             info(LOGGER, line);
         }
     }

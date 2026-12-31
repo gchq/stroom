@@ -37,7 +37,7 @@ import java.util.function.Supplier;
                 "'${field1}+${field2}'. Text is joined to text, and to nothing else: 'a' + 5 is refused, as text " +
                 "is only read as a number by a cast such as toLong(x), and concat() joins values of any type. " +
                 "Returns null if any argument is null, or an error if any argument is not a number, date, " +
-                "datetime, duration or period. A duration, e.g. 2h, or a period, e.g. 1d or 1M, can be added to " +
+                "datetime, duration or period. A duration, e.g. 2h, or a period, e.g. P1D or P1M, can be added to " +
                 "a date. A period is added on the calendar in the time zone of the query, so adding 1d keeps the " +
                 "local time when the clocks change, and adding 24h does not. Lists are joined, as in " +
                 "['a'] + ['b'], and their values must be of one type." +

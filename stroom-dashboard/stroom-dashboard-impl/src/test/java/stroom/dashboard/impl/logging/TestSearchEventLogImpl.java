@@ -233,7 +233,7 @@ class TestSearchEventLogImpl {
 
         final SearchEventAction action = captureSearchEventAction();
         final And and = (And) action.getQuery().getAdvanced().getQueryItems().getFirst();
-        assertThat(((Term) and.getQueryItems().getFirst()).getValue()).isEqualTo("2024-07-01T09:00:00Z");
+        assertThat(((Term) and.getQueryItems().getFirst()).getValue()).isEqualTo("datetime('2024-07-01T09:00:00Z')");
     }
 
     private void callSearch(final TimeRange timeRange) {

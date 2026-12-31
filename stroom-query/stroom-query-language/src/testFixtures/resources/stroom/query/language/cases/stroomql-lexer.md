@@ -3,7 +3,8 @@
 The table of cases of how StroomQL's lexer splits text into tokens, from "Writing values" in
 `stroom-query-language/docs/types-and-comparisons.md`. **Tokens** are the types of the tokens in order, without spaces.
 The lexer only finds where each token ends. Its reader checks the text of a token, and the parser refuses tokens with
-nothing between them that a letter or a digit begins, so `07`, `5L` and `1d2h` are two tokens here and refused there.
+nothing between them that a letter or a digit begins, so `07` and `5L` are two tokens here and refused there. A word with the shape of a date, a datetime, a duration or
+ISO 8601 that is not a literal is one token here, which its reader refuses with what to write.
 
 ## Values
 
@@ -28,33 +29,63 @@ nothing between them that a letter or a digit begins, so `07`, `5L` and `1d2h` a
 | `"""say "hi""""` | `TRIPLE_TEXT` | 0 |
 | `"""a""" + """b"""` | `TRIPLE_TEXT PLUS TRIPLE_TEXT` | 0 |
 | `'C:\Users'` | `BAD_TEXT` | 0 |
-| `2024-07-01` | `DATE` | 0 |
-| `2024-07-01T09:30` | `DATETIME` | 0 |
-| `2024-07-01T09:30Z` | `DATETIME` | 0 |
-| `2024-07-01T09:30:00.123456789+01:00` | `DATETIME` | 0 |
-| `2024-07-01T09:30:00+0100` | `DATETIME` | 0 |
-| `2024-07-01T09:30:00-05` | `DATETIME` | 0 |
-| `2024-7-1` | `BAD_DATE` | 0 |
-| `2024-10` | `BAD_DATE` | 0 |
+| `2024-07-01` | `BARE_DATE` | 12 |
+| `2024-07-01T09:30` | `BARE_DATETIME` | 12 |
+| `2024-07-01T09:30Z` | `BARE_DATETIME` | 12 |
+| `2024-07-01T09:30:00.123456789+01:00` | `BARE_DATETIME` | 12 |
+| `2024-07-01T09:30:00+0100` | `BARE_DATETIME` | 12 |
+| `2024-07-01T09:30:00-05` | `BARE_DATETIME` | 12 |
+| `2024-07-01t09:30z` | `BARE_DATETIME` | 12 |
+| `2024-7-1` | `BARE_DATE` | 12 |
+| `2024-10` | `LONG MINUS LONG` | 12 |
 | `2024 - 7` | `LONG MINUS LONG` | 0 |
-| `2024-07-01T09:30-10h` | `DATETIME NAME` | 0 |
-| `2024-07-01 - 1d` | `DATE MINUS PERIOD` | 0 |
+| `2024-07-01T09:30-10h` | `BARE_DATETIME NAME` | 12 |
+| `2024-07-01 - 1d` | `BARE_DATE MINUS DURATION` | 12 |
+| `date('2024-07-01') - P1D` | `NAME LEFT_PAREN TEXT RIGHT_PAREN MINUS PERIOD` | 12 |
 | `90m` | `DURATION` | 0 |
 | `1h30m` | `DURATION` | 0 |
-| `1.5h` | `DURATION` | 0 |
+| `1.5h` | `BAD_DURATION` | 12 |
 | `250us` | `DURATION` | 0 |
 | `1ms` | `DURATION` | 0 |
 | `1ns` | `DURATION` | 0 |
 | `1_000ms` | `DURATION` | 0 |
-| `007s` | `LONG LONG DURATION` | 0 |
-| `0.5h` | `DURATION` | 0 |
-| `1d` | `PERIOD` | 0 |
-| `3M` | `PERIOD` | 0 |
-| `3mon` | `PERIOD` | 0 |
-| `1y2M` | `PERIOD` | 0 |
-| `1w2d` | `PERIOD` | 0 |
-| `1d2h` | `PERIOD DURATION` | 0 |
-| `1.5d` | `DOUBLE NAME` | 0 |
+| `007s` | `BAD_DURATION` | 12 |
+| `0.5h` | `BAD_DURATION` | 12 |
+| `1d` | `DURATION` | 12 |
+| `1w` | `DURATION` | 12 |
+| `3M` | `BAD_DURATION` | 12 |
+| `1y` | `BAD_DURATION` | 12 |
+| `1H` | `BAD_DURATION` | 12 |
+| `1MS` | `BAD_DURATION` | 12 |
+| `3mon` | `BAD_DURATION` | 12 |
+| `1y2M` | `BAD_DURATION` | 12 |
+| `1w2d` | `DURATION` | 12 |
+| `1d2h` | `DURATION` | 12 |
+| `30m1h` | `DURATION` | 12 |
+| `P1D` | `PERIOD` | 12 |
+| `P3M` | `PERIOD` | 12 |
+| `P1Y2M3D` | `PERIOD` | 12 |
+| `P2W` | `PERIOD` | 12 |
+| `P1_000D` | `PERIOD` | 12 |
+| `P1D1M` | `PERIOD` | 12 |
+| `P01D` | `BAD_PERIOD` | 12 |
+| `PT1H` | `BAD_PERIOD` | 12 |
+| `P1DT2H` | `BAD_PERIOD` | 12 |
+| `p1d` | `BAD_PERIOD` | 12 |
+| `pt1h` | `BAD_PERIOD` | 12 |
+| `P1.5D` | `BAD_PERIOD` | 12 |
+| `p99,5m` | `NAME COMMA DURATION` | 12 |
+| `P1,5D` | `NAME COMMA BAD_DURATION` | 12 |
+| `P2,1w` | `NAME COMMA DURATION` | 12 |
+| `PT0,5S` | `NAME COMMA BAD_DURATION` | 12 |
+| `P1M-3D` | `PERIOD MINUS BAD_DURATION` | 12 |
+| `P1M - P3D` | `PERIOD MINUS PERIOD` | 12 |
+| `-P1M` | `MINUS PERIOD` | 12 |
+| `P` | `NAME` | 12 |
+| `P1` | `NAME` | 12 |
+| `P1Dx` | `NAME` | 12 |
+| `${p1d}` | `BRACED_NAME` | 12 |
+| `1.5d` | `BAD_DURATION` | 12 |
 | `07` | `LONG LONG` | 0 |
 | `5L` | `LONG NAME` | 0 |
 | `5.` | `LONG DOT` | 0 |

@@ -32,6 +32,10 @@ import java.util.List;
 public final class TermLiterals {
 
     private static final String EXACT = "Now exact: ";
+    private static final String DATETIME_OPEN = "datetime('";
+    private static final String DATE_OPEN = "date('";
+    private static final String CONSTRUCTOR_CLOSE = "')";
+    private static final int DAY_LENGTH = 10;
     private static final String OTHERS = "use contains, starts with or ends with, which ignore case, or matches regex";
 
     private TermLiterals() {
@@ -304,23 +308,29 @@ public final class TermLiterals {
                 yield text.toLowerCase();
             }
             case DATE -> {
-                if (!(StroomQLLiterals.isDate(text) && StroomQLLiterals.isRealDate(text)) && !isExpression(text)) {
+                // There is no literal of a date or a datetime, so each is written inside its constructor. A date
+                // against a field of datetimes is the start of that day.
+                if (isDateTime(text)) {
+                    yield DATETIME_OPEN + text + CONSTRUCTOR_CLOSE;
+                } else if (isDay(text)) {
+                    yield DATE_OPEN + text + CONSTRUCTOR_CLOSE;
+                } else if (!isExpression(text)) {
                     throw new IllegalArgumentException("Must be a date and time, as 2024-01-01T00:00:00Z, or an "
-                                                       + "expression, as day() - 1w");
+                                                       + "expression, as now() - P1D");
                 }
                 yield text;
             }
             case DAY -> {
-                if (!(text.length() == 10 && StroomQLLiterals.isDate(text) && StroomQLLiterals.isRealDate(text))
-                    && !isExpression(text)) {
+                if (isDay(text)) {
+                    yield DATE_OPEN + text + CONSTRUCTOR_CLOSE;
+                } else if (!isExpression(text)) {
                     throw new IllegalArgumentException("Must be a date, as 2024-01-01, or an expression, as "
-                                                       + "day() - 1w");
+                                                       + "date(now()) - P1D");
                 }
                 yield text;
             }
             case DURATION -> {
                 if (!StroomQLLiterals.isDuration(text, start)
-                    || hasPeriodUnit(text, start)
                     || !StroomQLLiterals.isDurationInRange(text, start)) {
                     throw new IllegalArgumentException("Must be a duration, as 1h30m, 90s or 2d");
                 }
@@ -336,15 +346,27 @@ public final class TermLiterals {
                || text.indexOf('.') < 0 && text.indexOf('e') < 0 && text.indexOf('E') < 0;
     }
 
-    // Whether a duration has a unit of months or years, which a duration, unlike a period, can't have.
-    private static boolean hasPeriodUnit(final String text, final int start) {
-        for (int i = start; i < text.length(); i++) {
-            final char c = text.charAt(i);
-            if (c == 'M' || c == 'y' || text.startsWith("mon", i)) {
-                return true;
+    // Whether text is a date with no time, as 2024-01-01, that the calendar has.
+    private static boolean isDay(final String text) {
+        return text.length() == DAY_LENGTH && StroomQLLiterals.isDate(text) && StroomQLLiterals.isRealDate(text);
+    }
+
+    // Whether text is a datetime, as 2024-01-01T00:00:00Z, that there is.
+    private static boolean isDateTime(final String text) {
+        return text.length() > DAY_LENGTH && StroomQLLiterals.isDate(text) && StroomQLLiterals.isRealDate(text);
+    }
+
+    // The text inside a constructor of constant text, as date('2024-01-01') has, or null if a value is not one.
+    private static String constructed(final String value) {
+        for (final String open : List.of(DATETIME_OPEN, DATE_OPEN)) {
+            if (value.startsWith(open) && value.endsWith(CONSTRUCTOR_CLOSE)) {
+                final String text = value.substring(open.length(), value.length() - CONSTRUCTOR_CLOSE.length());
+                if (StroomQLLiterals.isDate(text)) {
+                    return text;
+                }
             }
         }
-        return false;
+        return null;
     }
 
     // Whether text is an IPv4 or IPv6 address, as the server reads one, or a network of them in CIDR notation, as
@@ -450,7 +472,7 @@ public final class TermLiterals {
         return true;
     }
 
-    // Whether text is an expression of a date, as now() or day() - 1w, which the server reads.
+    // Whether text is an expression of a date, as now() or now() - P1D, which the server reads.
     private static boolean isExpression(final String text) {
         return text.indexOf('(') > 0 && text.indexOf(')') > text.indexOf('(');
     }
@@ -477,7 +499,11 @@ public final class TermLiterals {
     // them, as text in quotes, or text with a comma in a box of several values.
     private static String shown(final String value, final boolean several) {
         if (!StroomQLLiterals.isText(value)) {
-            return value;
+            // A date or a datetime that was typed is shown as it was typed, without its constructor.
+            final String constructed = constructed(value.trim());
+            return constructed != null
+                    ? constructed
+                    : value;
         }
         final String text = StroomQLLiterals.text(value);
         return isQuoted(text) || several && text.indexOf(',') >= 0 || !text.equals(text.trim())

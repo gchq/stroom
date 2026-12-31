@@ -34,7 +34,7 @@ class TestLag {
 
     private static final ExpressionContext WINDOW_CONTEXT = ExpressionContext
             .builder()
-            .window(new HoppingWindow("EventTime", "1d", null, null, "Z"))
+            .window(new HoppingWindow("EventTime", "P1D", null, null, "Z"))
             .build();
     private static final ExpressionContext PLAIN_CONTEXT = ExpressionContext.builder().build();
 
@@ -42,11 +42,11 @@ class TestLag {
     void functionsCarryTheWindowsOfTheQuery() throws ParseException {
         final String parsed = parse(WINDOW_CONTEXT, "count() - lag(count(), 1)").toString();
 
-        assertThat(parsed).isEqualTo("count()-lag(count(), 1, 'window:1d|||Z')");
+        assertThat(parsed).isEqualTo("count()-lag(count(), 1, 'window:P1D|||Z')");
         // The stored text compiles again where nothing is known of the window clause.
         assertThat(parse(PLAIN_CONTEXT, parsed).toString()).isEqualTo(parsed);
         assertThat(parse(WINDOW_CONTEXT, "lead(sum(${Bytes}), 2, 0)").toString())
-                .isEqualTo("lead(sum(${Bytes}), 2, 0, 'window:1d|||Z')");
+                .isEqualTo("lead(sum(${Bytes}), 2, 0, 'window:P1D|||Z')");
     }
 
     @Test
@@ -106,7 +106,7 @@ class TestLag {
     @Test
     void windowOutsideTheRangeOfTheDataHasNoValue() throws ParseException {
         final Row row = new Row("lag(count(), 1, -1)");
-        final TimeWindows timeWindows = TimeWindows.create(new HoppingWindow("EventTime", "1d", null, null, "Z"));
+        final TimeWindows timeWindows = TimeWindows.create(new HoppingWindow("EventTime", "P1D", null, null, "Z"));
         final long first = 0;
         final long second = timeWindows.shift(first, 1);
 
@@ -163,8 +163,8 @@ class TestLag {
 
     @Test
     void periodIsRefusedWithWhatToWriteInstead() {
-        assertRefused(WINDOW_CONTEXT, "period(1, count())", "The 'period' function has been removed");
-        assertRefused(WINDOW_CONTEXT, "period(1, count())", "lag(count(), 1)");
+        // period() makes a period from its years, months and days, and is no longer the function of windows.
+        assertRefused(WINDOW_CONTEXT, "period(1, count())", "'period' needs years, months and days, all three");
     }
 
     private static void assertRefused(final ExpressionContext expressionContext,

@@ -817,7 +817,9 @@ ever written so, and it can't be taken for a duration.
 | `D` | A calendar day |
 
 - The numbers are whole, and the parts are in that order. Weeks can be beside days, `P1W2D`, though strict ISO 8601
-  forbids it. `P0D` is a period of nothing. `P` alone, and lower case, as `p1d`, are refused.
+  forbids it. `P0D` is a period of nothing. `P` alone, and lower case, as `p1d`, are refused. In the text of a
+  query a bare `P` has no number, so it hasn't the shape of a period and is a name, as of a field; it is as text
+  that is read, as in `parsePeriod('P')`, that `P` alone is refused.
 - A number can't start with a zero and another digit, as in a duration: `P01D` is refused, with `P1D` as its hint.
   Text that the reader reads can have such zeros, as data has them: see [Reading text](#reading-text).
 - **A period has no time part.** `P1DT2H` is refused, with the advice to add each to the date or the datetime:

@@ -38,9 +38,15 @@ public final class TextInputValidator {
     // The date point functions understood by the server side date expression parser.
     private static final String DATE_POINT_REGEX = "(now|second|minute|hour|day|week|month|year)\\(\\)";
 
-    // One or more signed durations, e.g. -1d, + 2h30m. The server only takes nanoseconds that make whole
-    // milliseconds, e.g. 5000000ns
-    private static final String DURATIONS_REGEX = "(\\s*[+-]\\s*(\\d+(ms|[smhdwMy])|\\d*0{6}ns)+)*";
+    // One or more signed durations or periods, e.g. -1d, + 2h30m, - P1M. A duration is whole numbers and units in
+    // lower case, each unit once and the largest first, and a period is P and whole numbers with the parts Y, M, W
+    // and D in upper case, in that order. The server only takes microseconds and nanoseconds that make whole
+    // milliseconds, e.g. 5000us and 5000000ns
+    private static final String DURATION_REGEX =
+            "(?=\\d)(\\d+w)?(\\d+d)?(\\d+h)?(\\d+m)?(\\d+s)?(\\d+ms)?(\\d*0{3}us)?(\\d*0{6}ns)?";
+    private static final String PERIOD_REGEX = "P(?=\\d)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?";
+    private static final String DURATIONS_REGEX =
+            "(\\s*[+-]\\s*(" + DURATION_REGEX + "|" + PERIOD_REGEX + "))*";
 
     private static final String DATE_TIME_REGEX = "\\s*("
                                                   + ISO_DATE_TIME_REGEX
@@ -122,7 +128,7 @@ public final class TextInputValidator {
     }
 
     /// Tests whether a value is an absolute ISO 8601 date-time or a relative date expression,
-    /// e.g. `now()-1d` or `day()+2h30m`.
+    /// e.g. `now()-1d`, `day()+2h30m` or `month() - P1M`.
     ///
     /// @param value The value to test.
     /// @return `true` if `value` is a date-time the dashboard query can parse.

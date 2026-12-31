@@ -16,14 +16,11 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.language.token.TimeLiteral;
+import stroom.query.language.types.TextReader;
+import stroom.query.language.types.TextReading;
 import stroom.util.shared.NullSafe;
-import stroom.util.shared.time.SimpleDuration;
 
-import java.time.DateTimeException;
 import java.time.Period;
-import java.time.format.DateTimeParseException;
-import java.util.Locale;
 
 /// Reads and writes periods as text.
 final class ValPeriodUtil {
@@ -51,36 +48,11 @@ final class ValPeriodUtil {
         if (NullSafe.isBlankString(text)) {
             return ValNull.INSTANCE;
         }
-        try {
-            return ValPeriod.create(parse(TimeRounder.removeSpaces(text)));
-        } catch (final DateTimeException | ArithmeticException e) {
-            return ValErr.create(e.getMessage());
-        }
-    }
-
-    private static Period parse(final String text) {
-        final String upper = text.toUpperCase(Locale.ROOT);
-        if (upper.startsWith("P") || upper.startsWith("-P") || upper.startsWith("+P")) {
-            if (upper.contains("T")) {
-                throw new DateTimeException("'" + text + "' has hours, minutes or seconds so is not a period. "
-                                            + "Use parseDuration for durations");
-            }
-            try {
-                return Period.parse(text);
-            } catch (final DateTimeParseException e) {
-                throw new DateTimeException("'" + text + "' is not a period, such as P1Y2M3D or 1y2M3d", e);
-            }
-        }
-
-        Period period = Period.ZERO;
-        for (final SimpleDuration part : TimeLiteral.parseCompound(text)) {
-            if (!TimeLiteral.isPeriod(part)) {
-                throw new DateTimeException("'" + part + "' in '" + text + "' is not a period. Use parseDuration "
-                                            + "for durations");
-            }
-            period = period.plus(TimeLiteral.toPeriod(part));
-        }
-        return period;
+        // The one reader of the text of a period, which says why text is bad.
+        final TextReading<Period> reading = TextReader.period(text);
+        return reading.isBad()
+                ? ValErr.create(reading.reason())
+                : ValPeriod.create(reading.value());
     }
 
     /// Formats a period as ISO 8601 text.

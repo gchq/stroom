@@ -68,8 +68,8 @@ class TestStaticTypes {
             "1 + 2|LONG",
             "1 / 2|DOUBLE",
             "'a' + 'b'|STRING",
-            "2024-01-01T00:00:00Z + 1d|DATETIME",
-            "2024-01-01T00:00:00Z - 2024-01-01T00:00:00Z|DURATION",
+            "datetime('2024-01-01T00:00:00Z') + 1d|DATETIME",
+            "datetime('2024-01-01T00:00:00Z') - datetime('2024-01-01T00:00:00Z')|DURATION",
             "1h * 2|DURATION",
             "count()|LONG",
             "if(true(), 1, 2)|LONG",
@@ -90,7 +90,7 @@ class TestStaticTypes {
             "sum(${Untyped}, 1)|",
             // What a state holds can be of any type.
             "getState('map', 'key')|",
-            "${Real} * 1d|PERIOD"})
+            "${Real} * P1D|PERIOD"})
     void staticType(final String expression, final Type type) throws ParseException {
         assertThat(compile(expression).staticType()).isEqualTo(type);
     }
@@ -102,7 +102,7 @@ class TestStaticTypes {
             "getYear(${Text})|getYear() takes a date or a datetime, but is given a string. Cast it, as in "
             + "toDateTime(x)",
             "${Text} > ${Number}|Can't compare a string and a long",
-            "${Time} = 1d|Can't compare a datetime and a period",
+            "${Time} = P1D|Can't compare a datetime and a period",
             "${Flag} < true()|A value of type boolean has no order",
             // Text is refused with other values even when the type of another isn't known.
             "add('a', 1, ${Untyped})|'+' joins text only to text",
@@ -131,7 +131,7 @@ class TestStaticTypes {
             "toLong(${Text}) * 2",
             "getYear(toDateTime(${Text}))",
             "${Number} > 1.5",
-            "${Time} > 2024-01-01T00:00:00Z"})
+            "${Time} > datetime('2024-01-01T00:00:00Z')"})
     void notRefused(final String expression) throws ParseException {
         assertThat(compile(expression)).isNotNull();
     }

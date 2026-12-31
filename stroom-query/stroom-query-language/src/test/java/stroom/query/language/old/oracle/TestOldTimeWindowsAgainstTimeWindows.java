@@ -28,7 +28,10 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,7 +40,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 /// Compares the oracle of the old windows with the living `TimeWindows`, whose arithmetic is unchanged since commit
 /// `3d7f4ca611`: only its reader of sizes has changed. For every window here, and many times, the two give the same
-/// keys, starts and ends, or refuse it with the same message.
+/// keys, starts and ends, or refuse it with the same message, but for how it shows a size of the calendar.
 ///
 /// This test is deleted in the stage that changes the arithmetic of `TimeWindows`, stage 18 of
 /// `stroom-query-language/docs/types-and-comparisons-plan.md`. The values that pin the oracle, in
@@ -124,6 +127,7 @@ class TestOldTimeWindowsAgainstTimeWindows {
             new Window("100ns", null, null),
             new Window("1s", "100ns", null));
 
+    private static final Pattern CALENDAR_SIZE = Pattern.compile("(\\d+)([dwMy])");
     private static final long FROM_MS = Instant.parse("1960-01-01T00:00:00Z").toEpochMilli();
     private static final long TO_MS = Instant.parse("2040-01-01T00:00:00Z").toEpochMilli();
     private static final int RANDOM_TIMES = 500;
@@ -143,8 +147,24 @@ class TestOldTimeWindowsAgainstTimeWindows {
             assertThat(old).isInstanceOf(IllegalArgumentException.class);
             assertThatThrownBy(() -> living(window, ZoneOffset.UTC))
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage(old.getMessage());
+                    .hasMessage(asWritten(old.getMessage(), window));
         }));
+    }
+
+    // The message of the oracle with each size of days, weeks, months and years as the living windows show it,
+    // which is as it is written in a query: P1D where the oracle has 1d.
+    private static String asWritten(final String message, final Window window) {
+        String written = message;
+        for (final String size : new String[]{window.size(), window.advance(), window.offset()}) {
+            final Matcher matcher = size == null
+                    ? null
+                    : CALENDAR_SIZE.matcher(size);
+            if (matcher != null && matcher.matches()) {
+                final String period = "P" + matcher.group(1) + matcher.group(2).toUpperCase(Locale.ROOT);
+                written = written.replaceAll("\\b" + size + "\\b", period);
+            }
+        }
+        return written;
     }
 
     private static void compare(final Window window, final ZoneId zoneId, final List<Long> times) {

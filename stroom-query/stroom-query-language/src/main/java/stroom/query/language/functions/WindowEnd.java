@@ -26,7 +26,7 @@ import stroom.query.language.functions.ref.ValReference;
         commonReturnDescription = "The time the row's window ends.",
         signatures = @FunctionSignature(
                 description = "The end of the time window that a row is in, for a query with a window "
-                              + "clause, as in 'window EventTime by 1d'. The end is not part of the window: "
+                              + "clause, as in 'window EventTime by P1D'. The end is not part of the window: "
                               + "it is the start of the window one size later.",
                 args = {}))
 class WindowEnd extends AbstractWindowFunction {

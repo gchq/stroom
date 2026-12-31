@@ -88,7 +88,7 @@ abstract class AbstractWindowFunction extends AbstractFunction {
         }
         if (window == null) {
             throw new ParseException("'" + name + "' can only be used in a query that has a window clause, "
-                                     + "as in 'window EventTime by 1d'", 0);
+                                     + "as in 'window EventTime by P1D'", 0);
         }
         try {
             timeWindows = TimeWindows.create(window);

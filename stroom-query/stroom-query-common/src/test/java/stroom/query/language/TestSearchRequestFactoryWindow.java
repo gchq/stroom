@@ -35,6 +35,8 @@ import stroom.security.mock.MockSecurityContext;
 import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -59,31 +61,31 @@ class TestSearchRequestFactoryWindow {
     void tumblingWindow() {
         final TableSettings tableSettings = table("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 select count() as Events""");
 
         assertThat(tableSettings.getWindow())
-                .isEqualTo(new HoppingWindow("EventTime", "1d", null, null, "Z"));
+                .isEqualTo(new HoppingWindow("EventTime", "P1D", null, null, "Z"));
     }
 
     @Test
     void hoppingWindowWithAnOffset() {
-        assertThat(table("from events window EventTime by 1d advance 1h offset 6h select count() as Events")
+        assertThat(table("from events window EventTime by P1D advance 1h offset 6h select count() as Events")
                 .getWindow())
-                .isEqualTo(new HoppingWindow("EventTime", "1d", "1h", "6h", "Z"));
+                .isEqualTo(new HoppingWindow("EventTime", "P1D", "1h", "6h", "Z"));
         // The options can be in either order, and an offset can move starts earlier.
-        assertThat(table("from events window EventTime by 1d offset -6h advance 1h select count() as Events")
+        assertThat(table("from events window EventTime by P1D offset -6h advance 1h select count() as Events")
                 .getWindow())
-                .isEqualTo(new HoppingWindow("EventTime", "1d", "1h", "-6h", "Z"));
-        assertThat(table("from events window EventTime by 1w ADVANCE 1d select count() as Events")
+                .isEqualTo(new HoppingWindow("EventTime", "P1D", "1h", "-6h", "Z"));
+        assertThat(table("from events window EventTime by P1W ADVANCE P1D select count() as Events")
                 .getWindow())
-                .isEqualTo(new HoppingWindow("EventTime", "1w", "1d", null, "Z"));
+                .isEqualTo(new HoppingWindow("EventTime", "P1W", "P1D", null, "Z"));
     }
 
     @Test
     void windowFollowsTheTimeZoneOfTheQuery() {
         final TableSettings tableSettings = table(
-                "from events window EventTime by 1d select count() as Events",
+                "from events window EventTime by P1D select count() as Events",
                 DateTimeSettings.builder().timeZone(UserTimeZone.fromId("Europe/London")).referenceTime(0L).build());
 
         assertThat(((HoppingWindow) tableSettings.getWindow()).getTimeZone()).isEqualTo("Europe/London");
@@ -93,19 +95,19 @@ class TestSearchRequestFactoryWindow {
     void rowsAreGroupedByWindowWithoutItBeingWritten() {
         final TableSettings tableSettings = table("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 group by UserId
                 select UserId, count() as Events""");
 
         final Column windowColumn = column(tableSettings, SearchRequestFactory.WINDOW_COLUMN_NAME);
         assertThat(windowColumn.getGroup()).isZero();
         assertThat(windowColumn.isVisible()).isFalse();
-        assertThat(windowColumn.getExpression()).isEqualTo("windowKey('window:1d|||Z')");
+        assertThat(windowColumn.getExpression()).isEqualTo("windowKey('window:P1D|||Z')");
         // A result store that is keyed by time takes a row's time from the start of its window.
         final Column timeColumn = column(tableSettings, FieldIndex.DEFAULT_TIME_FIELD_NAME);
         assertThat(timeColumn.getGroup()).isZero();
         assertThat(timeColumn.isVisible()).isFalse();
-        assertThat(timeColumn.getExpression()).isEqualTo("windowStart('window:1d|||Z')");
+        assertThat(timeColumn.getExpression()).isEqualTo("windowStart('window:P1D|||Z')");
         // No visible columns are added: the time field is not selected unless the query selects it.
         assertThat(tableSettings.getColumns())
                 .filteredOn(Column::isVisible)
@@ -129,14 +131,14 @@ class TestSearchRequestFactoryWindow {
     void windowFunctionsCarryTheWindowsOfTheirQuery() {
         final TableSettings tableSettings = table("""
                 from events
-                window EventTime by 1d advance 1h offset -6h
+                window EventTime by P1D advance 1h offset -6h
                 eval ${Ends} = windowEnd()
                 select windowStart() as 'Starts', ${Ends}, count() as Events""");
 
         assertThat(column(tableSettings, "Starts").getExpression())
-                .isEqualTo("windowStart('window:1d|1h|-6h|Z')");
+                .isEqualTo("windowStart('window:P1D|1h|-6h|Z')");
         assertThat(column(tableSettings, "Ends").getExpression())
-                .isEqualTo("windowEnd('window:1d|1h|-6h|Z')");
+                .isEqualTo("windowEnd('window:P1D|1h|-6h|Z')");
     }
 
     @Test
@@ -144,16 +146,16 @@ class TestSearchRequestFactoryWindow {
         final TableSettings tableSettings = table("""
                 from events
                 eval Day = windowStart()
-                window EventTime by 1d
+                window EventTime by P1D
                 select Day, count() as Events""");
 
-        assertThat(column(tableSettings, "Day").getExpression()).isEqualTo("windowStart('window:1d|||Z')");
+        assertThat(column(tableSettings, "Day").getExpression()).isEqualTo("windowStart('window:P1D|||Z')");
     }
 
     @Test
     void onlyOneWindowClauseIsAllowed() {
         assertThatThrownBy(() -> table(
-                "from events window EventTime by 1d window EventTime by 1h select count() as Events"))
+                "from events window EventTime by P1D window EventTime by 1h select count() as Events"))
                 .isInstanceOf(TokenException.class);
     }
 
@@ -161,15 +163,15 @@ class TestSearchRequestFactoryWindow {
     void lagAndLeadCarryTheWindowsOfTheirQuery() {
         final TableSettings tableSettings = table("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 eval Before = lag(count(), 1)
                 group by UserId
                 select UserId, count() as Events, Before, lead(count(), 2, 0) as After""");
 
         assertThat(column(tableSettings, "Before").getExpression())
-                .isEqualTo("lag(count(), 1, 'window:1d|||Z')");
+                .isEqualTo("lag(count(), 1, 'window:P1D|||Z')");
         assertThat(column(tableSettings, "After").getExpression())
-                .isEqualTo("lead(count(), 2, 0, 'window:1d|||Z')");
+                .isEqualTo("lead(count(), 2, 0, 'window:P1D|||Z')");
     }
 
     @Test
@@ -220,35 +222,56 @@ class TestSearchRequestFactoryWindow {
         final String message = "A value given to 'lag' can't start with 'window:'";
         assertRefused("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 group by UserId
                 select UserId, lag(max(UserId), 1, 'window:none') as Before""", message);
         // The same value is refused when the windows have been added after it.
         assertRefused("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 group by UserId
-                select UserId, lag(max(UserId), 1, 'window:none', 'window:1d|||Z') as Before""", message);
+                select UserId, lag(max(UserId), 1, 'window:none', 'window:P1D|||Z') as Before""", message);
     }
 
     @Test
     void lagTakesTheNameOfAnAggregate() {
         final TableSettings tableSettings = table("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 eval Events = count()
                 eval Before = lag(Events, 1)
                 group by UserId
                 select UserId, Before""");
 
         assertThat(column(tableSettings, "Before").getExpression())
-                .isEqualTo("lag(count(), 1, 'window:1d|||Z')");
+                .isEqualTo("lag(count(), 1, 'window:P1D|||Z')");
+    }
+
+    // A duration of days or weeks is 24 hours a day, which a window can't yet count, so it is refused with the
+    // period to write, and so are the old literals of months and years.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "by 1d|Write the period P1D",
+            "by 2w|Write the period P2W",
+            "by P1W advance 1d|Write the period P1D",
+            "by P1D offset 1d|Write the period P1D",
+            "by 1M|which is written P1M",
+            "by 1y|written P1Y",
+            "by 1d2h|1d2h",
+            "by P1DT2H|P1DT2H",
+            "by PT1H|PT1H"})
+    void durationOfDaysOrWeeksIsRefusedWithThePeriodToWrite(final String clause, final String message) {
+        assertRefused("from events window EventTime " + clause + " select UserId", message);
     }
 
     @Test
-    void periodIsRefusedWithWhatToWriteInstead() {
-        assertRefused("from events window EventTime by 1d select period(1, count()) as Before",
-                "The 'period' function has been removed");
+    void sizeCanBeAPeriodOrADurationOfHoursOrLess() {
+        assertThat(table("from events window EventTime by P1M advance P1M select UserId").getWindow())
+                .isEqualTo(new HoppingWindow("EventTime", "P1M", "P1M", null, "Z"));
+        assertThat(table("from events window EventTime by P1Y select UserId").getWindow())
+                .isEqualTo(new HoppingWindow("EventTime", "P1Y", null, null, "Z"));
+        assertThat(table("from events window EventTime by 30m offset -5m select UserId").getWindow())
+                .isEqualTo(new HoppingWindow("EventTime", "30m", null, "-5m", "Z"));
     }
 
     @Test
@@ -271,7 +294,7 @@ class TestSearchRequestFactoryWindow {
                           from events
                           select windowStart() as Day, UserId
                         ) as daily
-                        window EventTime by 1d
+                        window EventTime by P1D
                         group by UserId
                         select UserId, count() as Events""",
                 "'windowStart' can only be used in a query that has a window clause");
@@ -282,7 +305,7 @@ class TestSearchRequestFactoryWindow {
         final SearchRequest searchRequest = create("""
                 from (
                   from events
-                  window EventTime by 1d
+                  window EventTime by P1D
                   group by UserId
                   select windowStart() as Day, UserId, count() as Events
                 ) as daily
@@ -295,7 +318,7 @@ class TestSearchRequestFactoryWindow {
 
     @Test
     void usingIsRefusedWithWhatToWriteInstead() {
-        assertThatThrownBy(() -> table("from events window EventTime by 1d using sum(Bytes) select UserId"))
+        assertThatThrownBy(() -> table("from events window EventTime by P1D using sum(Bytes) select UserId"))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("no longer takes 'using'")
                 .hasMessageContaining("lag(count(), 1)");
@@ -306,15 +329,16 @@ class TestSearchRequestFactoryWindow {
         assertRefused("from events window select UserId", "Expected the time field of the window");
         assertRefused("from events window EventTime select UserId", "Expected 'by' and the size of the window");
         assertRefused("from events window EventTime by select UserId", "Expected the size of the window");
-        assertRefused("from events window EventTime by soon select UserId", "as a duration such as 1d or 30m");
-        assertRefused("from events window EventTime by 1d advance select UserId",
+        assertRefused("from events window EventTime by soon select UserId",
+                "as a period such as P1D or a duration such as 30m");
+        assertRefused("from events window EventTime by P1D advance select UserId",
                 "Expected how far the window advances");
-        assertRefused("from events window EventTime by 1d offset - select UserId",
+        assertRefused("from events window EventTime by P1D offset - select UserId",
                 "Expected the offset of the window");
-        assertRefused("from events window EventTime by 1d every 1h select UserId", "Expected 'advance' or 'offset'");
-        assertRefused("from events window EventTime by 1d advance 1h advance 2h select UserId",
+        assertRefused("from events window EventTime by P1D every 1h select UserId", "Expected 'advance' or 'offset'");
+        assertRefused("from events window EventTime by P1D advance 1h advance 2h select UserId",
                 "already has an advance");
-        assertRefused("from events window EventTime by 1d offset 1h offset 2h select UserId",
+        assertRefused("from events window EventTime by P1D offset 1h offset 2h select UserId",
                 "already has an offset");
     }
 
@@ -322,10 +346,10 @@ class TestSearchRequestFactoryWindow {
     void sizesThatCantBeUsedTogetherAreReported() {
         assertRefused("from events window EventTime by 1h advance 25m select UserId",
                 "1h is not a multiple of 25m");
-        assertRefused("from events window EventTime by 1M advance 1d select UserId",
+        assertRefused("from events window EventTime by P1M advance P1D select UserId",
                 "must be in months or years");
         // The old window code never finished working out the windows of a zero advance.
-        assertRefused("from events window EventTime by 1d advance 0m select UserId",
+        assertRefused("from events window EventTime by P1D advance 0m select UserId",
                 "advance must be more than zero");
     }
 
@@ -333,16 +357,16 @@ class TestSearchRequestFactoryWindow {
     void tooManyWindowsPerEventIsRefused() {
         assertThat(table("from events window EventTime by 100m advance 1m select count() as Events").getWindow())
                 .isNotNull();
-        assertRefused("from events window EventTime by 1d advance 1m select UserId",
+        assertRefused("from events window EventTime by P1D advance 1m select UserId",
                 "Each event would be in 1440 windows, and the most allowed is 100");
     }
 
     @Test
     void windowFieldThatIsNotADateIsRefused() {
-        assertRefused("from events window UserId by 1d select UserId",
+        assertRefused("from events window UserId by P1D select UserId",
                 "The window field 'UserId' is not a date field");
         // A field the data source doesn't list may come from an extraction pipeline, so is allowed.
-        assertThat(table("from events window Logged by 1d select count() as Events").getWindow()).isNotNull();
+        assertThat(table("from events window Logged by P1D select count() as Events").getWindow()).isNotNull();
     }
 
     @Test
@@ -352,7 +376,7 @@ class TestSearchRequestFactoryWindow {
                 join exports as export
                   on logon.UserId = export.UserId
                   within 10m after logon.EventTime
-                window logon.EventTime by 1d
+                window logon.EventTime by P1D
                 select logon.UserId""", "can't be used in a query that has a join with a time window");
     }
 
@@ -361,7 +385,7 @@ class TestSearchRequestFactoryWindow {
         assertThat(table("""
                 from events
                 join hr_users as hr on UserId = hr.Username
-                window EventTime by 1d
+                window EventTime by P1D
                 group by hr.Department
                 select hr.Department, count() as Events""").getWindow()).isNotNull();
     }

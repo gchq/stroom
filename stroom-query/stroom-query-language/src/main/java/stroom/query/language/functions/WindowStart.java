@@ -26,7 +26,7 @@ import stroom.query.language.functions.ref.ValReference;
         commonReturnDescription = "The time the row's window starts.",
         signatures = @FunctionSignature(
                 description = "The start of the time window that a row is in, for a query with a window "
-                              + "clause, as in 'window EventTime by 1d'. The start is part of the window.",
+                              + "clause, as in 'window EventTime by P1D'. The start is part of the window.",
                 args = {}))
 class WindowStart extends AbstractWindowFunction {
 

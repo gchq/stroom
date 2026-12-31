@@ -130,18 +130,23 @@ public class TestSearchRequestFactory2 {
     @ParameterizedTest
     @ValueSource(strings = {
             "now()-1d-2h",
-            // The spaces are kept, as without them `+10` would be an offset.
-            "2024-01-01T00:00:00 + 10d",
+            "now() - P1D - 2h",
+            "datetime('2024-01-01T00:00:00') + 10d",
             "now() - 12h",
-            "2024-01-01T00:00:00Z",
-            "2024-01-01T00:00:00+01:00",
-            "2024-01-01T00:00:00.000+0100",
-            "2024-01-01T00:00:00Z-1d"})
+            "datetime('2024-01-01T00:00:00Z')",
+            "'2024-01-01T00:00:00+01:00'",
+            "'2024-01-01'",
+            "date('2024-01-01')",
+            "date(2024, 1, 1) - P1M",
+            "datetime('2024-01-01T00:00:00Z')-1d"})
     void testDateTerms(final String value) {
         final SearchRequest searchRequest = create("from test where EventTime > " + value + " select EventTime");
 
         final ExpressionTerm term = (ExpressionTerm) searchRequest.getQuery().getExpression().getChildren().getFirst();
-        assertThat(term.getValue()).isEqualTo(value);
+        // The value of a term of text is the text, with no quotes.
+        assertThat(term.getValue()).isEqualTo(value.startsWith("'")
+                ? value.substring(1, value.length() - 1)
+                : value);
         assertThat(DateExpressionParser.parse(term.getValue(), searchRequest.getDateTimeSettings())).isPresent();
     }
 
@@ -149,7 +154,7 @@ public class TestSearchRequestFactory2 {
     void testDateLiteralsInExpressions() {
         final SearchRequest searchRequest = create("""
                 from test
-                eval Late = EventTime > 2024-07-01T09:00:00+01:00
+                eval Late = EventTime > datetime('2024-07-01T09:00:00+01:00')
                 select Late""");
 
         final String expression = searchRequest.getResultRequests().getFirst()
@@ -157,7 +162,7 @@ public class TestSearchRequestFactory2 {
                 .getColumns().getFirst()
                 .getExpression();
         // The columns are compiled again from this text.
-        assertThat(expression).contains("2024-07-01T08:00:00.000Z");
+        assertThat(expression).contains("datetime('2024-07-01T08:00:00Z')");
     }
 
     private static SearchRequest create(final String input) {

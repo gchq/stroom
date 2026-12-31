@@ -57,14 +57,14 @@ class TestConditionColumns {
     void havingTakesAnExpression() {
         final TableSettings tableSettings = table("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 group by UserId
                 having count() - lag(count(), 1) > 5 and UserId != 'admin'
                 select UserId, count() as Events""");
 
         // The expression gets a hidden column, and the condition tests it.
         final Column hidden = column(tableSettings, "having_1");
-        assertThat(hidden.getExpression()).isEqualTo("count()-lag(count(), 1, 'window:1d|||Z')");
+        assertThat(hidden.getExpression()).isEqualTo("count()-lag(count(), 1, 'window:P1D|||Z')");
         assertThat(hidden.isVisible()).isFalse();
         assertThat(tableSettings.getAggregateFilter().toString())
                 .contains("having_1 > 5")
@@ -79,14 +79,14 @@ class TestConditionColumns {
     void havingComparesTwoExpressions() {
         final TableSettings tableSettings = table("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 group by UserId
                 having count() > lag(count(), 1) * 2
                 select UserId, count() as Events""");
 
         // An expression on the right makes the whole comparison a column that is true or false.
         assertThat(column(tableSettings, "having_1").getExpression())
-                .isEqualTo("count()>lag(count(), 1, 'window:1d|||Z')*2");
+                .isEqualTo("count()>lag(count(), 1, 'window:P1D|||Z')*2");
         assertThat(tableSettings.getAggregateFilter().toString()).contains("having_1 = true");
     }
 
@@ -138,14 +138,14 @@ class TestConditionColumns {
     void havingExpressionUsesAColumnOfTheSelectClause() {
         final TableSettings tableSettings = table("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 group by UserId
                 having Events > lag(Events, 1)
                 select UserId, count() as Events""");
 
         // Events is the column of the select clause, and not a field of the data source.
         assertThat(column(tableSettings, "having_1").getExpression())
-                .isEqualTo("count()>lag(count(), 1, 'window:1d|||Z')");
+                .isEqualTo("count()>lag(count(), 1, 'window:P1D|||Z')");
     }
 
     @Test
@@ -166,7 +166,7 @@ class TestConditionColumns {
     void aNameOnTheRightIsAColumnIfThereIsOne() {
         final TableSettings tableSettings = table("""
                 from events
-                window EventTime by 1d
+                window EventTime by P1D
                 eval Before = lag(count(), 1)
                 group by UserId
                 having count() > Before and Events >= Most and UserId != admin
@@ -174,7 +174,7 @@ class TestConditionColumns {
 
         // Before is an eval, and Most is a column of the select clause.
         assertThat(column(tableSettings, "having_1").getExpression())
-                .isEqualTo("count()>lag(count(), 1, 'window:1d|||Z')");
+                .isEqualTo("count()>lag(count(), 1, 'window:P1D|||Z')");
         assertThat(column(tableSettings, "having_2").getExpression()).isEqualTo("count()>=max(${Bytes})");
         // A word on the right is a name, whether or not there is a column called it. Text is in quotes.
         assertThat(column(tableSettings, "having_3").getExpression()).isEqualTo("${UserId}!=${admin}");

@@ -51,10 +51,10 @@ class TestStroomQLCheckerIntegration extends AbstractCoreIntegrationTest {
     @Inject
     private UpgradeTasks upgradeTasks;
 
-    /// The fixes of saved documents are listed without changing them, then made and saved, and then there is
-    /// nothing left to fix.
+    /// The upgrade of saved queries is not in this build, so a fix of saved documents lists no fix and changes
+    /// none of them, whether or not it is asked to save.
     @Test
-    void testFixSavedDocuments() {
+    void testFixChangesNoSavedDocument() {
         final DocRef queryRef = queryStore.createDocument("Logons");
         queryStore.writeDocument(queryStore.readDocument(queryRef).copy()
                 .query("from Logons select UserId")
@@ -67,30 +67,27 @@ class TestStroomQLCheckerIntegration extends AbstractCoreIntegrationTest {
                         .build())
                 .build());
 
-        final Report listed = checker.fix(false);
+        for (final boolean save : new boolean[]{false, true}) {
+            final Report report = checker.fix(save);
 
-        assertThat(fixesOf(listed, queryRef, dashboardRef)).containsExactlyInAnyOrder(
-                new Fix(queryRef, "time range", "from 'day() - 1d'", "from day() - 1d"),
-                new Fix(dashboardRef, "time range", "to \"now()\"", "to now()"));
-        assertThat(queryStore.readDocument(queryRef).getTimeRange().getFrom()).isEqualTo("'day() - 1d'");
-
-        final Report made = checker.fix(true);
-
-        assertThat(fixesOf(made, queryRef, dashboardRef)).isEqualTo(fixesOf(listed, queryRef, dashboardRef));
-        final QueryDoc query = queryStore.readDocument(queryRef);
-        assertThat(query.getTimeRange()).isEqualTo(new TimeRange("Range", "day() - 1d", "now()"));
-        assertThat(query.getQuery()).isEqualTo("from Logons select UserId");
-        final DashboardDoc dashboard = dashboardStore.readDocument(dashboardRef);
-        assertThat(dashboard.getDashboardConfig().getTimeRange()).isEqualTo(new TimeRange("Range", null, "now()"));
-        assertThat(fixesOf(checker.fix(true), queryRef, dashboardRef)).isEmpty();
+            assertThat(fixesOf(report, queryRef, dashboardRef)).isEmpty();
+            final QueryDoc query = queryStore.readDocument(queryRef);
+            assertThat(query.getTimeRange()).isEqualTo(new TimeRange("Range", "'day() - 1d'", "now()"));
+            assertThat(query.getQuery()).isEqualTo("from Logons select UserId");
+            final DashboardDoc dashboard = dashboardStore.readDocument(dashboardRef);
+            assertThat(dashboard.getDashboardConfig().getTimeRange())
+                    .isEqualTo(new TimeRange("Range", null, "\"now()\""));
+        }
     }
 
-    /// The fixes at start-up are bound and run, and are then no longer due.
+    /// Start-up is bound and runs, and leaves the task of the fixes as it was, as the upgrade is not in this build.
     @Test
     void testStartup() {
+        final boolean due = upgradeTasks.isDue("stroomql-fix");
+
         startup.run();
 
-        assertThat(upgradeTasks.isDue("stroomql-fix")).isFalse();
+        assertThat(upgradeTasks.isDue("stroomql-fix")).isEqualTo(due);
     }
 
     private static List<Fix> fixesOf(final Report report, final DocRef... docs) {

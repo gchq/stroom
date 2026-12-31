@@ -16,25 +16,27 @@
 
 package stroom.query.api;
 
-import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
-/// The literals of StroomQL that the value of a term is saved as, as `'text'`, `10`, `2024-01-01T00:00:00Z`, `1h`,
-/// `now() - 1d`, or a list of them in brackets, as `('a', 'b')` for `in`. This only splits and unquotes them, for
-/// what reads the value as plain text, in the browser as well as on the server; the grammar of StroomQL reads them.
+/// The literals of StroomQL that the value of a term is saved as, as `'text'`, `10`, `1h`, `P1M`,
+/// `datetime('2024-01-01T00:00:00Z')`, `now() - 1d`, or a list of them in brackets, as `('a', 'b')` for `in`. This
+/// only splits and unquotes them, for what reads the value as plain text, in the browser as well as on the server;
+/// the grammar of StroomQL reads them.
 public final class StroomQLLiterals {
 
     private static final String TRIPLE_QUOTE = "\"\"\"";
-    // The units of a duration, which can have a fraction, and, longest first so that `ms` isn't read as `m`, all the
-    // units of a duration or period.
-    private static final List<String> DURATION_UNITS = List.of("ns", "us", "ms", "s", "m", "h");
-    private static final List<String> UNITS = List.of("mon", "ns", "us", "ms", "s", "m", "h", "d", "w", "M", "y");
-    private static final long NANOS_PER_SECOND = 1_000_000_000L;
-    private static final long SECONDS_PER_MINUTE = 60L;
-    private static final long SECONDS_PER_HOUR = 3_600L;
+    // The units of a duration, the largest first, as a literal has them, and each with its nanoseconds.
+    private static final List<String> DURATION_UNITS = List.of("w", "d", "h", "m", "s", "ms", "us", "ns");
+    private static final long[] UNIT_NANOS = {
+            604_800_000_000_000L, 86_400_000_000_000L, 3_600_000_000_000L, 60_000_000_000L, 1_000_000_000L,
+            1_000_000L, 1_000L, 1L};
+    // The parts of a period, in the order that a literal has them.
+    private static final String PERIOD_PARTS = "YMWD";
+    // The longest duration, in nanoseconds: the time from the start of the year 1 to the end of the year 9999.
+    private static final BigInteger MAX_DURATION_NANOS = new BigInteger("315537897599999999999");
     private static final long DAYS_PER_WEEK = 7L;
     private static final long MONTHS_PER_YEAR = 12L;
 
@@ -63,10 +65,12 @@ public final class StroomQLLiterals {
     }
 
     /// Writes the value of a parameter, as `${x}` is replaced by, into an expression, as StroomQL would read it if it
-    /// were written there: a number, `true` or `false`, a date or datetime, or a duration or period, as it is, and
-    /// anything else as text, in quotes, so that a value such as `prod` is text and not the name of a field. One that
-    /// is shaped as a number or a date but that StroomQL would refuse, as a whole number too large for a long or a
-    /// day that its month doesn't have, is text, and one that is already text in quotes, as `'prod'`, is as it is.
+    /// were written there: a number, `true` or `false`, or a duration or period, as it is, and anything else as text,
+    /// in quotes, so that a value such as `prod` is text and not the name of a field. One that is shaped as a
+    /// literal but that StroomQL would refuse, as a whole number too large for a long, `1.5h`, `1M` or `P1DT2H`, is
+    /// text, and one that is already text in quotes, as `'prod'`, is as it is. A date and a datetime have no literal,
+    /// so a value with the shape of one is text too, and is written inside its constructor: `date(${p})` is
+    /// `date('2024-01-01')`.
     ///
     /// @param value The value of the parameter.
     /// @return The literal.
@@ -77,14 +81,12 @@ public final class StroomQLLiterals {
     }
 
     // Whether text is a literal of StroomQL that isn't text, which StroomQL would read: a number (with an optional
-    // sign), a boolean, a date or datetime, or a duration or period (with an optional sign).
+    // sign), a boolean, or a duration or period (with an optional sign).
     private static boolean isNonTextLiteral(final String value) {
         if (value == null || value.isEmpty()) {
             return false;
         } else if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) {
             return true;
-        } else if (isDate(value)) {
-            return isRealDate(value);
         }
         final int start = value.charAt(0) == '-' || value.charAt(0) == '+'
                 ? 1
@@ -92,7 +94,8 @@ public final class StroomQLLiterals {
         if (isNumber(value, start)) {
             return isNumberInRange(value, start);
         }
-        return isDuration(value, start) && isDurationInRange(value, start);
+        return isDuration(value, start) && isDurationInRange(value, start)
+               || isPeriod(value, start) && isPeriodInRange(value, start);
     }
 
     // Whether text is one whole literal of text in single quotes, as `'prod'` or `'it\'s'`.
@@ -170,61 +173,50 @@ public final class StroomQLLiterals {
         return false;
     }
 
-    // Whether a duration or period that is shaped as one is one that StroomQL reads, as its reader works it out: a
-    // duration's parts, each a whole number of nanoseconds and fitting a long in its unit, add up to at most a long
-    // of seconds, and a period's months, with a year as 12, and days, with a week as 7, each fit an int.
+    // Whether a duration that is shaped as one is one that StroomQL reads, as its reader works it out: at most the
+    // time between the earliest datetime and the latest.
     static boolean isDurationInRange(final String value, final int start) {
         BigInteger totalNanos = BigInteger.ZERO;
-        BigInteger months = BigInteger.ZERO;
-        BigInteger days = BigInteger.ZERO;
         int i = start;
         while (i < value.length()) {
             final int numberStart = i;
-            while (i < value.length()
-                   && (isDigit(value, i, false) || value.charAt(i) == '_' || value.charAt(i) == '.')) {
+            while (i < value.length() && (isDigit(value, i, false) || value.charAt(i) == '_')) {
                 i++;
             }
-            final BigDecimal amount = new BigDecimal(value.substring(numberStart, i).replace("_", ""));
+            final BigInteger amount = new BigInteger(value.substring(numberStart, i).replace("_", ""));
             final String unit = unit(value, i);
             i += unit.length();
-            if (!fitsLong(amount.toBigInteger())) {
-                return false;
-            }
-            switch (unit) {
-                case "d" -> days = days.add(amount.toBigInteger());
-                case "w" -> days = days.add(amount.toBigInteger().multiply(BigInteger.valueOf(DAYS_PER_WEEK)));
-                case "M", "mon" -> months = months.add(amount.toBigInteger());
-                case "y" -> months = months.add(amount.toBigInteger().multiply(BigInteger.valueOf(MONTHS_PER_YEAR)));
-                default -> {
-                    final BigDecimal nanos = amount.multiply(BigDecimal.valueOf(unitNanos(unit)));
-                    if (nanos.stripTrailingZeros().scale() > 0) {
-                        // A fraction of a nanosecond.
-                        return false;
-                    }
-                    totalNanos = totalNanos.add(nanos.toBigInteger());
-                }
-            }
+            totalNanos = totalNanos.add(amount.multiply(BigInteger.valueOf(UNIT_NANOS[DURATION_UNITS.indexOf(unit)])));
         }
-        final BigInteger maxInt = BigInteger.valueOf(Integer.MAX_VALUE);
-        return fitsLong(totalNanos.divide(BigInteger.valueOf(NANOS_PER_SECOND)))
-               && months.compareTo(maxInt) <= 0
-               && days.compareTo(maxInt) <= 0;
+        return totalNanos.compareTo(MAX_DURATION_NANOS) <= 0;
     }
 
-    private static long unitNanos(final String unit) {
-        return switch (unit) {
-            case "ns" -> 1L;
-            case "us" -> 1_000L;
-            case "ms" -> 1_000_000L;
-            case "s" -> NANOS_PER_SECOND;
-            case "m" -> SECONDS_PER_MINUTE * NANOS_PER_SECOND;
-            default -> SECONDS_PER_HOUR * NANOS_PER_SECOND;
-        };
+    // Whether a period that is shaped as one is one that StroomQL reads: its months, with a year as 12, and its
+    // days, with a week as 7, each fit an int.
+    static boolean isPeriodInRange(final String value, final int start) {
+        BigInteger months = BigInteger.ZERO;
+        BigInteger days = BigInteger.ZERO;
+        int i = start + 1;
+        while (i < value.length()) {
+            final int numberStart = i;
+            while (i < value.length() && (isDigit(value, i, false) || value.charAt(i) == '_')) {
+                i++;
+            }
+            final BigInteger amount = new BigInteger(value.substring(numberStart, i).replace("_", ""));
+            switch (value.charAt(i)) {
+                case 'Y' -> months = months.add(amount.multiply(BigInteger.valueOf(MONTHS_PER_YEAR)));
+                case 'M' -> months = months.add(amount);
+                case 'W' -> days = days.add(amount.multiply(BigInteger.valueOf(DAYS_PER_WEEK)));
+                default -> days = days.add(amount);
+            }
+            i++;
+        }
+        final BigInteger maxInt = BigInteger.valueOf(Integer.MAX_VALUE);
+        return months.compareTo(maxInt) <= 0 && days.compareTo(maxInt) <= 0;
     }
 
     // Whether a date or datetime that is shaped as one is a day and time that there are: a month of the year, a
-    // day of the month, in the years 1 to 9999, a time of the day, with 24:00 for the midnight that ends it, and an
-    // offset of at most 18 hours.
+    // day of the month, in the years 1 to 9999, a time of the day, and an offset of at most 18 hours.
     static boolean isRealDate(final String value) {
         final int year = Integer.parseInt(value.substring(0, 4));
         final int month = Integer.parseInt(value.substring(5, 7));
@@ -238,19 +230,17 @@ public final class StroomQLLiterals {
         final int minute = Integer.parseInt(value.substring(14, 16));
         int i = 16;
         int second = 0;
-        boolean fraction = false;
         if (charAt(value, i, ':')) {
             second = Integer.parseInt(value.substring(i + 1, i + 3));
             i += 3;
             if (charAt(value, i, '.')) {
                 i++;
                 while (isDigit(value, i, false)) {
-                    fraction |= value.charAt(i) != '0';
                     i++;
                 }
             }
         }
-        if (minute > 59 || second > 59 || hour > 24 || hour == 24 && (minute != 0 || second != 0 || fraction)) {
+        if (minute > 59 || second > 59 || hour > 23) {
             return false;
         }
         if (charAt(value, i, '+') || charAt(value, i, '-')) {
@@ -311,48 +301,59 @@ public final class StroomQLLiterals {
         return i == text.length();
     }
 
-    // A duration, as 1h30m or 1.5s, or a period, as 1y2M or 3d, to the end of the text. A period's units have no
-    // fraction, and the two aren't mixed in one literal.
+    // A literal of a duration, as 90m or 1h30m, to the end of the text: whole numbers and units in lower case, the
+    // largest unit first and each once.
     static boolean isDuration(final String text, final int start) {
         int i = start;
-        boolean duration = false;
-        boolean period = false;
+        int lastUnit = -1;
         while (i < text.length()) {
             i = integer(text, i);
             if (i < 0) {
                 return false;
             }
-            boolean fraction = false;
-            if (i < text.length() && text.charAt(i) == '.') {
-                i = digits(text, i + 1, false);
-                if (i < 0) {
-                    return false;
-                }
-                fraction = true;
-            }
             final String unit = unit(text, i);
-            if (unit == null) {
+            if (unit == null || DURATION_UNITS.indexOf(unit) <= lastUnit) {
                 return false;
-            } else if (DURATION_UNITS.contains(unit)) {
-                duration = true;
-            } else if (fraction) {
-                return false;
-            } else {
-                period = true;
             }
+            lastUnit = DURATION_UNITS.indexOf(unit);
             i += unit.length();
         }
-        return i > start && duration != period;
+        return i > start;
     }
 
-    // The longest unit of a duration or period at a place in text, or null if there is none.
+    // A literal of a period, as P1M or P1Y2M3D, to the end of the text: P, and whole numbers with the parts Y, M, W
+    // and D in upper case, in that order and each once.
+    static boolean isPeriod(final String text, final int start) {
+        if (!charAt(text, start, 'P')) {
+            return false;
+        }
+        int i = start + 1;
+        int lastPart = -1;
+        while (i < text.length()) {
+            i = integer(text, i);
+            if (i < 0 || i >= text.length()) {
+                return false;
+            }
+            final int part = PERIOD_PARTS.indexOf(text.charAt(i));
+            if (part <= lastPart) {
+                return false;
+            }
+            lastPart = part;
+            i++;
+        }
+        return lastPart >= 0;
+    }
+
+    // The unit of a duration at a place in text, the longest that is there, so that `ms` isn't read as `m`, or null
+    // if there is none.
     private static String unit(final String text, final int start) {
-        for (final String unit : UNITS) {
-            if (text.startsWith(unit, start)) {
-                return unit;
+        String found = null;
+        for (final String unit : DURATION_UNITS) {
+            if (text.startsWith(unit, start) && (found == null || unit.length() > found.length())) {
+                found = unit;
             }
         }
-        return null;
+        return found;
     }
 
     // A date, as 2024-01-01, or a datetime, as 2024-01-01T10:00, 2024-01-01T10:00:00.5Z or 2024-01-01T10:00+01:00.

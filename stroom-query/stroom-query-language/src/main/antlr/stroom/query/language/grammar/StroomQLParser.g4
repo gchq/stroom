@@ -29,7 +29,7 @@ queryEntry : query EOF ;
 
 expressionEntry : expression EOF ;
 
-// A date term, or an end of a time range, is an expression that is worked out once, to a datetime, as day() - 1w.
+// A date term, or an end of a time range, is an expression that is worked out once, to a datetime, as day() - P1W.
 dateTermEntry : expression EOF ;
 
 // A query. Its clauses can be written in any order here, so that one that is out of order is refused with the
@@ -73,10 +73,10 @@ sql : {_input.LT(1).getText().equalsIgnoreCase("sql")}?
 // A time window of a join, as `within 10m after EventTime`. Its parts are checked by the reader of the query, which
 // says which is missing or wrong.
 joinWindow : {_input.LT(1).getText().equalsIgnoreCase("within")}? NAME
-             size=(DURATION | PERIOD | LONG | DOUBLE | NAME)? direction=NAME? qualifiedName? ;
+             size=(DURATION | PERIOD | BAD_DURATION | BAD_PERIOD | LONG | DOUBLE | NAME)? direction=NAME? qualifiedName? ;
 
-// A window, as `EventTime by 1d advance 1h offset -6h`, which the reader of the query checks.
-windowPart : name | BY | DURATION | PERIOD | LONG | DOUBLE | MINUS | DOT | TEXT | LEFT_PAREN | RIGHT_PAREN | COMMA ;
+// A window, as `EventTime by P1D advance 1h offset -6h`, which the reader of the query checks.
+windowPart : name | BY | DURATION | PERIOD | BAD_DURATION | BAD_PERIOD | LONG | DOUBLE | MINUS | DOT | TEXT | LEFT_PAREN | RIGHT_PAREN | COMMA ;
 
 // A sort of a field, as `Name desc nulls last ignoring case`, its options in any order. The words are checked by
 // the reader of the query.
@@ -166,6 +166,6 @@ functionName : NAME | TRUE | FALSE | NULL | AND | OR | CONTAINS | CONTAINS_CS | 
 
 name : NAME | BRACED_NAME ;
 
-literal : LONG | DOUBLE | TEXT | TRIPLE_TEXT | TRUE | FALSE | NULL | DATE | DATETIME | DURATION | PERIOD
-        | BAD_TEXT | BAD_DATE
+literal : LONG | DOUBLE | TEXT | TRIPLE_TEXT | TRUE | FALSE | NULL | DURATION | PERIOD
+        | BAD_TEXT | BARE_DATE | BARE_DATETIME | BAD_DURATION | BAD_PERIOD
         ;

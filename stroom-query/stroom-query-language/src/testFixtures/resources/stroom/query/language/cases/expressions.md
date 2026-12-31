@@ -33,20 +33,45 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `"a 'b'"` | `a 'b'` | text | 0 |
 | `"""C:\Users"""` | `C:\Users` | text | 0 |
 | `'C:\Users'` | | refused | 3 |
-| `2024-07-01` | `2024-07-01` | date | 3 |
-| `2024-07-01T09:30` | `2024-07-01T09:30:00.000Z` | datetime | 3 |
-| `2024-07-01T09:30:00.123456789+01:00` | `2024-07-01T08:30:00.123456789Z` | datetime | 3 |
-| `2024-02-30` | | refused | 3 |
-| `2024-7-1` | | refused | 3 |
-| `2024-07-01T09:30-10h` | | refused | 3 |
+| `date('2024-07-01')` | `2024-07-01` | date | 12 |
+| `date(2024, 7, 1)` | `2024-07-01` | date | 12 |
+| `2024-07-01` | `Write date('2024-07-01')` | refused | 12 |
+| `datetime('2024-07-01T09:30')` | `2024-07-01T09:30:00.000Z` | datetime | 12 |
+| `datetime('2024-07-01 09:30', 'Europe/London')` | `2024-07-01T08:30:00.000Z` | datetime | 12 |
+| `2024-07-01T09:30` | `Write datetime('2024-07-01T09:30')` | refused | 12 |
+| `datetime('2024-07-01T09:30:00.123456789+01:00')` | `2024-07-01T08:30:00.123456789Z` | datetime | 12 |
+| `date('2024-02-30')` | | refused | 12 |
+| `2024-7-1` | `Write date('2024-07-01')` | refused | 12 |
+| `1h30x` | | refused | 3 |
 | `90m` | `1h30m` | duration | 0 |
-| `1.5h` | `1h30m` | duration | 3 |
+| `1.5h` | `Write 1h30m` | refused | 12 |
 | `250us` | `250us` | duration | 3 |
-| `1d` | `P1D` | period | 0 |
-| `3mon` | `P3M` | period | 3 |
-| `1y2M` | `P1Y2M` | period | 3 |
-| `1d2h` | | refused | 0 |
-| `1.5d` | | refused | 0 |
+| `1d` | `1d` | duration | 12 |
+| `24h = 1d` | `true` | boolean | 12 |
+| `1w` | `7d` | duration | 12 |
+| `duration(1, 30)` | `1h30m` | duration | 12 |
+| `P1D` | `P1D` | period | 12 |
+| `P3M` | `P3M` | period | 12 |
+| `P1Y2M` | `P1Y2M` | period | 12 |
+| `P2W` | `P14D` | period | 12 |
+| `period(0, 1, -3)` | `P1M-3D` | period | 12 |
+| `period(1, count())` | `lag(` | refused | 12 |
+| `period(1)` | `lag(` | refused | 12 |
+| `3mon` | `which is written P3M` | refused | 12 |
+| `1M` | `which is written P1M` | refused | 12 |
+| `1y` | `and is written P1Y` | refused | 12 |
+| `1H` | `Write 1h` | refused | 12 |
+| `PT1H` | `Write 1h` | refused | 12 |
+| `P1DT2H` | `Time + P1D + 2h` | refused | 12 |
+| `p1d` | `Write P1D` | refused | 12 |
+| `P1M-3D` | `Write P1M - P3D` | refused | 12 |
+| `datetime('2024-07-01T00:00Z') + P3D+1h` | `2024-07-04T01:00:00.000Z` | datetime | 12 |
+| `makeDate(2024, 7, 1)` | `date(y, m, d)` | refused | 12 |
+| `makeDateTime(2024, 7, 1)` | `is not a function` | refused | 12 |
+| `makePeriod(0, 1, 0)` | `is not a function` | refused | 12 |
+| `1y2M` | `P1Y2M` | refused | 12 |
+| `1d2h` | `1d2h` | duration | 12 |
+| `1.5d` | `Write 1d12h` | refused | 12 |
 
 ## Arithmetic
 
@@ -67,21 +92,22 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `'a' + 'b'` | `ab` | text | 0 |
 | `'a' + 5` | | refused | 2 |
 | `1h + 5` | | refused | 4 |
-| `1d + 2h` | | refused | 4 |
+| `P1D + 2h` | | refused | 4 |
+| `1d + 2h` | `1d2h` | duration | 12 |
 | `1h = 3600000` | | refused | 4 |
 | `1 = true` | | refused | 4 |
-| `2024-01-31 + 1M` | `2024-02-29` | date | 3 |
-| `2024-07-02 - 2024-07-01` | `P1D` | period | 3 |
-| `2024-07-01T12:00Z - 2024-07-01T09:30Z` | `2h30m` | duration | 3 |
+| `date('2024-01-31') + P1M` | `2024-02-29` | date | 3 |
+| `date('2024-07-02') - date('2024-07-01')` | `P1D` | period | 3 |
+| `datetime('2024-07-01T12:00Z') - datetime('2024-07-01T09:30Z')` | `2h30m` | duration | 3 |
 | `1h / 1m` | `60` | double | 0 |
 | `1h * 2` | `2h` | duration | 0 |
-| `toDuration(1d) + 2h` | `1d2h` | duration | 0 |
+| `toDuration(P1D) + 2h` | `1d2h` | duration | 0 |
 | `abs(-5)` | `5` | long | 3 |
 | `abs(-1h)` | `1h` | duration | 2 |
-| `abs(1d)` | | refused | 2 |
+| `abs(P1D)` | | refused | 2 |
 | `abs(-9223372036854775808)` | | error | 3 |
 | `sign(-2.5)` | `-1` | long | 2 |
-| `dateTimeDiff('day', 2024-07-03, 2024-07-01)` | `2` | long | 3 |
+| `dateTimeDiff('day', date('2024-07-03'), date('2024-07-01'))` | `2` | long | 3 |
 
 ## Casts
 
@@ -100,10 +126,10 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `toString(1e-7)` | `1e-7` | text | 3 |
 | `toString(1e21)` | `1e+21` | text | 3 |
 | `toDecimal('0.10')` | `0.1` | decimal | 2 |
-| `toDuration(1d)` | `1d` | duration | 0 |
-| `toDuration(1M)` | | refused | 2 |
-| `toDateTime(2024-07-01)` | `2024-07-01T00:00:00.000Z` | datetime | 3 |
-| `toDate(2024-07-01T23:30Z)` | `2024-07-01` | date | 3 |
+| `toDuration(P1D)` | `1d` | duration | 0 |
+| `toDuration(P1M)` | | refused | 2 |
+| `toDateTime(date('2024-07-01'))` | `2024-07-01T00:00:00.000Z` | datetime | 3 |
+| `toDate(datetime('2024-07-01T23:30Z'))` | `2024-07-01` | date | 3 |
 
 ## Conditions
 
@@ -136,20 +162,20 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `toDecimal('0.5') = 0.5` | `true` | boolean | 4 |
 | `-0.0 = 0` | `true` | boolean | 4 |
 | `9007199254740993 = 9007199254740992.0` | `false` | boolean | 4 |
-| `12M = 1y` | `true` | boolean | 4 |
-| `7d = 1w` | `true` | boolean | 4 |
-| `1M = 30d` | `false` | boolean | 4 |
-| `25h > 1d` | `true` | boolean | 4 |
-| `24h = 1d` | `true` | boolean | 4 |
-| `1h < 1M` | `A period of months or years has no fixed length` | refused | 4 |
-| `25h > toDuration(1d)` | `true` | boolean | 4 |
-| `toDuration(1d) = 24h` | `true` | boolean | 4 |
+| `P12M = P1Y` | `true` | boolean | 4 |
+| `P7D = P1W` | `true` | boolean | 4 |
+| `P1M = P30D` | `false` | boolean | 4 |
+| `25h > P1D` | `true` | boolean | 4 |
+| `24h = P1D` | `true` | boolean | 4 |
+| `1h < P1M` | `A period of months or years has no fixed length` | refused | 4 |
+| `25h > toDuration(P1D)` | `true` | boolean | 4 |
+| `toDuration(P1D) = 24h` | `true` | boolean | 4 |
 | `'5' = 5` | `Cast the text, as in toLong(x)` | refused | 4 |
-| `1M < 2M` | | refused | 4 |
+| `P1M < P2M` | | refused | 4 |
 | `true < false` | | refused | 4 |
-| `2024-07-01 = 2024-07-01T00:00Z` | `true` | boolean | 4 |
-| `2024-07-01T01:00+01:00 = 2024-07-01T00:00Z` | `true` | boolean | 4 |
-| `2024-07-01 < 2024-07-01T00:00:00.001Z` | `true` | boolean | 4 |
+| `date('2024-07-01') = datetime('2024-07-01T00:00Z')` | `true` | boolean | 4 |
+| `datetime('2024-07-01T01:00+01:00') = datetime('2024-07-01T00:00Z')` | `true` | boolean | 4 |
+| `date('2024-07-01') < datetime('2024-07-01T00:00:00.001Z')` | `true` | boolean | 4 |
 | `toIp('::ffff:10.0.0.1') = toIp('10.0.0.1')` | `true` | boolean | 4 |
 | `toIp('10.0.0.1') < toIp('::1')` | `true` | boolean | 4 |
 | `'10' < '9'` | `true` | boolean | 4 |

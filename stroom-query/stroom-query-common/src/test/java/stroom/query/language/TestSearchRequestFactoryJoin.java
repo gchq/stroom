@@ -674,6 +674,21 @@ class TestSearchRequestFactoryJoin {
                 .hasMessageContaining("A bracketed query can't have joins, an alias or a bracketed query of its own");
     }
 
+    // A duration of days or weeks is 24 hours a day, which a join can't yet count, so it is refused with the period
+    // to write.
+    @Test
+    void windowOfADurationOfDaysIsRefusedWithThePeriodToWrite() {
+        assertThatThrownBy(() -> create("from events join x on UserId = x.U within 1d after T select UserId"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("Write the period P1D");
+        assertThatThrownBy(() -> create("from events join x on UserId = x.U within 2w before T select UserId"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("Write the period P2W");
+        assertThatThrownBy(() -> create("from events join x on UserId = x.U within 1M after T select UserId"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("which is written P1M");
+    }
+
     @Test
     void badWindowIsReported() {
         assertThatThrownBy(() -> create("from events join x on UserId = x.U within 10m select UserId"))
@@ -689,7 +704,7 @@ class TestSearchRequestFactoryJoin {
                 .isInstanceOfSatisfying(TokenException.class, e ->
                         assertThat(e.getToken().getText()).isEqualTo("1H"))
                 // The reader of StroomQL refuses it, as no unit is H.
-                .hasMessageContaining("'1H' is refused");
+                .hasMessageContaining("'1H' has a unit in upper case");
     }
 
     @Test

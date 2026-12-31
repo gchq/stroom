@@ -26,8 +26,9 @@ import java.text.ParseException;
         commonReturnType = ValPeriod.class,
         commonReturnDescription = "The parsed period.",
         signatures = @FunctionSignature(
-                description = "Parses the supplied value as a period of years, months, weeks and days, " +
-                        "e.g. 'P1Y2M3D' or '1y2M3d'.",
+                description = "Parses the supplied text as a period of years, months, weeks and days, written " +
+                        "as ISO 8601 in upper case, e.g. 'P1Y2M3D', 'P1W' or '-P1M'. Text with a time part, as " +
+                        "'P1DT2H', or with units in lower case, as '1d', is not a period.",
                 args = @FunctionArg(
                         name = "value",
                         argType = ValString.class,

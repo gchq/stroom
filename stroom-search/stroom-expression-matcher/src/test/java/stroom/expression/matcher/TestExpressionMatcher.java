@@ -535,7 +535,8 @@ class TestExpressionMatcher {
         final ExpressionMatcher matcher = new ExpressionMatcher(fieldMap);
         final ExpressionOperator expression = ExpressionOperator.builder()
                 .addItem(ExpressionCondition.builder()
-                        .expression("lowerCase(Type) = 'raw' and Size * 2 > 10 and Time > 2024-01-01T00:00:00Z")
+                        .expression("lowerCase(Type) = 'raw' and Size * 2 > 10 "
+                                    + "and Time > datetime('2024-01-01T00:00:00Z')")
                         .fields(List.of("Type", "Size", "Time"))
                         .build())
                 .build();
@@ -557,7 +558,7 @@ class TestExpressionMatcher {
                 .build());
         final ExpressionOperator expression = ExpressionOperator.builder()
                 .addItem(ExpressionCondition.builder()
-                        .expression("Time = 2024-06-01T00:00:00Z")
+                        .expression("Time = datetime('2024-06-01T00:00:00Z')")
                         .fields(List.of("Time"))
                         .build())
                 .build();

@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestWindowFunctions {
 
     private static final HoppingWindow LONDON_DAYS =
-            new HoppingWindow("EventTime", "1d", "1h", "-6h", "Europe/London");
+            new HoppingWindow("EventTime", "P1D", "1h", "-6h", "Europe/London");
     private static final ExpressionContext WINDOW_CONTEXT = ExpressionContext
             .builder()
             .window(LONDON_DAYS)
@@ -44,11 +44,11 @@ class TestWindowFunctions {
     @Test
     void functionTakesItsWindowsFromTheQueryBeingParsed() throws ParseException {
         assertThat(parse(WINDOW_CONTEXT, "windowStart()").toString())
-                .isEqualTo("windowStart('window:1d|1h|-6h|Europe/London')");
+                .isEqualTo("windowStart('window:P1D|1h|-6h|Europe/London')");
         assertThat(parse(WINDOW_CONTEXT, "windowEnd()").toString())
-                .isEqualTo("windowEnd('window:1d|1h|-6h|Europe/London')");
+                .isEqualTo("windowEnd('window:P1D|1h|-6h|Europe/London')");
         assertThat(parse(WINDOW_CONTEXT, "windowKey()").toString())
-                .isEqualTo("windowKey('window:1d|1h|-6h|Europe/London')");
+                .isEqualTo("windowKey('window:P1D|1h|-6h|Europe/London')");
     }
 
     @Test

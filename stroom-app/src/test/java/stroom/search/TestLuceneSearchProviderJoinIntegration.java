@@ -105,8 +105,8 @@ class TestLuceneSearchProviderJoinIntegration extends AbstractCoreIntegrationTes
                 from "Test index"
                 left join "%s" as u on User = u.Name
                 where UserId = 'user5' and Description contains 'e0567'
-                  and EventTime >= 2000-01-01T00:00:00.000Z
-                  and EventTime <= 2016-01-02T00:00:00.000Z
+                  and EventTime >= datetime('2000-01-01T00:00:00.000Z')
+                  and EventTime <= datetime('2016-01-02T00:00:00.000Z')
                 select User, u.Team""".formatted(users), 2);
 
         assertThat(rows).hasSize(5).allSatisfy(row -> assertThat(row).containsExactly("user5", "Red"));
@@ -136,8 +136,8 @@ class TestLuceneSearchProviderJoinIntegration extends AbstractCoreIntegrationTes
         final List<List<String>> rows = search("""
                 from "Test index"
                 semi join "%s" as u on User = u.Name
-                where EventTime >= 2000-01-01T00:00:00.000Z
-                  and EventTime <= 2016-01-02T00:00:00.000Z
+                where EventTime >= datetime('2000-01-01T00:00:00.000Z')
+                  and EventTime <= datetime('2016-01-02T00:00:00.000Z')
                 group by User
                 select User, count() as Events""".formatted(users), 2);
 
@@ -203,11 +203,11 @@ class TestLuceneSearchProviderJoinIntegration extends AbstractCoreIntegrationTes
 
     private void checkEventsJoinedToTheSameUsersLaterEventsWithinADay() {
         final String eventTimes = """
-                  and first.EventTime >= 2000-01-01T00:00:00.000Z
-                  and first.EventTime <= 2016-01-02T00:00:00.000Z""";
+                  and first.EventTime >= datetime('2000-01-01T00:00:00.000Z')
+                  and first.EventTime <= datetime('2016-01-02T00:00:00.000Z')""";
         final List<List<String>> rows = search("""
                 from "Test index" as first
-                join "Test index" as later on first.User = later.User within 1d after first.EventTime
+                join "Test index" as later on first.User = later.User within P1D after first.EventTime
                 where first.UserId = 'user5' and first.Description contains 'e0567'
                 %s
                 select first.User, first.EventTime, later.EventTime""".formatted(eventTimes), 3);
@@ -247,8 +247,8 @@ class TestLuceneSearchProviderJoinIntegration extends AbstractCoreIntegrationTes
         final List<List<String>> rows = search("""
                 from "Test index"
                 %s
-                where EventTime >= 2000-01-01T00:00:00.000Z
-                  and EventTime <= 2016-01-02T00:00:00.000Z
+                where EventTime >= datetime('2000-01-01T00:00:00.000Z')
+                  and EventTime <= datetime('2016-01-02T00:00:00.000Z')
                 group by StreamId
                 select StreamId, count() as Events""".formatted(joinLine), 2);
         final Map<String, Long> eventsPerStream = new LinkedHashMap<>();

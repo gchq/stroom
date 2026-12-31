@@ -459,6 +459,26 @@ class TestFloorMapQueryBuilder {
         assertThat(query.indexOf("sort by ")).isLessThan(query.indexOf("select "));
     }
 
+    /// The whole text of each query, which `TestWhatStroomWritesStroomReads` reads with the language, as no module
+    /// with the language can see this one. A change here is made there too.
+    @Test
+    void theTextOfEachQueryIsTheOneThatTheLanguageIsCheckedToRead() {
+        assertThat(FloorMapQueryBuilder.buildFactsQuery(List.of(), ValueFormat.JSON))
+                .isEqualTo("from param('FactStore')\nselect \n  Key, \n  EffectiveTime, \n"
+                           + "  toEpoch(EffectiveTime, 'ms') as \"Effective Time Ms\"");
+        assertThat(FloorMapQueryBuilder.defaultHistogramQuery())
+                .isEqualTo("from param('EventStore')\n"
+                           + "eval bucket = floorTime(EffectiveTime, param('bucketWidth'))\n"
+                           + "group by bucket\n"
+                           + "sort by bucket\n"
+                           + "select bucket, count()");
+        assertThat(FloorMapQueryBuilder.defaultExtentQuery())
+                .isEqualTo("from param('EventStore')\n"
+                           + "eval allRows = 1\n"
+                           + "group by allRows\n"
+                           + "select allRows, min(EffectiveTime), max(EffectiveTime)");
+    }
+
     @Test
     void theBucketWidthParameterNameMatchesTheOneTheControllerSends() {
         // The query and the parameter are set in two places; this is what keeps them the same one.

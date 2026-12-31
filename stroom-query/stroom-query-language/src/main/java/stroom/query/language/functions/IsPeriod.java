@@ -23,7 +23,7 @@ package stroom.query.language.functions;
         commonReturnType = ValBoolean.class,
         commonReturnDescription = "True if the value is a period.",
         signatures = @FunctionSignature(
-                description = "Checks if a value is a period of months and days on the calendar, such as 1M.",
+                description = "Checks if a value is a period of months and days on the calendar, such as P1M.",
                 args = {
                         @FunctionArg(
                                 name = "value",

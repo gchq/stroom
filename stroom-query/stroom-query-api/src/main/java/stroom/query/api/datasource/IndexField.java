@@ -16,6 +16,8 @@
 
 package stroom.query.api.datasource;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 public interface IndexField extends Field {
 
     default AnalyzerType getAnalyzerType() {
@@ -42,6 +44,9 @@ public interface IndexField extends Field {
     /// that can't gives its first value, and the search warns where a document has more.
     ///
     /// @return True if it can.
+    // Not a property of the JSON: a field that holds the setting writes it itself, and only when it is set, so that
+    // a field without it is exported as it was before there was one.
+    @JsonIgnore
     default boolean isManyValues() {
         return false;
     }

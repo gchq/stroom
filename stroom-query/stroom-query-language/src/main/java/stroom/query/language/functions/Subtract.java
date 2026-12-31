@@ -31,7 +31,7 @@ import java.util.function.Supplier;
         commonDescription = "Subtracts arg2 from arg1. Minimum of two arguments. If more than two arguments are " +
                 "supplied then each argument is subtracted from the previous result, e.g. subtract(10, 5, 2) " +
                 "returns 3. Can be expressed as '${field1}-${field2}'. A datetime minus a datetime is a duration, " +
-                "and a date minus a date is a period of days. A duration, e.g. 2h, or a period, e.g. 1d or 1M, " +
+                "and a date minus a date is a period of days. A duration, e.g. 2h, or a period, e.g. P1D or P1M, " +
                 "can be subtracted from a date or a datetime. A period is subtracted on the calendar in the time " +
                 "zone of the query. Text is not a date: write a day as toDate('2024-07-03'), as 2024-07-03 is " +
                 "2024 minus 7 minus 3." +

@@ -1553,8 +1553,7 @@ class TestSearchExpressionQueryBuilder {
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
             "not a date|'date' is not expected here",
-            "2021-13-45T00:00:00.000Z|'2021-13-45T00:00:00.000Z' is not a date and time that there is, from the year 1 "
-            + "to 9999",
+            "2021-13-45T00:00:00.000Z|'2021-13-45T00:00:00.000Z' has the month 13, which is not a month",
             "yesterday|A date is worked out once, so can't name a field, as 'yesterday' does"})
     void testUnparseableDate(final String value, final String reason) {
         assertThatThrownBy(() -> buildSingleTerm(DATE_FIELD, Condition.EQUALS, value))

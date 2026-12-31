@@ -47,6 +47,12 @@ class TestStroomQLNames {
             "STARTS         | ${STARTS}",
             "contains_cs    | ${contains_cs}",
             "1st            | ${1st}",
+            "P1D            | ${P1D}",
+            "p1d            | ${p1d}",
+            "P1_000D        | ${P1_000D}",
+            "PT1H           | ${PT1H}",
+            "P1_D           | P1_D",
+            "P              | P",
             "Starts1        | Starts1"})
     void format(final String name, final String expected) {
         assertThat(StroomQLNames.format(name)).isEqualTo(expected);

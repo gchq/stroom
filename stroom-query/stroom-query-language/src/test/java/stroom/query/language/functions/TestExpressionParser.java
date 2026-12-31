@@ -1718,7 +1718,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
 
     @Test
     void testDuration1() {
-        createGenerator("2014-02-22T12:12:12.888Z-1h", (gen, storedValues) -> {
+        createGenerator("datetime('2014-02-22T12:12:12.888Z')-1h", (gen, storedValues) -> {
             gen.set(Val.of(1.34D), storedValues);
 
             final Val out = gen.eval(storedValues, null);
@@ -1729,7 +1729,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
 
     @Test
     void testDuration2() {
-        createGenerator("2014-02-22T12:12:12.888Z+3s", (gen, storedValues) -> {
+        createGenerator("datetime('2014-02-22T12:12:12.888Z')+3s", (gen, storedValues) -> {
             gen.set(Val.of(1.34D), storedValues);
 
             final Val out = gen.eval(storedValues, null);

@@ -22530,8 +22530,6 @@ components:
           - JSON
         indexed:
           type: boolean
-        manyValues:
-          type: boolean
         multiValued:
           type: boolean
         nativeType:

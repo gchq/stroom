@@ -164,16 +164,9 @@ public final class ValPeriod implements Val {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        // This is read again when an expression is compiled from its text, so is one literal if it can be, which is
-        // in years if the months are whole years.
-        final String literal = TimeLiteral.formatPeriod(months % MONTHS_PER_YEAR == 0
-                ? Period.of(months / MONTHS_PER_YEAR, 0, days)
-                : Period.of(0, months, days));
-        if (literal != null) {
-            sb.append(literal);
-        } else {
-            sb.append(ParsePeriod.NAME).append("('").append(this).append("')");
-        }
+        // This is read again when an expression is compiled from its text, so is its literal, as in P1Y2M3D, with
+        // its sign, which is an operator, before it. One of mixed signs has no literal, so is made from numbers.
+        sb.append(TimeLiteral.formatPeriodExpression(Period.of(0, months, days)));
     }
 
     @Override

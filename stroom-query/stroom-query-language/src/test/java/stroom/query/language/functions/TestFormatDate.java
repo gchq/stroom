@@ -46,7 +46,7 @@ class TestFormatDate {
                 : otherParams;
         final long millis = Instant.parse("2024-07-01T08:00:00Z").toEpochMilli();
 
-        assertThat(evalInLondon("formatDate(2024-07-01T08:00:00Z" + params + ")", ValNull.INSTANCE))
+        assertThat(evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z')" + params + ")", ValNull.INSTANCE))
                 .isEqualTo(ValString.create(expected));
         assertThat(evalInLondon("formatDate(${field}" + params + ")", ValDateTime.create(millis)))
                 .isEqualTo(ValString.create(expected));
@@ -54,7 +54,7 @@ class TestFormatDate {
 
     @Test
     void zoneOfEachRow() throws ParseException {
-        final String expression = "formatDate(2024-07-01T08:00:00Z, 'HH:mm', ${field})";
+        final String expression = "formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', ${field})";
 
         assertThat(evalInLondon(expression, ValString.create("America/New_York"))).isEqualTo(ValString.create("04:00"));
         assertThat(evalInLondon(expression, ValString.create("+0530"))).isEqualTo(ValString.create("13:30"));
@@ -65,18 +65,21 @@ class TestFormatDate {
 
     @Test
     void errorOfTheZoneIsKept() throws ParseException {
-        assertThat(evalInLondon("formatDate(2024-07-01T08:00:00Z, 'HH:mm', ${field})", ValErr.create("lookup failed")))
+        assertThat(evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', ${field})",
+                ValErr.create("lookup failed")))
                 .isEqualTo(ValErr.create("lookup failed"));
     }
 
     @Test
     void zoneNames() throws ParseException {
-        assertThat(evalInLondon("formatDate(2024-07-01T08:00:00Z, 'HH:mm', '')", ValNull.INSTANCE))
+        assertThat(evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', '')", ValNull.INSTANCE))
                 .isEqualTo(ValString.create("08:00"));
         // A short name is refused, whether it is written or comes from a field.
-        assertThatThrownBy(() -> evalInLondon("formatDate(2024-07-01T08:00:00Z, 'HH:mm', 'BST')", ValNull.INSTANCE))
+        assertThatThrownBy(() -> evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', 'BST')",
+                ValNull.INSTANCE))
                 .hasMessageContaining("Unknown time zone 'BST'");
-        assertThat(evalInLondon("formatDate(2024-07-01T08:00:00Z, 'HH:mm', ${field})", ValString.create("BST"))
+        assertThat(evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', ${field})",
+                ValString.create("BST"))
                 .toString())
                 .contains("Unknown time zone 'BST'");
     }

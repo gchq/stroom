@@ -139,7 +139,7 @@ class TestSearchRequestFactoryExpand {
 
     @Test
     void expandComesAmongTheEvalsBeforeFilter() {
-        assertThat(table("from events where UserId = 'a' eval x = 1 expand Groups window EventTime by 1d "
+        assertThat(table("from events where UserId = 'a' eval x = 1 expand Groups window EventTime by P1D "
                          + "select count() as Events").getExpansions()).hasSize(1);
         assertRefused("from events filter UserId = 'a' expand Groups select Groups", "EXPAND");
         assertRefused("from events expand Groups where UserId = 'a' select Groups", "WHERE");
@@ -159,9 +159,9 @@ class TestSearchRequestFactoryExpand {
     void aFunctionOfTheWindowIsRefusedAsTheRowsAreMadeBeforeTheyAreInWindows() {
         final String message = "expand makes rows before they are put into windows, so it can't use a function of "
                                + "the window, such as windowStart()";
-        assertRefused("from events window EventTime by 1d expand d = windowStart() select d, count() as Events",
+        assertRefused("from events window EventTime by P1D expand d = windowStart() select d, count() as Events",
                 message);
-        assertRefused("from events window EventTime by 1d eval d = toList(windowEnd()) expand d "
+        assertRefused("from events window EventTime by P1D eval d = toList(windowEnd()) expand d "
                       + "select d, count() as Events", message);
     }
 

@@ -776,7 +776,7 @@ public final class ColumnConditions {
         }
 
         // What is typed, as a datetime: by the format's pattern first, as a person types what they see, and then
-        // as a date term is read, in the time zone of the table, so that `day() - 1w` can be typed.
+        // as a date term is read, in the time zone of the table, so that `day() - P1W` can be typed.
         private Instant typedDateTime(final String text, final DateTimeSettings dateTimeSettings) {
             if (formatter instanceof final DateTimeFormatter dateTimeFormatter) {
                 final Instant byPattern = dateTimeFormatter.parseInstant(text);
