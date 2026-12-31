@@ -20,6 +20,13 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.collection.GwtCollectionUtil;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -33,6 +40,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
+import java.util.function.ToIntFunction;
+import java.util.function.ToLongFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -256,6 +265,72 @@ public class CollectionUtil {
                         Function.identity(),
                         createMergeFunction(duplicateMode),
                         () -> new EnumMap<>(enumType)));
+    }
+
+    /// Create a map from a collection of objects to a Long2ObjectMap using a ToLongFunction to extract the unique ID.
+    /// If duplicate IDs are found an exception will be thrown.
+    public static <T> Long2ObjectMap<T> mapByUniqueId(final ToLongFunction<T> idExtractor,
+                                                      final Collection<T> values) {
+        Objects.requireNonNull(idExtractor);
+        if (NullSafe.isEmptyCollection(values)) {
+            return Long2ObjectMaps.emptyMap();
+        } else {
+            final Long2ObjectMap<T> map = new Long2ObjectOpenHashMap<>(values.size());
+            final BinaryOperator<T> mergeFunction = createMergeFunction(DuplicateMode.THROW);
+            for (final T value : values) {
+                map.merge(idExtractor.applyAsLong(value), value, mergeFunction);
+            }
+            return map;
+        }
+    }
+
+    public static <T> Long2ObjectMap<T> mapById(final ToLongFunction<T> idExtractor,
+                                                final DuplicateMode duplicateMode,
+                                                final Collection<T> values) {
+        Objects.requireNonNull(idExtractor);
+        if (NullSafe.isEmptyCollection(values)) {
+            return Long2ObjectMaps.emptyMap();
+        } else {
+            final Long2ObjectMap<T> map = new Long2ObjectOpenHashMap<>();
+            final BinaryOperator<T> mergeFunction = createMergeFunction(duplicateMode);
+            for (final T value : values) {
+                map.merge(idExtractor.applyAsLong(value), value, mergeFunction);
+            }
+            return map;
+        }
+    }
+
+    /// Create a map from a collection of objects to a Long2ObjectMap using a ToLongFunction to extract the unique ID.
+    /// If duplicate IDs are found an exception will be thrown.
+    public static <T> Int2ObjectMap<T> mapByUniqueId(final ToIntFunction<T> idExtractor,
+                                                     final Collection<T> values) {
+        Objects.requireNonNull(idExtractor);
+        if (NullSafe.isEmptyCollection(values)) {
+            return Int2ObjectMaps.emptyMap();
+        } else {
+            final Int2ObjectMap<T> map = new Int2ObjectOpenHashMap<>();
+            final BinaryOperator<T> mergeFunction = createMergeFunction(DuplicateMode.THROW);
+            for (final T value : values) {
+                map.merge(idExtractor.applyAsInt(value), value, mergeFunction);
+            }
+            return map;
+        }
+    }
+
+    public static <T> Int2ObjectMap<T> mapById(final ToIntFunction<T> idExtractor,
+                                               final DuplicateMode duplicateMode,
+                                               final Collection<T> values) {
+        Objects.requireNonNull(idExtractor);
+        if (NullSafe.isEmptyCollection(values)) {
+            return Int2ObjectMaps.emptyMap();
+        } else {
+            final Int2ObjectMap<T> map = new Int2ObjectOpenHashMap<>();
+            final BinaryOperator<T> mergeFunction = createMergeFunction(duplicateMode);
+            for (final T value : values) {
+                map.merge(idExtractor.applyAsInt(value), value, mergeFunction);
+            }
+            return map;
+        }
     }
 
     /**

@@ -17,8 +17,8 @@
 package stroom.data.store.impl.fs;
 
 import stroom.data.shared.StreamTypeNames;
+import stroom.data.store.impl.fs.OrphanMetaFinderExecutor.OrphanMetaConsumer;
 import stroom.meta.shared.Meta;
-import stroom.meta.shared.SimpleMeta;
 import stroom.task.api.SimpleTaskContext;
 import stroom.test.AbstractCoreIntegrationTest;
 import stroom.test.CommonTestScenarioCreator;
@@ -40,7 +40,7 @@ class TestOrphanMetaFinder extends AbstractCoreIntegrationTest {
     @Inject
     private CommonTestScenarioCreator commonTestScenarioCreator;
     @Inject
-    private FsOrphanMetaFinder fsOrphanMetaFinder;
+    private OrphanMetaFinder orphanMetaFinder;
     @Inject
     private FsFileFinder fileFinder;
 
@@ -51,14 +51,18 @@ class TestOrphanMetaFinder extends AbstractCoreIntegrationTest {
         final Meta meta = commonTestScenarioCreator.createSample2LineRawFile(feedName, StreamTypeNames.RAW_EVENTS);
 
         final SimpleTaskContext taskContext = new SimpleTaskContext();
-        final AtomicLong count = new AtomicLong();
-        final Consumer<SimpleMeta> orphanConsumer = m -> count.incrementAndGet();
-        fsOrphanMetaFinder.scan(orphanConsumer, taskContext);
-        assertThat(count.get()).isZero();
+        final AtomicLong orphanCount = new AtomicLong();
+        final AtomicLong errorCount = new AtomicLong();
+        final OrphanMetaConsumer orphanConsumer = (ignoredVolumeType, ignoredMeta, ignoredDesc) ->
+                orphanCount.incrementAndGet();
+        final Consumer<Throwable> errorConsumer = ignored ->
+                errorCount.incrementAndGet();
+        orphanMetaFinder.scan(orphanConsumer, errorConsumer, taskContext);
+        assertThat(orphanCount.get()).isZero();
 
         final List<Path> paths = fileFinder.findAllStreamFile(meta);
         paths.forEach(FileUtil::deleteFile);
-        fsOrphanMetaFinder.scan(orphanConsumer, taskContext);
-        assertThat(count.get()).isOne();
+        orphanMetaFinder.scan(orphanConsumer, errorConsumer, taskContext);
+        assertThat(orphanCount.get()).isOne();
     }
 }

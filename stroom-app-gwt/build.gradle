@@ -104,6 +104,7 @@ dependencies {
     gwtSourceImplementation libs.gwt.user
     gwtSourceImplementation libs.gwtp.mvp.client
     gwtSourceImplementation libs.jaxb.api.gwt
+    gwtSourceImplementation libs.jspecify
     // needed so gwt can compile the stroom-query code that contains swagger annotations
     gwtSourceImplementation libs.swagger.annotations
     gwtSourceImplementation libs.restygwt

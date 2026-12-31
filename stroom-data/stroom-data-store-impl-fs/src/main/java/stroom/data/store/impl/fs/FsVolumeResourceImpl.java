@@ -21,6 +21,7 @@ import stroom.data.store.impl.fs.shared.FsVolume;
 import stroom.data.store.impl.fs.shared.FsVolumeResource;
 import stroom.data.store.impl.fs.shared.ValidationResult;
 import stroom.event.logging.api.DocumentEventLog;
+import stroom.event.logging.api.IdEntity;
 import stroom.event.logging.api.StroomEventLoggingUtil;
 import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
@@ -58,17 +59,18 @@ class FsVolumeResourceImpl implements FsVolumeResource {
 
         ResultPage<FsVolume> result = null;
 
+        final String typeId = buildTypeId("find");
         try {
             result = volumeServiceProvider.get().find(criteria);
             documentEventLogProvider.get().search(
-                    criteria.getClass().getSimpleName(),
+                    typeId,
                     query,
                     FsVolume.class.getSimpleName(),
                     result.getPageResponse(),
                     null);
         } catch (final RuntimeException e) {
             documentEventLogProvider.get().search(
-                    criteria.getClass().getSimpleName(),
+                    typeId,
                     query,
                     FsVolume.class.getSimpleName(),
                     null,
@@ -83,11 +85,12 @@ class FsVolumeResourceImpl implements FsVolumeResource {
     public FsVolume create(final FsVolume volume) {
         final FsVolume result;
 
+        final String typeId = buildTypeId("create");
         try {
             result = volumeServiceProvider.get().create(volume);
-            documentEventLogProvider.get().create(result, null);
+            documentEventLogProvider.get().create(result, typeId, null);
         } catch (final RuntimeException e) {
-            documentEventLogProvider.get().create(volume, e);
+            documentEventLogProvider.get().create(volume, typeId, e);
             throw e;
         }
 
@@ -98,15 +101,12 @@ class FsVolumeResourceImpl implements FsVolumeResource {
     public FsVolume fetch(final Integer id) {
         final FsVolume result;
 
+        final String typeId = buildTypeId("fetch");
         try {
             result = volumeServiceProvider.get().fetch(id);
-            documentEventLogProvider.get().view(result, null);
+            documentEventLogProvider.get().view(result, typeId, null);
         } catch (final RuntimeException e) {
-            final FsVolume fsVolume = FsVolume
-                    .builder()
-                    .id(id)
-                    .build();
-            documentEventLogProvider.get().view(fsVolume, e);
+            documentEventLogProvider.get().view(new IdEntity(id, FsVolume.class), typeId, e);
             throw e;
         }
 
@@ -117,20 +117,22 @@ class FsVolumeResourceImpl implements FsVolumeResource {
     public FsVolume update(final Integer id, final FsVolume volume) {
         FsVolume result = null;
 
+        final String typeId = buildTypeId("update");
+
         if (volume.getId() == null) {
             try {
                 result = volumeServiceProvider.get().create(volume);
-                documentEventLogProvider.get().create(volume, null);
+                documentEventLogProvider.get().create(volume, typeId, null);
             } catch (final RuntimeException e) {
-                documentEventLogProvider.get().create(volume, e);
+                documentEventLogProvider.get().create(volume, typeId, e);
                 throw e;
             }
         } else {
             try {
                 result = volumeServiceProvider.get().update(volume);
-                documentEventLogProvider.get().update(volume, result, null);
+                documentEventLogProvider.get().update(volume, result, typeId, null);
             } catch (final RuntimeException e) {
-                documentEventLogProvider.get().update(volume, result, e);
+                documentEventLogProvider.get().update(volume, result, typeId, e);
                 throw e;
             }
         }
@@ -147,11 +149,12 @@ class FsVolumeResourceImpl implements FsVolumeResource {
             throw new NotFoundException("FsVolume with id " + id + " not found");
         }
 
+        final String typeId = buildTypeId("delete");
         try {
             fsVolumeService.delete(id);
-            documentEventLogProvider.get().delete(fsVolume, null);
+            documentEventLogProvider.get().delete(fsVolume, typeId, null);
         } catch (final RuntimeException e) {
-            documentEventLogProvider.get().delete(fsVolume, e);
+            documentEventLogProvider.get().delete(fsVolume, typeId, e);
             throw e;
         }
 
@@ -168,5 +171,9 @@ class FsVolumeResourceImpl implements FsVolumeResource {
     @Override
     public ValidationResult validate(final FsVolume volume) {
         return volumeServiceProvider.get().validate(volume);
+    }
+
+    private String buildTypeId(final String method) {
+        return StroomEventLoggingUtil.buildTypeId(this, method);
     }
 }

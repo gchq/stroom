@@ -4,7 +4,7 @@
 package stroom.data.store.impl.fs.db.jooq.tables.records;
 
 
-import org.jooq.Record1;
+import org.jooq.Record2;
 import org.jooq.impl.UpdatableRecordImpl;
 
 import stroom.data.store.impl.fs.db.jooq.tables.FsOrphanedMetaTracker;
@@ -46,13 +46,27 @@ public class FsOrphanedMetaTrackerRecord extends UpdatableRecordImpl<FsOrphanedM
         return (Long) get(1);
     }
 
+    /**
+     * Setter for <code>stroom.fs_orphaned_meta_tracker.volume_type</code>.
+     */
+    public void setVolumeType(Integer value) {
+        set(2, value);
+    }
+
+    /**
+     * Getter for <code>stroom.fs_orphaned_meta_tracker.volume_type</code>.
+     */
+    public Integer getVolumeType() {
+        return (Integer) get(2);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
 
     @Override
-    public Record1<Integer> key() {
-        return (Record1) super.key();
+    public Record2<Integer, Integer> key() {
+        return (Record2) super.key();
     }
 
     // -------------------------------------------------------------------------
@@ -69,11 +83,12 @@ public class FsOrphanedMetaTrackerRecord extends UpdatableRecordImpl<FsOrphanedM
     /**
      * Create a detached, initialised FsOrphanedMetaTrackerRecord
      */
-    public FsOrphanedMetaTrackerRecord(Integer id, Long minMetaId) {
+    public FsOrphanedMetaTrackerRecord(Integer id, Long minMetaId, Integer volumeType) {
         super(FsOrphanedMetaTracker.FS_ORPHANED_META_TRACKER);
 
         setId(id);
         setMinMetaId(minMetaId);
+        setVolumeType(volumeType);
         resetTouchedOnNotNull();
     }
 }

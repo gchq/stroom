@@ -447,7 +447,10 @@ public class PhysicalDeleteExecutor {
                             final boolean isSuccessful;
                             if (dataVolume == null) {
                                 LOGGER.warn("{} - Unable to find any volume for {}", TASK_NAME, simpleMeta);
-                                isSuccessful = true;
+                                // Without a volume there is no way to verify that the stream data has
+                                // been removed. Keep the Meta record for investigation/retry rather
+                                // than deleting it while the associated data may still exist.
+                                isSuccessful = false;
                             } else {
                                 final FsVolumeType volumeType = dataVolume.volume().getVolumeType();
                                 final StreamStore streamStore = getStreamStore(volumeType);

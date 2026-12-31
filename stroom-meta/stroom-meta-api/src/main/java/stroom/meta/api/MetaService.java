@@ -323,6 +323,9 @@ public interface MetaService {
                                Long maxId,
                                int batchSize);
 
+    /// Gets the [SimpleMeta}] objects associated with the given meta IDs in no particular order.
+    Set<SimpleMeta> getSimpleMetas(Collection<Long> metaIds);
+
     /**
      * Check if ids exist.
      *

@@ -19,6 +19,7 @@ package stroom.data.store.impl.fs.shared;
 import stroom.meta.shared.Meta;
 import stroom.util.shared.BaseCriteria;
 import stroom.util.shared.CriteriaFieldSort;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.PageRequest;
 import stroom.util.shared.Selection;
 
@@ -37,13 +38,16 @@ public class FindDataVolumeCriteria extends BaseCriteria {
     private Selection<Integer> volumeIdSet;
     @JsonProperty
     private Selection<Long> metaIdSet;
+    @JsonProperty
+    private FsVolumeType fsVolumeType;
 
     public static FindDataVolumeCriteria matchAll() {
         return new FindDataVolumeCriteria(
                 null,
                 null,
                 Selection.selectAll(),
-                Selection.selectAll());
+                Selection.selectAll(),
+                null);
     }
 
     public static FindDataVolumeCriteria matchNone() {
@@ -51,17 +55,20 @@ public class FindDataVolumeCriteria extends BaseCriteria {
                 null,
                 null,
                 Selection.selectNone(),
-                Selection.selectNone());
+                Selection.selectNone(),
+                null);
     }
 
     @JsonCreator
     public FindDataVolumeCriteria(@JsonProperty("pageRequest") final PageRequest pageRequest,
                                   @JsonProperty("sortList") final List<CriteriaFieldSort> sortList,
                                   @JsonProperty("volumeIdSet") final Selection<Integer> volumeIdSet,
-                                  @JsonProperty("metaIdSet") final Selection<Long> metaIdSet) {
+                                  @JsonProperty("metaIdSet") final Selection<Long> metaIdSet,
+                                  @JsonProperty("fsVolumeType") final FsVolumeType fsVolumeType) {
         super(pageRequest, sortList);
         this.volumeIdSet = volumeIdSet;
         this.metaIdSet = metaIdSet;
+        this.fsVolumeType = fsVolumeType;
     }
 
     public static FindDataVolumeCriteria create(final Meta meta) {
@@ -96,4 +103,18 @@ public class FindDataVolumeCriteria extends BaseCriteria {
         }
         return volumeIdSet;
     }
+
+    public FsVolumeType getFsVolumeType() {
+        return fsVolumeType;
+    }
+
+    @Override
+    public String toString() {
+        return "FindDataVolumeCriteria{" +
+               "volumeIdSet(size)=" + NullSafe.get(volumeIdSet, Selection::size) +
+               ", metaIdSet(size)=" + NullSafe.get(metaIdSet, Selection::size) +
+               ", fsVolumeType=" + fsVolumeType +
+               '}';
+    }
 }
+

@@ -21,6 +21,8 @@ import stroom.aws.s3.shared.S3Location;
 import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FindDataVolumeCriteria;
 import stroom.data.store.impl.fs.shared.FsVolume;
+import stroom.data.store.impl.fs.shared.FsVolumeType;
+import stroom.data.store.impl.fs.shared.OrphanMetaTracker;
 import stroom.data.store.impl.fs.shared.S3LocationDataVolume;
 import stroom.meta.shared.SimpleMeta;
 import stroom.util.shared.ResultPage;
@@ -35,9 +37,17 @@ public interface DataVolumeService {
 
     DataVolume findDataVolume(long metaId);
 
-    Set<S3Location> findS3Locations(SimpleMeta meta, DataVolume dataVolume);
+    Set<S3Location> findS3Locations(DataVolume dataVolume);
 
     List<DataVolume> findDataVolumes(Collection<Long> metaIds);
+
+    /// Finds data volumes of the supplied type that do not have an S3 location, up to the supplied limit.
+    List<DataVolume> findDataVolumesMissingS3Locations(FsVolumeType volumeType, int limit);
+
+    /// Finds data volumes of the supplied type after the supplied meta ID that do not have an S3 location.
+    List<DataVolume> findDataVolumesMissingS3Locations(FsVolumeType volumeType,
+                                                       long minMetaId,
+                                                       int limit);
 
     DataVolume createDataVolume(long metaId, FsVolume volume);
 
@@ -54,5 +64,5 @@ public interface DataVolumeService {
                                                     Set<S3Location> s3Locations,
                                                     boolean validateLocationsAgainstVolume);
 
-    long getOrphanedMetaTrackerValue();
+    List<OrphanMetaTracker> getOrphanedMetaTrackerValues();
 }

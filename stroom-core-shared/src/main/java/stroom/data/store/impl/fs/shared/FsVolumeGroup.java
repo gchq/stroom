@@ -24,6 +24,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.NonNull;
 
 import java.util.Objects;
 
@@ -59,7 +60,7 @@ public class FsVolumeGroup implements HasAuditInfoGetters, HasIntegerId {
         this.createUser = createUser;
         this.updateTimeMs = updateTimeMs;
         this.updateUser = updateUser;
-        this.name = name;
+        this.name = Objects.requireNonNull(name);
     }
 
     @Override
@@ -91,6 +92,7 @@ public class FsVolumeGroup implements HasAuditInfoGetters, HasIntegerId {
         return updateUser;
     }
 
+    @NonNull
     public String getName() {
         return name;
     }
