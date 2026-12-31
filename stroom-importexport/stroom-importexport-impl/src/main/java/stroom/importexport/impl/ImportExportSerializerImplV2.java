@@ -63,6 +63,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
@@ -161,6 +162,11 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
      * Name of .gitkeep file so directories get created in GIT
      */
     private static final String GIT_KEEP_FILENAME = ".gitkeep";
+
+    /**
+     * The longest file name that common file systems allow
+     */
+    private static final int MAX_FILE_NAME_BYTES = 255;
 
     /**
      * Defines the directory that path assets are stored in
@@ -799,10 +805,12 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
      * @param importExportDocument    Where to put any assets found.
      * @param pathAssetsRootDirectory The root directory to look for path assets. Doesn't need to exist -
      *                                if it doesn't exist then there are no assets so no problem.
+     * @param logIndent               The indent for log messages.
+     * @throws IOException If the directory can't be read.
      */
-    private void importPathAssetsFromDisk(final ImportExportDocument importExportDocument,
-                                          final Path pathAssetsRootDirectory,
-                                          final String logIndent) throws IOException {
+    void importPathAssetsFromDisk(final ImportExportDocument importExportDocument,
+                                  final Path pathAssetsRootDirectory,
+                                  final String logIndent) throws IOException {
 
         if (pathAssetsRootDirectory.toFile().exists()) {
             Files.walkFileTree(pathAssetsRootDirectory, new SimpleFileVisitor<>() {
@@ -812,8 +820,9 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                     LOGGER.info("{}Found path asset '{}' with relative path '{}'",
                             logIndent, file, pathAssetsRootDirectory.relativize(file));
 
-                    if (file.endsWith(GIT_KEEP_FILENAME)) {
-                        // Check for .gitkeep - ignore the file and add the folder as an asset
+                    if (file.endsWith(GIT_KEEP_FILENAME) && attrs.size() == 0) {
+                        // Check for .gitkeep - ignore the file and add the folder as an asset.
+                        // If it has any content then export didn't create it, so it is a normal file.
                         final String key = "/" + pathAssetsRootDirectory.relativize(file.getParent());
                         final ImportExportAsset asset = new ByteArrayImportExportAsset(key, DocDataType.BINARY, null);
                         importExportDocument.addPathAsset(asset);
@@ -1682,7 +1691,7 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
     /// @param currentDocRef The Doc to export.
     /// @param parentDirPath Where to write the assets.
     /// @return The ERROR and FATAL_ERROR messages from the Handler, and one for each
-    /// path asset skipped because its path isn't valid.
+    /// path asset skipped because it can't be written to its path.
     /// @throws IOException if an asset can't be written.
     private List<Message> writeHandlerAssets(final ExportInfo exportInfo,
                                              final ImportExportActionHandler handler,
@@ -1719,13 +1728,16 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                     // assetStream == null => no content, just a directory
                     final Optional<Path> optPathToAsset = resolvePathAsset(
                             pathAssetRoot, asset.getKey(), assetStream == null);
-                    if (optPathToAsset.isEmpty()) {
+                    final Optional<String> optProblem = optPathToAsset.isEmpty()
+                            ? Optional.of("its path isn't valid")
+                            : findPathAssetProblem(pathAssetRoot, optPathToAsset.get(), assetStream == null);
+                    if (optProblem.isPresent()) {
                         // Skip just this asset so that the rest of the document is still exported
-                        LOGGER.error("Not exporting asset '{}' of {} as its path isn't valid",
-                                asset.getKey(), currentDocRef);
+                        LOGGER.error("Not exporting asset '{}' of {} as {}",
+                                asset.getKey(), currentDocRef, optProblem.get());
                         messages.add(new Message(Severity.ERROR,
                                 "The asset '" + asset.getKey() + "' of '" + currentDocRef.getName()
-                                + "' was not exported as its path isn't valid"));
+                                + "' was not exported as " + optProblem.get()));
                         continue;
                     }
                     final Path pathToAsset = optPathToAsset.get();
@@ -1805,6 +1817,35 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
             return Optional.empty();
         }
         return Optional.of(pathToAsset);
+    }
+
+    /// Finds out why a path asset can't be written, given the assets already written.
+    ///
+    /// @param pathAssetRoot The directory that holds the document's path assets.
+    /// @param pathToAsset   Where the asset is to be written, inside that directory.
+    /// @param isFolder      True if the asset is a folder rather than a file.
+    /// @return The reason, to follow "as" in a message, or empty if there is no problem.
+    private static Optional<String> findPathAssetProblem(final Path pathAssetRoot,
+                                                         final Path pathToAsset,
+                                                         final boolean isFolder) {
+        for (final Path name : pathAssetRoot.normalize().relativize(pathToAsset)) {
+            if (name.toString().getBytes(StandardCharsets.UTF_8).length > MAX_FILE_NAME_BYTES) {
+                return Optional.of("its path has a name that is too long");
+            }
+        }
+
+        // Everything above the asset must be a folder
+        boolean isClash = isFolder
+                ? Files.isRegularFile(pathToAsset)
+                : Files.isDirectory(pathToAsset);
+        Path parent = pathToAsset;
+        while (!isClash && !parent.equals(pathAssetRoot.normalize())) {
+            parent = parent.getParent();
+            isClash = Files.isRegularFile(parent);
+        }
+        return isClash
+                ? Optional.of("another asset has the same path or is a file with the path of its folder")
+                : Optional.empty();
     }
 
     /// Turns the Handler's error messages into an exception for the audit event,

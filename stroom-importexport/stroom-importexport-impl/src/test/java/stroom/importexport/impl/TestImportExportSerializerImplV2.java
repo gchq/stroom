@@ -486,6 +486,63 @@ class TestImportExportSerializerImplV2 {
         assertAssetIsSkipped(key, "content");
     }
 
+    /// A path that clashes with another asset, or has too long a name, only loses that one asset.
+    @ParameterizedTest
+    @ValueSource(strings = {"/first.txt/a.txt", "/folder", "/folder/first.txt/a/b.txt"})
+    void testClashingPathAssetIsSkipped(final String key) {
+        givenPathAssets(
+                createAsset("/first.txt", "first"),
+                createAsset("/folder/first.txt", "first"),
+                createAsset(key, "content"),
+                createAsset("/last.txt", "last"));
+
+        assertThat(errorMessages(exportFolder()))
+                .extracting(Message::getMessage)
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .contains(key);
+        assertThat(getAssetDir().resolve("first.txt")).hasContent("first");
+        assertThat(getAssetDir().resolve("folder/first.txt")).hasContent("first");
+        assertThat(getAssetDir().resolve("last.txt")).hasContent("last");
+    }
+
+    /// A folder can't be written where there is already a file.
+    @Test
+    void testFolderAssetClashingWithFileIsSkipped() {
+        assertAssetIsSkipped("/first.txt/", null);
+    }
+
+    /// File systems limit names to 255 bytes, which can be fewer than 255 characters.
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "é"})
+    void testPathAssetWithLongNameIsSkipped(final String character) {
+        final int bytes = character.getBytes(StandardCharsets.UTF_8).length;
+        assertAssetIsSkipped("/css/" + character.repeat(256 / bytes) + "/a.txt", "content");
+    }
+
+    /// An empty .gitkeep file only marks a folder, but one with content is an asset.
+    @Test
+    void testImportGitKeep(@TempDir final Path assetDir) throws IOException {
+        Files.createDirectories(assetDir.resolve("empty"));
+        Files.createFile(assetDir.resolve("empty/.gitkeep"));
+        Files.createDirectories(assetDir.resolve("full"));
+        Files.writeString(assetDir.resolve("full/.gitkeep"), "content");
+
+        final ImportExportDocument document = new ImportExportDocument();
+        createSerializer().importPathAssetsFromDisk(document, assetDir, "");
+
+        final Map<String, String> contents = new HashMap<>();
+        for (final ImportExportAsset asset : document.getPathAssets()) {
+            final byte[] data = asset.getInputData();
+            contents.put(asset.getKey(), data == null
+                    ? null
+                    : new String(data, StandardCharsets.UTF_8));
+        }
+        assertThat(contents)
+                .hasSize(2)
+                .containsEntry("/empty", null)
+                .containsEntry("/full/.gitkeep", "content");
+    }
+
     private void assertAssetIsSkipped(final String key, final String content) {
         givenPathAssets(
                 createAsset("/first.txt", "first"),
