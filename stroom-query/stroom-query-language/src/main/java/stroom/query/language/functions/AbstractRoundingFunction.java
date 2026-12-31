@@ -76,6 +76,13 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
             if (zonePos != NO_ZONE && params[BY_POS] instanceof ValDuration) {
                 throw new IllegalArgumentException(zoneWithDuration());
             }
+            if (zonePos != NO_ZONE && params[0] instanceof final Val constant) {
+                // A constant date or duration beside a time zone is refused now, as it is by the calendar functions.
+                final String refusal = zoneWithoutClock(constant, name);
+                if (refusal != null) {
+                    throw new IllegalArgumentException(refusal);
+                }
+            }
             if (zonePos != NO_ZONE && params[zonePos] instanceof Val) {
                 // A zone that is written is in one of the three forms of a zone.
                 final String refusal = zoneRefusal(zonePos);
@@ -153,6 +160,16 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
     private String zoneWithDuration() {
         return "'" + name + "' reads no clock when it rounds by a duration, so a time zone could never apply. "
                + "Leave the time zone out, or round by a period, as P1D";
+    }
+
+    // Why a time zone can't apply to a value that is rounded: a date and a duration have none. Null if it can.
+    private static String zoneWithoutClock(final Val val, final String name) {
+        if (val instanceof ValDate) {
+            return "A date has no time zone, so '" + name + "' takes none with one. Leave the time zone out";
+        } else if (val instanceof ValDuration) {
+            return "A duration has no time zone, so '" + name + "' takes none with one. Leave the time zone out";
+        }
+        return null;
     }
 
     private Rounder createRounder(final Param originParam) {
@@ -314,12 +331,10 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
                     final ZoneId zoneId = UserTimeZoneUtil.dataZone(zone);
                     if (zoneId == null) {
                         return ValNull.INSTANCE;
-                    } else if (val instanceof ValDate || val instanceof ValDuration) {
-                        return ValErr.create((val instanceof ValDate
-                                ? "A date"
-                                : "A duration")
-                                             + " has no time zone, so '" + name + "' takes none with one. "
-                                             + "Leave the time zone out");
+                    }
+                    final String refusal = zoneWithoutClock(val, name);
+                    if (refusal != null) {
+                        return ValErr.create(refusal);
                     }
                     return rounder.round(val, () -> zoneId);
                 }

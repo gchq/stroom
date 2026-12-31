@@ -98,6 +98,25 @@ class TestRuleTimeZones {
         assertThat(ruleTimeZones.timeZoneOf(rule(UserTimeZone.fromId("")))).isEqualTo(UserTimeZone.utc());
     }
 
+    // A zone that isn't used is asked of at every task of a streaming rule and every read of a schedule, so it is
+    // warned of once
+    @Test
+    void zoneThatIsNotUsedIsWarnedOfOnce() {
+        final UserTimeZone unread = UserTimeZone.fromId("Warned/Once");
+        final UserTimeZone other = UserTimeZone.fromId("Warned/Another");
+
+        assertThat(RuleTimeZones.isFirstWarningOf(unread)).isTrue();
+        assertThat(RuleTimeZones.isFirstWarningOf(unread)).isFalse();
+        assertThat(RuleTimeZones.isFirstWarningOf(UserTimeZone.fromId("Warned/Once"))).isFalse();
+        assertThat(RuleTimeZones.isFirstWarningOf(other)).isTrue();
+
+        // The zone is UTC every time, warned of or not.
+        final UserTimeZone asked = UserTimeZone.fromId("Asked/Twice");
+        assertThat(ruleTimeZones.timeZoneOf(rule(asked))).isEqualTo(UserTimeZone.utc());
+        assertThat(RuleTimeZones.isFirstWarningOf(asked)).isFalse();
+        assertThat(ruleTimeZones.timeZoneOf(rule(asked))).isEqualTo(UserTimeZone.utc());
+    }
+
     private static AnalyticRuleDoc rule(final UserTimeZone timeZone) {
         return AnalyticRuleDoc.builder()
                 .uuid("rule")

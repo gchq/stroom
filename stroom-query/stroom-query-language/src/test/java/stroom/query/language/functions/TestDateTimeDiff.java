@@ -65,6 +65,10 @@ class TestDateTimeDiff {
             // A date is midnight in the time zone.
             "dateTimeDiff('day', date(2024, 7, 3), date(2024, 7, 1))|2",
             "dateTimeDiff('hour', date(2024, 7, 1), datetime('2024-06-30T22:00:00Z'))|1",
+            // The time zone picks the midnights of two dates, so it is taken with them: the day that the clocks
+            // went back had 25 hours in London.
+            "dateTimeDiff('hour', date(2024, 10, 28), date(2024, 10, 27), 'Europe/London')|25",
+            "dateTimeDiff('hour', date(2024, 10, 28), date(2024, 10, 27), 'UTC')|24",
             "dateTimeDiff('nanosecond', datetime('9999-01-01T00:00:00Z'), datetime('0001-01-01T00:00:00Z'))|error "
                 + "The number of "
             + "nanoseconds between them is out of the range of a long"})

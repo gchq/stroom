@@ -162,6 +162,10 @@ class TestDateDiff {
         assertThat(eval("dateDiff('day', " + dates + ", 'UTC')")).isEqualTo(ValLong.create(1));
         assertThat(eval("dateDiff('day', " + dates + ", ${field})", ValString.create("UTC")))
                 .isEqualTo(ValLong.create(1));
+        // The time zone picks the midnights of two dates, so it is taken with them.
+        final String days = "date(2024, 10, 27), date(2024, 10, 28)";
+        assertThat(eval("dateDiff('hour', " + days + ", 'Europe/London')")).isEqualTo(ValLong.create(25));
+        assertThat(eval("dateDiff('hour', " + days + ", 'UTC')")).isEqualTo(ValLong.create(24));
     }
 
     @Test

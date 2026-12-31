@@ -239,7 +239,7 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
                     throw new EntityServiceException("No query is active");
                 }
 
-                final DateTimeSettings dateTimeSettings = searchRequest.getQueryContext().getDateTimeSettings();
+                final DateTimeSettings dateTimeSettings = resultDateTimeSettings(searchRequest, mappedRequest);
                 final List<ResultRequest> resultRequests = mappedRequest
                         .getResultRequests()
                         .stream()
@@ -335,8 +335,7 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
                 throw new EntityServiceException("No query is active");
             }
 
-            final QueryContext queryContext = searchRequest.getQueryContext();
-            final DateTimeSettings dateTimeSettings = queryContext.getDateTimeSettings();
+            final DateTimeSettings dateTimeSettings = resultDateTimeSettings(searchRequest, mappedRequest);
             final List<ResultRequest> resultRequests = mappedRequest
                     .getResultRequests()
                     .stream()
@@ -367,6 +366,22 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
             LOGGER.debug(e::getMessage, e);
             throw e;
         }
+    }
+
+    /// Gets the settings that the results of a query are written with, as in a download and in the list of a
+    /// column's values. They are those of the compiled request, which hold the zone of the query's timezone clause
+    /// where it has one, so that what is written agrees with the table of the same search.
+    ///
+    /// @param searchRequest The request as it was sent, with the settings of the user.
+    /// @param mappedRequest The request that the query was compiled into.
+    /// @return The settings of the compiled request, or those that were sent if it has none, which may be null.
+    static DateTimeSettings resultDateTimeSettings(final QuerySearchRequest searchRequest,
+                                                   final SearchRequest mappedRequest) {
+        final DateTimeSettings mapped = NullSafe.get(mappedRequest, SearchRequest::getDateTimeSettings);
+        if (mapped != null) {
+            return mapped;
+        }
+        return NullSafe.get(searchRequest, QuerySearchRequest::getQueryContext, QueryContext::getDateTimeSettings);
     }
 
     private String getResultsFilename(final DownloadQueryResultsRequest request) {

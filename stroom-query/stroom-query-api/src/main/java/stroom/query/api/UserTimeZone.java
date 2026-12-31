@@ -48,7 +48,8 @@ public final class UserTimeZone {
     @JsonProperty
     private final Use use;
 
-    @Schema(description = "The id of the time zone, which is that of a place in the tz database, spelled exactly",
+    @Schema(description = "The id of the time zone, spelled exactly, which is that of a place in the tz database, "
+                          + "as Europe/London, or an offset from UTC, as +05:30",
             example = "Europe/London")
     @JsonProperty
     private final String id;

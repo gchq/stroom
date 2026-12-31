@@ -127,16 +127,26 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
         return analytic.viewDoc().getPipeline();
     }
 
-    private Optional<AnalyticFieldListConsumer> createEventConsumer(final StreamingAnalytic analytic) {
-        // The cached request is in the zone of the rule, or in the one that the text of its query sets, neither of
-        // which is a user's. It is given the time now, as it was compiled before this task.
+    /// Makes the request of a task of a streaming rule from the one that was compiled and cached. The cached
+    /// request is in the zone of the rule, or in the one that the text of its query sets, neither of which is a
+    /// user's, and that zone is kept. It is given the time now, as it was compiled before this task.
+    ///
+    /// @param analytic      The streaming rule, with the request that was compiled from its query.
+    /// @param ruleTimeZones Gives the zone of the rule, for a compiled request that has no settings.
+    /// @return The request of the task, in the zone that was compiled, with the time now in place of the time that it
+    ///         was compiled at.
+    static SearchRequest taskRequest(final StreamingAnalytic analytic, final RuleTimeZones ruleTimeZones) {
         final DateTimeSettings compiled = analytic.searchRequest().getDateTimeSettings();
-        final SearchRequest searchRequest = analytic.searchRequest()
+        return analytic.searchRequest()
                 .copy()
                 .dateTimeSettings(compiled == null
                         ? ruleTimeZones.dateTimeSettingsOf(analytic.analyticRuleDoc(), null)
                         : compiled.copy().referenceTime(null).build())
                 .build();
+    }
+
+    private Optional<AnalyticFieldListConsumer> createEventConsumer(final StreamingAnalytic analytic) {
+        final SearchRequest searchRequest = taskRequest(analytic, ruleTimeZones);
         // A streaming rule never finishes to report what is left out as errors, so they are logged as they happen.
         final ExpressionContext expressionContext = expressionContextFactory
                 .createContext(searchRequest)

@@ -498,9 +498,17 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
         return errorFeedName;
     }
 
-    private MappedRequestBundle buildMappedSearchRequest(final AnalyticRuleDoc analytic,
-                                                         final Instant effectiveExecutionTime,
-                                                         final TimeRange timeRange) {
+    /// Compiles the query of a rule for a run, in the time zone of the rule, or in the one that the text of its
+    /// query sets.
+    ///
+    /// @param analytic               The rule.
+    /// @param effectiveExecutionTime The time that the run is for, which is the time now of its query.
+    /// @param timeRange              The time range of the search.
+    /// @return The compiled request, the request that it was compiled from, and the context that what is made of
+    ///         its results is compiled in, which has the zone of the compiled request.
+    MappedRequestBundle buildMappedSearchRequest(final AnalyticRuleDoc analytic,
+                                                 final Instant effectiveExecutionTime,
+                                                 final TimeRange timeRange) {
         final SearchRequestSource searchRequestSource = SearchRequestSource
                 .builder()
                 .sourceType(SourceType.SCHEDULED_QUERY_ANALYTIC)
@@ -690,9 +698,14 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
         return raised;
     }
 
-    private record MappedRequestBundle(SearchRequest mappedRequest,
-                                       SearchRequest sampleRequest,
-                                       ExpressionContext expressionContext) {
+    /// The compiled query of a rule for a run.
+    ///
+    /// @param mappedRequest     The request that the query was compiled into.
+    /// @param sampleRequest     The request that it was compiled from.
+    /// @param expressionContext The context that what is made of its results is compiled in.
+    record MappedRequestBundle(SearchRequest mappedRequest,
+                               SearchRequest sampleRequest,
+                               ExpressionContext expressionContext) {
 
     }
 }

@@ -1302,6 +1302,7 @@ class stroom.query.api.UserTimeZone - public java.lang.Integer stroom.query.api.
 class stroom.query.api.UserTimeZone - public java.lang.Integer stroom.query.api.UserTimeZone.getOffsetMinutes()
 class stroom.query.api.UserTimeZone - public java.lang.String stroom.query.api.UserTimeZone.getId()
 class stroom.query.api.UserTimeZone - public java.lang.String stroom.query.api.UserTimeZone.toString()
+class stroom.query.api.UserTimeZone - public static boolean stroom.query.api.UserTimeZone.isPlaceId(java.lang.String)
 class stroom.query.api.UserTimeZone - public static stroom.query.api.UserTimeZone stroom.query.api.UserTimeZone.fromId(java.lang.String)
 class stroom.query.api.UserTimeZone - public static stroom.query.api.UserTimeZone stroom.query.api.UserTimeZone.fromOffset(int,int)
 class stroom.query.api.UserTimeZone - public static stroom.query.api.UserTimeZone stroom.query.api.UserTimeZone.local()

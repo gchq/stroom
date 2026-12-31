@@ -72,7 +72,8 @@ public class AnalyticSettings extends Component {
                 + "its schedule is read in it, and the dates in its detections' values are written in it "
                 + "(the time of a detection stays UTC). "
                 + "With none set the rule runs in UTC. It never runs in the time zone of a user's "
-                + "preferences. A timezone clause in its query comes before this.");
+                + "preferences. A timezone clause in its query sets the time zone of the query, "
+                + "and of what is written from it, while its cron schedule is still read in this one.");
         timeZone.setOnChange(() -> onChange.run());
     }
 

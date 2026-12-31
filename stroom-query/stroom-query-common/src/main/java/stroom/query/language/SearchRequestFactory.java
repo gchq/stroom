@@ -400,6 +400,9 @@ public class SearchRequestFactory {
                     queryBuilder.nativeQuery(in.getQuery().getNativeQuery());
                 }
 
+                // A clause that is out of its place is said to be so before the spelling of its zone is read.
+                checkClauseOrder(queryContext.clause());
+
                 // The zone that the query sets is needed before anything in it reads a clock or a calendar.
                 readTimezone(queryContext.clause(), in.getDateTimeSettings());
 
@@ -826,7 +829,8 @@ public class SearchRequestFactory {
             final DateTimeSettings base = requestSettings != null
                     ? requestSettings
                     : expressionContext.getDateTimeSettings();
-            // The zone is held in its one spelling, which is read back as the same zone.
+            // The zone is held in its one spelling, which is read back as the same zone. An offset is held as an id
+            // too, as +05:30.
             final String written = ZoneReader.write(reading.value());
             zonedDateTimeSettings = new DateTimeSettings(
                     base.getDateTimePattern(),

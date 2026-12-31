@@ -29,6 +29,8 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 import java.time.ZoneId;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /// The time zone that an analytic rule or report runs in: the one set on it, or else UTC. It is never the preference
 /// of a user, as nobody is present when a rule or a report runs, so one with no zone set runs, and writes, in UTC,
@@ -40,6 +42,10 @@ import java.time.ZoneId;
 public class RuleTimeZones {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RuleTimeZones.class);
+    // The zones that have been warned of, so that each is warned of once and not for every task of a streaming rule
+    // and every read of a schedule.
+    private static final Set<UserTimeZone> WARNED_ZONES = ConcurrentHashMap.newKeySet();
+    private static final int MAX_WARNED_ZONES = 100;
 
     /// Creates the time zones of rules and reports.
     @Inject
@@ -72,21 +78,37 @@ public class RuleTimeZones {
     /// A zone that the server can use the same on every node.
     ///
     /// @param timeZone A time zone, or null.
-    /// @return The time zone, or UTC where it is null, `Local`, or can't be used, which is logged as a warning.
+    /// @return The time zone, or UTC where it is null, `Local`, or can't be used, which is logged as a warning, once
+    ///         for each such zone.
     static UserTimeZone usable(final UserTimeZone timeZone) {
         if (timeZone == null || timeZone.getUse() == null) {
             return UserTimeZone.utc();
         } else if (UserTimeZone.Use.LOCAL.equals(timeZone.getUse())) {
-            LOGGER.warn("A rule or report has the time zone Local, which means nothing on a server, so UTC is used");
+            if (isFirstWarningOf(timeZone)) {
+                LOGGER.warn("A rule or report has the time zone Local, which means nothing on a server, so UTC is "
+                            + "used");
+            }
             return UserTimeZone.utc();
         }
         try {
             UserTimeZoneUtil.getZoneId(timeZone, null);
             return timeZone;
         } catch (final RuntimeException e) {
-            LOGGER.warn(() -> LogUtil.message("The time zone {} of a rule or report can't be used, so UTC is used: {}",
-                    timeZone, LogUtil.exceptionMessage(e)));
+            if (isFirstWarningOf(timeZone)) {
+                LOGGER.warn(() -> LogUtil.message(
+                        "The time zone {} of a rule or report can't be used, so UTC is used: {}",
+                        timeZone, LogUtil.exceptionMessage(e)));
+            }
             return UserTimeZone.utc();
         }
+    }
+
+    /// Tells whether a zone that isn't used is yet to be warned of, and notes that it now has been. A limited number
+    /// of zones is noted, so that what is noted can't grow without end, and a zone beyond it is not warned of.
+    ///
+    /// @param timeZone The time zone that isn't used.
+    /// @return True the first time that it is asked of the zone, and false after.
+    static boolean isFirstWarningOf(final UserTimeZone timeZone) {
+        return WARNED_ZONES.size() < MAX_WARNED_ZONES && WARNED_ZONES.add(timeZone);
     }
 }

@@ -75,7 +75,8 @@ public class ReportSettingsTab extends Component {
                 "Time zone that this report runs in. Its query's dates, day() and periods are read in it, "
                 + "its schedule is read in it, and the dates in its file, its file's name and its email "
                 + "are written in it. With none set the report runs in UTC. It never runs in the time "
-                + "zone of a user's preferences. A timezone clause in its query comes before this.");
+                + "zone of a user's preferences. A timezone clause in its query sets the time zone of the query, "
+                + "and of what is written from it, while its cron schedule is still read in this one.");
         timeZone.setOnChange(() -> onChange.run());
     }
 

@@ -223,6 +223,19 @@ class TestSearchRequestFactoryTimezone {
                 "The query already has a timezone clause, and has one time zone");
     }
 
+    // A clause that is out of its place is said to be so, whatever its zone, as its place is the first thing to
+    // put right
+    @Test
+    void placeOfTheClauseIsCheckedBeforeTheSpellingOfItsZone() {
+        final String place = "A timezone clause is written after from and the join lines, and before where";
+        assertRefused("from events where Name = 'a' timezone 'GMT' select Name", place);
+        assertRefused("from events select Name timezone 'Mars/Base'", place);
+        assertRefused("from events where Name = 'a' timezone param('tz') select Name", place,
+                new Param("tz", "GMT"));
+        assertRefused("from events timezone 'GMT' timezone 'Europe/London' select Name",
+                "The query already has a timezone clause, and has one time zone");
+    }
+
     @Test
     void bracketedQueryHasNoClauseOfItsOwn() {
         final String message = "A bracketed query can't have a timezone clause, as one time zone holds for the whole "

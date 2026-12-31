@@ -72,6 +72,12 @@ class DateDiff extends AbstractCalendarFunction {
         return 3;
     }
 
+    // A date is its midnight in the time zone, so the zone picks the instants that are counted between.
+    @Override
+    boolean zoneAppliesToDates() {
+        return true;
+    }
+
     @Override
     void checkConstant(final int pos, final Val val) {
         if (pos == 0) {

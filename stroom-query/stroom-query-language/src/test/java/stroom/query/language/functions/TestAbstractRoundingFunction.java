@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -344,14 +345,41 @@ class TestAbstractRoundingFunction {
         assertThat(eval("floor(datetime('2024-05-15T10:20:00Z'), P1D, 'America/New_York')", Map.of(),
                 ValNull.INSTANCE))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
-        // A date has no time zone, so a zone from a field is an error beside one.
-        assertThat(eval("floor(date('2024-05-15'), P1M, ${field})", Map.of(), ValString.create("UTC")).toString())
-                .contains("A date has no time zone");
-        assertThat(eval("floor(26h, P1D, ${field})", Map.of(), ValString.create("UTC")).toString())
-                .contains("A duration has no time zone");
+        // A date has no time zone, so a zone is an error beside one that is in a field.
+        assertThat(eval("floor(${field}, P1M, 'UTC')", Map.of(), ValDate.create(LocalDate.of(2024, 5, 15)))
+                .toString())
+                .contains("A date has no time zone, so 'floor' takes none with one");
+        assertThat(eval("floor(${field}, P1D, 'UTC')", Map.of(), ValDuration.create(Duration.ofHours(26)))
+                .toString())
+                .contains("A duration has no time zone, so 'floor' takes none with one");
         // A null time zone gives null, as a function given a null does.
         assertThat(eval(expression, Map.of(), ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
         assertThat(eval(expression, Map.of(), ValErr.create("bad"))).isEqualTo(ValErr.create("bad"));
+    }
+
+    // A zone beside a constant date or duration is refused when the expression is compiled, as getYear() refuses it,
+    // whether the zone is a constant or is worked out for each row.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "floor(date('2024-05-15'), P1M, 'UTC')|A date has no time zone, so 'floor' takes none with one",
+            "ceiling(date('2024-05-15'), P1M, 'Europe/London')|A date has no time zone, so 'ceiling' takes none",
+            "round(date('2024-05-15'), P1M, date('2024-01-01'), 'UTC')|A date has no time zone, so 'round' takes",
+            "floor(date('2024-05-15'), P1M, ${field})|A date has no time zone, so 'floor' takes none with one",
+            "floor(26h, P1D, 'UTC')|A duration has no time zone, so 'floor' takes none with one",
+            "floor(26h, P1D, ${field})|A duration has no time zone, so 'floor' takes none with one"})
+    void zoneBesideAConstantDateOrDurationIsRefusedAtCompile(final String expression, final String message) {
+        assertThatThrownBy(() -> parse(expression))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
+    }
+
+    // A constant datetime that is rounded by a period takes a zone, and a date with no zone is not refused.
+    @Test
+    void zoneBesideAConstantDatetimeIsTaken() throws ParseException {
+        assertThat(eval("floor(datetime('2024-05-15T10:20:00Z'), P1D, 'America/New_York')", Map.of(),
+                ValNull.INSTANCE))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
+        assertThat(eval("floor(date('2024-05-15'), P1M)", Map.of(), ValNull.INSTANCE).type().isError()).isFalse();
     }
 
     @Test

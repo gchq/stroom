@@ -1014,7 +1014,7 @@ content can change its meaning, so the branch isn't run against real content unt
      selected and picked from but not used in `where`, which says to use `filter`. Built in three commits: 7d-1
      the setting, the index, extraction and dynamic indexing; 7d-2 Elasticsearch's many values; 7d-3 its JSON.
    - **How 7d-1 was built**, 2026-12-17: an index field's `manyValues` is held in `index_field.many_values`
-     (`V08_00_00_015`, after master's index migrations) and in its JSON only when true, so exported content is as
+     (`V08_00_00_035`, after master's index migrations) and in its JSON only when true, so exported content is as
      it was; the query field carries it, and a field with it is compiled as a list. The index reads all of a
      document's stored values of such a field, in both Lucene versions, and extraction gathers every value of it,
      whether the field's own definition or the index's says so, which covers dynamic extraction; such a field is
@@ -1547,11 +1547,34 @@ The stages:
       its tabs show it (`write().getTimeZone()`), through `QueryEditorController` and the Query tab controllers of
       `AnalyticRuleEditor` and `ReportEditor`. `TimeZoneBox.leaveLocalOut` replaces `offerRunAsUser`: the box of a
       rule and of a report offers UTC, Id and Offset, and no zone is shown as UTC and kept as none. Their stories
-      expect `UTC`, and were not run in this stage. The picker of a column's values in the editor of a rule
+      expect `UTC`, and are run with the UI gate of stage 24. The picker of a column's values in the editor of a rule
       (`FieldValuePickerController`) still sends the settings of the user.
     - As built: no case row was marked for this stage and no example of the guide was due at it, so the rows of
       `expressions.md` under "Time zones" are new. The example of the clause in the guide is in a plain fence, as
       it uses `startOfDay()` (15).
+    - As built, after the review: a download and the list of a column's values are written with the settings of
+      the compiled request (`QueryServiceImpl.resultDateTimeSettings`), so they are in the zone of a clause as the
+      table is. The place of a clause is checked before the spelling of its zone is read. An offset of a clause is
+      held as an id, as `+05:30`, and the schema text of `UserTimeZone` says so. `RuleTimeZones` warns once for
+      each zone that it doesn't use. A zone beside a constant date or duration that is rounded is refused when
+      the query is compiled, as the calendar functions refuse it, whether the zone is a constant or not.
+      `dateTimeDiff()` and `dateDiff()` take a zone with two dates, as each makes a date its midnight in the zone,
+      which is the exception of the rules, where the zone picks the instant; both go in stage 16.
+    - As built, after the review: the query of a rule or a report whose zone is Local, or is an id that is not
+      in one of the three forms, is run in its editor in UTC, as its run is, and the messages of the search say so
+      as a warning (`QueryModel.isWrittenZone`). The client has no tz database, so an id in the form of a place
+      that the database hasn't is still refused in the editor, by the server. The help of the Time Zone box of a
+      rule and of a report says that a clause sets the zone of the query and of what is written from it, while
+      the cron schedule is read in the zone of the box.
+    - As built, after the review: the tests of rules and reports compile the text of a query
+      (`RuleZoneTestFactory`): a clause before the zone of a rule, and UTC with none under another zone of the
+      server (`TestAnalyticRuleSearchRequestHelper`); the context of the bundle of a scheduled run
+      (`TestScheduledQueryAnalyticExecutable`, with `buildMappedSearchRequest` and its bundle opened to the
+      package); the request of a task of a streaming rule, which keeps the compiled zone and is given the time now
+      (`TestStreamingAnalyticProcessorTaskDecorator`, with `taskRequest` taken out as a static method); and a run
+      of a report, whose search, file name and email are in the zone (`TestReportExecutor`).
+    - Gate left open: the GWT compile and the workbench stories of the rule and report editors (expecting `UTC`,
+      with the leak check) were not run in this stage. They are run with the UI gate of stage 24.
     - Stays broken: saved zones in old spellings are refused (22). What a rule with a zone set writes is still in
       UTC (20b). The preference of a user that holds an id that isn't a place, as `GMT`, refuses that user's
       searches, with the hint, until stage 22 rewrites it or the user picks again.
@@ -1764,7 +1787,8 @@ The stages:
     - Main files: `CC/query/client/component/SavedQueryProblems*`, `TermEditor`, `TimeRangePicker`,
       `ColumnFilterEditor*`, `ConditionalFormattingRulesController`, the editors' controllers, and their stories.
     - Tests: `TestSavedQueryProblemRows`; a test for each editor that an old document is upgraded before it is
-      shown; the stories, with screenshots before and after.
+      shown; the stories, with screenshots before and after. The GWT compile and the stories of the rule and
+      report editors that stage 14 left, which expect `UTC`, are run here, with the leak check.
     - Stays broken: nothing. After this stage, and not before, the branch can be run against real content.
 
 25. **Help, the guide, the final sweep.**
