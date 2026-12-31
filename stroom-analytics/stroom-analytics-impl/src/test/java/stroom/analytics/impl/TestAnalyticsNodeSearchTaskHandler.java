@@ -206,7 +206,7 @@ class TestAnalyticsNodeSearchTaskHandler {
         assertThatThrownBy(() -> AnalyticsNodeSearchTaskHandler.createExpression(expression, settings.copy()
                 .timeZone(UserTimeZone.builder().use(Use.ID).id("Mars/Base").build())
                 .build()))
-                .hasMessageContaining("Unknown time zone 'Mars/Base'");
+                .hasMessageContaining("'Mars/Base' is not a time zone that is known");
         // A name is not a date.
         final ExpressionOperator name = ExpressionOperator.builder()
                 .addTerm(AnalyticFields.NAME, Condition.EQUALS, "day()")

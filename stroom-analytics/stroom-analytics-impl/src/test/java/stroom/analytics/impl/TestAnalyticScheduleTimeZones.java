@@ -17,10 +17,9 @@
 package stroom.analytics.impl;
 
 import stroom.analytics.shared.AnalyticRuleDoc;
+import stroom.analytics.shared.ReportDoc;
 import stroom.docref.DocRef;
-import stroom.security.api.SecurityContext;
-import stroom.security.shared.FindUserContext;
-import stroom.security.user.api.UserRefLookup;
+import stroom.query.api.UserTimeZone;
 import stroom.util.shared.UserRef;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -28,82 +27,66 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.time.ZoneId;
-import java.util.Optional;
-import java.util.function.Supplier;
+import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestAnalyticScheduleTimeZones {
 
     private static final DocRef RULE_REF = new DocRef(AnalyticRuleDoc.TYPE, "rule", "rule");
-    private static final AnalyticRuleDoc RULE = AnalyticRuleDoc.builder().uuid("rule").name("rule").build();
-    private static final UserRef ME = UserRef.builder().uuid("me").build();
+    private static final DocRef PLAIN_RULE_REF = new DocRef(AnalyticRuleDoc.TYPE, "plain", "plain");
+    private static final DocRef REPORT_REF = new DocRef(ReportDoc.TYPE, "report", "report");
+    private static final DocRef LOST_REF = new DocRef(AnalyticRuleDoc.TYPE, "lost", "lost");
+    private static final AnalyticRuleDoc RULE = AnalyticRuleDoc.builder()
+            .uuid("rule")
+            .name("rule")
+            .timeZone(UserTimeZone.fromId("Europe/London"))
+            .build();
+    private static final AnalyticRuleDoc PLAIN_RULE = AnalyticRuleDoc.builder().uuid("plain").name("plain").build();
+    private static final ReportDoc REPORT = ReportDoc.builder()
+            .uuid("report")
+            .name("report")
+            .timeZone(UserTimeZone.fromId("Asia/Tokyo"))
+            .build();
     private static final UserRef OTHER = UserRef.builder().uuid("other").build();
-    private static final ZoneId MINE = ZoneId.of("Europe/London");
-    private static final ZoneId THEIRS = ZoneId.of("Asia/Tokyo");
 
-    private SecurityContext securityContext;
-    private UserRefLookup userRefLookup;
     private AnalyticScheduleTimeZones scheduleTimeZones;
 
     @BeforeEach
-    @SuppressWarnings("unchecked")
     void setUp() {
         final AnalyticRuleStore analyticRuleStore = Mockito.mock(AnalyticRuleStore.class);
         Mockito.when(analyticRuleStore.readDocument(RULE_REF)).thenReturn(RULE);
-        securityContext = Mockito.mock(SecurityContext.class);
-        Mockito.when(securityContext.getUserRef()).thenReturn(ME);
-        // As another user, the rule's zone is theirs
-        final boolean[] asOther = new boolean[1];
-        Mockito.when(securityContext.asUserResult(Mockito.eq(OTHER), Mockito.any(Supplier.class)))
-                .thenAnswer(invocation -> {
-                    asOther[0] = true;
-                    try {
-                        return ((Supplier<Object>) invocation.getArgument(1)).get();
-                    } finally {
-                        asOther[0] = false;
-                    }
-                });
-        final RuleTimeZones ruleTimeZones = Mockito.mock(RuleTimeZones.class);
-        Mockito.when(ruleTimeZones.zoneIdOf(RULE)).thenAnswer(invocation -> asOther[0]
-                ? THEIRS
-                : MINE);
-        userRefLookup = Mockito.mock(UserRefLookup.class);
+        Mockito.when(analyticRuleStore.readDocument(PLAIN_RULE_REF)).thenReturn(PLAIN_RULE);
+        Mockito.when(analyticRuleStore.readDocument(LOST_REF)).thenThrow(new IllegalStateException("No permission"));
+        final ReportStore reportStore = Mockito.mock(ReportStore.class);
+        Mockito.when(reportStore.readDocument(REPORT_REF)).thenReturn(REPORT);
         scheduleTimeZones = new AnalyticScheduleTimeZones(
                 () -> analyticRuleStore,
-                () -> Mockito.mock(ReportStore.class),
-                ruleTimeZones,
-                securityContext,
-                () -> userRefLookup);
+                () -> reportStore,
+                new RuleTimeZones());
+    }
+
+    // A schedule is in the zone of its rule or report, whoever it runs as, as the zone is never a user's
+    @Test
+    void scheduleIsInTheZoneOfItsRuleOrReport() {
+        assertThat(scheduleTimeZones.zoneIdOf(RULE_REF, null)).isEqualTo(ZoneId.of("Europe/London"));
+        assertThat(scheduleTimeZones.zoneIdOf(RULE_REF, OTHER)).isEqualTo(ZoneId.of("Europe/London"));
+        assertThat(scheduleTimeZones.zoneIdOf(REPORT_REF, OTHER)).isEqualTo(ZoneId.of("Asia/Tokyo"));
     }
 
     @Test
-    void scheduleOfNoUserIsInTheCurrentUsersZone() {
-        assertThat(scheduleTimeZones.zoneIdOf(RULE_REF, null)).isEqualTo(MINE);
-        assertThat(scheduleTimeZones.zoneIdOf(RULE_REF, ME)).isEqualTo(MINE);
-    }
-
-    // A user that the current user may run a schedule as is run as, as saving the schedule allows it
-    @Test
-    void scheduleOfAUserThatMayBeRunAsIsInTheirZone() {
-        Mockito.when(userRefLookup.getByUuid("other", FindUserContext.RUN_AS)).thenReturn(Optional.of(OTHER));
-
-        assertThat(scheduleTimeZones.zoneIdOf(RULE_REF, OTHER)).isEqualTo(THEIRS);
-    }
-
-    // No one can run as another user, nor learn their zone, by asking for a schedule's times
-    @Test
-    @SuppressWarnings("unchecked")
-    void userThatMayNotBeRunAsIsNot() {
-        Mockito.when(userRefLookup.getByUuid("other", FindUserContext.RUN_AS)).thenReturn(Optional.empty());
-
-        assertThat(scheduleTimeZones.zoneIdOf(RULE_REF, OTHER)).isEqualTo(MINE);
-        Mockito.verify(securityContext, Mockito.never())
-                .asUserResult(Mockito.any(UserRef.class), Mockito.any(Supplier.class));
+    void scheduleOfARuleWithNoZoneIsInUtc() {
+        assertThat(scheduleTimeZones.zoneIdOf(PLAIN_RULE_REF, null)).isEqualTo(ZoneOffset.UTC);
+        assertThat(scheduleTimeZones.zoneIdOf(PLAIN_RULE_REF, OTHER)).isEqualTo(ZoneOffset.UTC);
     }
 
     @Test
     void documentThatIsntARuleOrReportHasNoZone() {
         assertThat(scheduleTimeZones.zoneIdOf(new DocRef("Feed", "f", "f"), null)).isNull();
+    }
+
+    @Test
+    void ruleThatCantBeReadHasNoZone() {
+        assertThat(scheduleTimeZones.zoneIdOf(LOST_REF, null)).isNull();
     }
 }

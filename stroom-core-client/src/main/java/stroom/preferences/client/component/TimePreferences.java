@@ -105,8 +105,11 @@ public class TimePreferences extends Component {
         timeZoneUse.addItem(Use.ID);
         timeZoneUse.addItem(Use.OFFSET);
 
+        // Only the ids of places are offered, as a time zone is given by no other.
         for (final String tz : MomentJs.getTimeZoneIds()) {
-            timeZoneId.addItem(tz);
+            if (UserTimeZone.isPlaceId(tz)) {
+                timeZoneId.addItem(tz);
+            }
         }
 
         timeZoneOffsetHours.setValue(0);

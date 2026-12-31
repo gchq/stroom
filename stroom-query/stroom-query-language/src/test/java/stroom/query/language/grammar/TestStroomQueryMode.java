@@ -100,6 +100,23 @@ class TestStroomQueryMode {
     }
 
     /// The literals are tried in the order that gives the lexer's longest match.
+    // The word of the timezone clause is coloured as a keyword only before its zone, as text or param(, so a field
+    // of the name is coloured as a name.
+    @Test
+    void timezoneIsAKeywordOnlyBeforeItsZone() {
+        assertThat(words("CONTEXT_WORDS")).contains("timezone");
+        assertThat(mode).contains(
+                "anyCase(\"timezone\") + \"(?=\\\\s*[\\\"']|\\\\s+\" + anyCase(\"param\") + \"\\\\s*\\\\()\"");
+        final Pattern zoneAfter = Pattern.compile("(?i)timezone(?=\\s*[\"']|\\s+param\\s*\\()");
+        for (final String text : new String[]{"timezone 'Europe/London'", "timezone \"UTC\"", "TIMEZONE param('tz')",
+                "timezone\n  'UTC'", "timezone param ('tz')"}) {
+            assertThat(zoneAfter.matcher(text).lookingAt()).as(text).isTrue();
+        }
+        for (final String text : new String[]{"timezone = 'UTC'", "timezone, Name", "timezone", "timezone params"}) {
+            assertThat(zoneAfter.matcher(text).lookingAt()).as(text).isFalse();
+        }
+    }
+
     @Test
     void literalsAreTriedInTheLexersOrder() {
         assertThat(literals).extracting(Literal::name)

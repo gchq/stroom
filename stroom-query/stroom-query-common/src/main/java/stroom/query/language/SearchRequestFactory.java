@@ -18,6 +18,7 @@ package stroom.query.language;
 
 import stroom.docref.DocRef;
 import stroom.query.api.Column;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.Expansion;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.GroupSelection;
@@ -37,6 +38,7 @@ import stroom.query.api.Sort.SortNulls;
 import stroom.query.api.SpecialColumns;
 import stroom.query.api.TableSettings;
 import stroom.query.api.TimeRange;
+import stroom.query.api.UserTimeZone;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
@@ -77,6 +79,7 @@ import stroom.query.language.grammar.StroomQLParser.LimitClauseContext;
 import stroom.query.language.grammar.StroomQLParser.NameSourceContext;
 import stroom.query.language.grammar.StroomQLParser.NullsOptionContext;
 import stroom.query.language.grammar.StroomQLParser.ParamSourceContext;
+import stroom.query.language.grammar.StroomQLParser.ParamZoneContext;
 import stroom.query.language.grammar.StroomQLParser.QualifiedNameContext;
 import stroom.query.language.grammar.StroomQLParser.QueryContext;
 import stroom.query.language.grammar.StroomQLParser.SelectClauseContext;
@@ -88,11 +91,15 @@ import stroom.query.language.grammar.StroomQLParser.SortOptionContext;
 import stroom.query.language.grammar.StroomQLParser.SourceContext;
 import stroom.query.language.grammar.StroomQLParser.SqlClauseContext;
 import stroom.query.language.grammar.StroomQLParser.TextSourceContext;
+import stroom.query.language.grammar.StroomQLParser.TextZoneContext;
+import stroom.query.language.grammar.StroomQLParser.TimezoneClauseContext;
 import stroom.query.language.grammar.StroomQLParser.WhereClauseContext;
 import stroom.query.language.grammar.StroomQLParser.WindowClauseContext;
 import stroom.query.language.grammar.StroomQLParser.WindowPartContext;
 import stroom.query.language.token.StructureBuilder;
 import stroom.query.language.token.Tokeniser;
+import stroom.query.language.types.TextReading;
+import stroom.query.language.types.ZoneReader;
 import stroom.security.api.SecurityContext;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -135,6 +142,8 @@ public class SearchRequestFactory {
     private static final String HAVING = "having";
     private static final String WINDOW_KEY_FUNCTION = "windowKey()";
     private static final String WINDOW_START_FUNCTION = "windowStart()";
+    private static final String TIMEZONE = "timezone";
+    private static final String TIMEZONE_EXAMPLE = "as in timezone 'Europe/London' or timezone param('tz')";
     private static final String WINDOW_EXAMPLE = "as in 'window EventTime by 1h advance 15m offset 5m'";
     private static final String EXPAND_INDEX_EXAMPLE = "as in 'expand Groups with index i'";
     // The most windows one event may be in. A query that would put an event in more is refused.
@@ -295,6 +304,9 @@ public class SearchRequestFactory {
         // The lists of the expand clauses, in order.
         private final List<Expansion> expansions = new ArrayList<>();
 
+        // The settings of the search with the zone of the query's timezone clause, or null if the query sets no zone.
+        private DateTimeSettings zonedDateTimeSettings;
+
         // The text of the query, which a bracketed query shares.
         private SourceText source;
         // True if this builder reads a bracketed query inside another query.
@@ -388,6 +400,9 @@ public class SearchRequestFactory {
                     queryBuilder.nativeQuery(in.getQuery().getNativeQuery());
                 }
 
+                // The zone that the query sets is needed before anything in it reads a clock or a calendar.
+                readTimezone(queryContext.clause(), in.getDateTimeSettings());
+
                 // Create result requests.
                 final List<ResultRequest> resultRequests = addTableSettings(
                         in.getSearchRequestSource(), queryContext, queryBuilder);
@@ -411,7 +426,11 @@ public class SearchRequestFactory {
                         in.getKey(),
                         query,
                         resultRequests,
-                        in.getDateTimeSettings(),
+                        // The zone that the query sets for itself is that of the search, and of all that is made
+                        // of its results.
+                        zonedDateTimeSettings != null
+                                ? zonedDateTimeSettings
+                                : in.getDateTimeSettings(),
                         in.incremental(),
                         in.getTimeout());
 
@@ -604,6 +623,9 @@ public class SearchRequestFactory {
                         visTableSettings = visualisationTokenConsumer
                                 .processVis(ShowClause.of(source, show), parentTableSettings);
                     }
+                    case final TimezoneClauseContext ignored -> {
+                        // Read before the other clauses, as the zone holds for the whole query.
+                    }
                     case final SqlClauseContext ignored -> throw source.refuse(clause, "A sql clause must come "
                             + "straight after the data source it is for, after from or in a join line");
                     default -> throw source.refuse(clause, "Unexpected clause");
@@ -715,7 +737,15 @@ public class SearchRequestFactory {
                     case final SelectClauseContext ignored -> TokenType.SELECT;
                     case final LimitClauseContext ignored -> TokenType.LIMIT;
                     case final ShowClauseContext ignored -> TokenType.SHOW;
+                    case final TimezoneClauseContext timezone -> {
+                        checkTimezonePlace(timezone, consumed);
+                        yield TokenType.TIMEZONE;
+                    }
                     case final SqlClauseContext sql -> {
+                        if (TIMEZONE.equalsIgnoreCase(sql.NAME().getText())) {
+                            throw source.refuse(sql, "A timezone clause takes one time zone, as constant text or "
+                                                     + "a parameter, " + TIMEZONE_EXAMPLE);
+                        }
                         if (!"sql".equalsIgnoreCase(sql.NAME().getText())) {
                             throw source.refuse(sql, "'" + source.text(sql) + "' is not expected here");
                         }
@@ -736,6 +766,98 @@ public class SearchRequestFactory {
                     }
                 }
             }
+        }
+
+        // Refuses a timezone clause that is in a bracketed query, written twice or out of its place, with the
+        // reason, before the order of the clauses is checked.
+        private void checkTimezonePlace(final TimezoneClauseContext timezone, final List<TokenType> consumed) {
+            if (bracketed) {
+                throw source.refuse(timezone, "A bracketed query can't have a timezone clause, as one time zone "
+                                              + "holds for the whole query. Write it in the outer query, after "
+                                              + "its from and join lines");
+            } else if (consumed.contains(TokenType.TIMEZONE)) {
+                throw source.refuse(timezone, "The query already has a timezone clause, and has one time zone");
+            } else if (!TokenType.getKeywordsValidBefore(TokenType.TIMEZONE).containsAll(consumed)) {
+                throw source.refuse(timezone, "A timezone clause is written after from and the join lines, and "
+                                              + "before where, " + TIMEZONE_EXAMPLE);
+            }
+        }
+
+        // Reads the timezone clause of the query, if it has one, and makes its zone the context zone of the query,
+        // of its joins and of its bracketed queries. A parameter gives the zone when the search starts. One that
+        // is absent leaves the clause out, which the search reports, so that the context zone is the next that
+        // there is.
+        private void readTimezone(final List<ClauseContext> clauses, final DateTimeSettings requestSettings) {
+            final TimezoneClauseContext timezone = clauses.stream()
+                    .filter(TimezoneClauseContext.class::isInstance)
+                    .map(TimezoneClauseContext.class::cast)
+                    .findFirst()
+                    .orElse(null);
+            if (timezone == null) {
+                return;
+            }
+            final String zoneText;
+            final String parameter;
+            switch (timezone.zone()) {
+                case final TextZoneContext text -> {
+                    parameter = null;
+                    zoneText = ExpressionParser.quotedText(source, text.getStart());
+                }
+                case final ParamZoneContext param -> {
+                    parameter = timezoneParameter(param);
+                    zoneText = paramMap.get(parameter);
+                    if (NullSafe.isBlankString(zoneText)) {
+                        expressionContext.getHints().add(
+                                "The timezone clause is left out, as the parameter '" + parameter
+                                + "' has no value, so the query is not in a time zone of its own");
+                        return;
+                    }
+                }
+                default -> throw source.refuse(timezone, "Expected a time zone, " + TIMEZONE_EXAMPLE);
+            }
+
+            final TextReading<ZoneId> reading = ZoneReader.written(zoneText);
+            if (reading.isBad()) {
+                throw source.refuse(timezone.zone(), parameter == null
+                        ? reading.reason()
+                        : "The parameter '" + parameter + "' gives the time zone '" + zoneText + "'. "
+                          + reading.reason());
+            }
+            final DateTimeSettings base = requestSettings != null
+                    ? requestSettings
+                    : expressionContext.getDateTimeSettings();
+            // The zone is held in its one spelling, which is read back as the same zone.
+            final String written = ZoneReader.write(reading.value());
+            zonedDateTimeSettings = new DateTimeSettings(
+                    base.getDateTimePattern(),
+                    "UTC".equals(written)
+                            ? UserTimeZone.utc()
+                            : UserTimeZone.fromId(written),
+                    base.getLocalZoneId(),
+                    base.getReferenceTime());
+            // What is compiled needs the time that now() is, which the request may leave to the search.
+            expressionContext = expressionContext
+                    .copy()
+                    .dateTimeSettings(new DateTimeSettings(
+                            zonedDateTimeSettings.getDateTimePattern(),
+                            zonedDateTimeSettings.getTimeZone(),
+                            zonedDateTimeSettings.getLocalZoneId(),
+                            expressionContext.getDateTimeSettings().getReferenceTime()))
+                    .build();
+        }
+
+        // The name of the parameter that gives the zone of a timezone clause, as in timezone param('tz').
+        private String timezoneParameter(final ParamZoneContext ctx) {
+            if (!ConditionReader.PARAM_FUNCTION.equalsIgnoreCase(ctx.NAME().getText())) {
+                throw source.refuse(ctx, "Expected a time zone, as constant text or a parameter, "
+                                         + TIMEZONE_EXAMPLE);
+            }
+            if (ctx.name() != null) {
+                return ConditionReader.name(ctx.name());
+            } else if (ctx.TEXT() != null || ctx.BAD_TEXT() != null) {
+                return ExpressionParser.quotedText(source, ctx.getChild(TerminalNode.class, 2).getSymbol());
+            }
+            throw source.refuse(ctx, "Expected the name of the parameter, as in timezone param('tz')");
         }
 
         // Adds the windows of a window clause to the table, once the clauses before it are known.

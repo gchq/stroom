@@ -460,7 +460,7 @@ public final class AnalyticRuleEditorStories {
                 // Settings, read only: the partner of SettingsEditable
                 .story("SettingsReadOnly", context -> render(context, FIXTURES, UI_CONFIG, DocumentPermission.VIEW))
                 .withPlay(play -> showSettings(play, true))
-                // A rule with no time zone runs in that of the user it runs as; choosing Id shows
+                // A rule with no time zone runs in UTC; choosing Id shows
                 // the zone's id and makes the rule dirty
                 .story("SettingsTimeZone", context -> render(context, FIXTURES, UI_CONFIG))
                 .withPlay(play -> {
@@ -727,7 +727,7 @@ public final class AnalyticRuleEditorStories {
         openTab(play, "Settings");
         play.waitFor(() -> play.expect(play.getByText("Feed For Errors", "label")).toBeInTheDocument());
         play.expect(play.getByRole("checkbox", "Include Rule Documentation")).toBeInTheDocument();
-        play.expect(timeZone(play)).toHaveValue("User it runs as");
+        play.expect(timeZone(play)).toHaveValue("UTC");
         if (readOnly) {
             play.expect(timeZoneWrapper(play)).toHaveClass("selection-box--read-only");
         }

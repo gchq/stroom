@@ -187,7 +187,7 @@ public class ReportExecutor extends AbstractScheduledQueryExecutable<ReportDoc> 
                 null,
                 sampleQuery,
                 null,
-                // In the time zone of the report, or of the user it runs as
+                // In the time zone of the report, which is UTC where it has none
                 ruleTimeZones().dateTimeSettingsOf(doc, effectiveExecutionTime.toEpochMilli()),
                 false);
         final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);

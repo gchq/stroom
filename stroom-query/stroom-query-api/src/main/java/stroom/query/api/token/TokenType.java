@@ -89,6 +89,8 @@ public enum TokenType {
     JOIN,
     // The keys of a join, as in 'on UserId = hr.Username'. Only a keyword after a join.
     ON,
+    // The context zone of a query, as in `timezone 'Europe/London'`. Only a keyword after from and the join lines.
+    TIMEZONE,
     WHERE,
     EVAL,
     // A row for each value of a list, as in 'expand Groups'.
@@ -118,6 +120,7 @@ public enum TokenType {
             SQL,
             JOIN,
             ON,
+            TIMEZONE,
             WHERE,
             FILTER,
             EVAL,
@@ -186,6 +189,7 @@ public enum TokenType {
                     entry(SQL, EnumSet.of(FROM)),
                     entry(JOIN, EnumSet.of(FROM)),
                     entry(ON, EnumSet.of(FROM, JOIN)),
+                    entry(TIMEZONE, EnumSet.of(FROM)),
                     entry(WHERE, EnumSet.of(FROM)),
                     entry(AND, EnumSet.of(FROM)),
                     entry(OR, EnumSet.of(FROM)),
@@ -213,7 +217,9 @@ public enum TokenType {
                     // Join lines come straight after FROM, each one followed by its keys.
                     entry(JOIN, EnumSet.of(FROM, SQL, JOIN, ON)),
                     entry(ON, EnumSet.of(FROM, SQL, JOIN, ON)),
-                    entry(WHERE, EnumSet.of(FROM, SQL, JOIN, ON)),
+                    // The zone of the query comes after from and the join lines, and before where.
+                    entry(TIMEZONE, EnumSet.of(FROM, SQL, JOIN, ON)),
+                    entry(WHERE, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE)),
                     // AND/OR/NOT can appear after WHERE, FILTER and HAVING
                     entry(AND, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, EVAL, EXPAND, WINDOW, FILTER, SORT, GROUP,
                             HAVING)),
@@ -221,22 +227,22 @@ public enum TokenType {
                             HAVING)),
                     entry(NOT, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, EVAL, EXPAND, WINDOW, FILTER, SORT, GROUP,
                             HAVING)),
-                    entry(EVAL, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW)),
-                    entry(EXPAND, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW)),
-                    entry(WINDOW, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND)),
-                    entry(FILTER, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW)),
-                    entry(SORT, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW, FILTER,
-                            GROUP)),
+                    entry(EVAL, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW)),
+                    entry(EXPAND, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW)),
+                    entry(WINDOW, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND)),
+                    entry(FILTER, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW)),
+                    entry(SORT, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW,
+                            FILTER, GROUP)),
                     // Multiple 'group by's are allowed for nested grouping
-                    entry(GROUP, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW,
+                    entry(GROUP, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW,
                             FILTER, SORT, GROUP)),
-                    entry(HAVING, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW,
+                    entry(HAVING, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW,
                             FILTER, SORT, GROUP)),
-                    entry(LIMIT, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW,
+                    entry(LIMIT, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND, WINDOW,
                             FILTER, SORT, GROUP, HAVING)),
-                    entry(SELECT, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND,
+                    entry(SELECT, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND,
                             WINDOW, FILTER, SORT, GROUP, HAVING, LIMIT)),
-                    entry(SHOW, EnumSet.of(FROM, SQL, JOIN, ON, WHERE, AND, OR, NOT, EVAL, EXPAND,
+                    entry(SHOW, EnumSet.of(FROM, SQL, JOIN, ON, TIMEZONE, WHERE, AND, OR, NOT, EVAL, EXPAND,
                             WINDOW, FILTER, SORT, GROUP, HAVING, SELECT, LIMIT))
             )));
 

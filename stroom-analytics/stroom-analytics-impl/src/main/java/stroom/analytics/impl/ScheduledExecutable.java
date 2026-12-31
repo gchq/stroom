@@ -127,7 +127,7 @@ public interface ScheduledExecutable<T> {
      */
     String getProcessType();
 
-    /// @param doc The document, being run as the user it runs as.
+    /// @param doc The document.
     /// @return The time zone that the times of its cron schedules are read in.
     default ZoneId getZoneId(final T doc) {
         return ZoneOffset.UTC;

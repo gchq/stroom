@@ -17,136 +17,85 @@
 package stroom.analytics.impl;
 
 import stroom.analytics.shared.AnalyticRuleDoc;
+import stroom.analytics.shared.ReportDoc;
 import stroom.analytics.shared.TableBuilderAnalyticProcessConfig;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.UserTimeZone;
-import stroom.security.api.SecurityContext;
-import stroom.ui.config.shared.UserPreferences;
-import stroom.ui.config.shared.UserPreferencesService;
+import stroom.query.language.functions.UserTimeZoneUtil;
 import stroom.util.shared.UserRef;
 
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.function.Supplier;
+import java.util.TimeZone;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestRuleTimeZones {
 
     private static final UserTimeZone LONDON = UserTimeZone.fromId("Europe/London");
-    private static final UserTimeZone NEW_YORK = UserTimeZone.fromId("America/New_York");
+
+    private final RuleTimeZones ruleTimeZones = new RuleTimeZones();
 
     @Test
     void zoneSetOnTheRuleIsUsed() {
-        final RuleTimeZones ruleTimeZones = ruleTimeZones(NEW_YORK);
-
         assertThat(ruleTimeZones.timeZoneOf(rule(LONDON))).isEqualTo(LONDON);
         assertThat(ruleTimeZones.zoneIdOf(rule(LONDON))).isEqualTo(ZoneId.of("Europe/London"));
         assertThat(ruleTimeZones.dateTimeSettingsOf(rule(LONDON), 10L).getReferenceTime()).isEqualTo(10L);
-    }
-
-    @Test
-    void ruleWithNoZoneRunsInThatOfTheUserItRunsAs() {
-        assertThat(ruleTimeZones(NEW_YORK).timeZoneOf(rule(null))).isEqualTo(NEW_YORK);
-        assertThat(ruleTimeZones(UserTimeZone.fromOffset(5, 30)).zoneIdOf(rule(null)))
+        assertThat(ruleTimeZones.zoneIdOf(rule(UserTimeZone.fromOffset(5, 30))))
                 .isEqualTo(ZoneOffset.ofHoursMinutes(5, 30));
+        assertThat(ruleTimeZones.zoneIdOf(report(LONDON))).isEqualTo(ZoneId.of("Europe/London"));
     }
 
-    // Local is the zone of a user's browser, which a server hasn't, so it is UTC, on every node
+    // A rule and a report with no zone set run, and write, in UTC, whatever the zone of the server. Nothing gives
+    // the zones of rules the preference of a user, so the user that one runs as has no part in it. A rule's zone is
+    // new, so its absence is the whole record that a rule that was saved before keeps UTC.
     @Test
-    void localIsUtc() {
-        assertThat(ruleTimeZones(UserTimeZone.local()).timeZoneOf(rule(null))).isEqualTo(UserTimeZone.utc());
-        assertThat(ruleTimeZones(NEW_YORK).timeZoneOf(rule(UserTimeZone.local()))).isEqualTo(UserTimeZone.utc());
+    void ruleAndReportWithNoZoneRunAndWriteInUtc() {
+        final TimeZone serverZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"));
+        try {
+            assertThat(ruleTimeZones.timeZoneOf(rule(null))).isEqualTo(UserTimeZone.utc());
+            assertThat(ruleTimeZones.zoneIdOf(rule(null))).isEqualTo(ZoneOffset.UTC);
+            assertThat(ruleTimeZones.timeZoneOf(report(null))).isEqualTo(UserTimeZone.utc());
+            assertThat(ruleTimeZones.zoneIdOf(report(null))).isEqualTo(ZoneOffset.UTC);
+            assertThat(ruleTimeZones.timeZoneOf(null)).isEqualTo(UserTimeZone.utc());
+
+            // What is made of its results is written with these settings.
+            final DateTimeSettings ruleSettings = ruleTimeZones.dateTimeSettingsOf(rule(null), 10L);
+            assertThat(UserTimeZoneUtil.getZoneId(ruleSettings)).isEqualTo(ZoneOffset.UTC);
+            final DateTimeSettings reportSettings = ruleTimeZones.dateTimeSettingsOf(report(null), 10L);
+            assertThat(UserTimeZoneUtil.getZoneId(reportSettings)).isEqualTo(ZoneOffset.UTC);
+        } finally {
+            TimeZone.setDefault(serverZone);
+        }
     }
 
+    // A table builder rule's store was once in the zone of the user of its processing. It is in UTC too.
     @Test
-    void userWithNoZoneOrOneThatCantBeUsedIsUtc() {
-        assertThat(ruleTimeZones(null).timeZoneOf(rule(null))).isEqualTo(UserTimeZone.utc());
-        assertThat(ruleTimeZones(UserTimeZone.fromId("Nowhere/Else")).timeZoneOf(rule(null)))
-                .isEqualTo(UserTimeZone.utc());
-    }
-
-    @Test
-    void preferencesThatCantBeReadAreUtc() {
-        final UserPreferencesService userPreferencesService = Mockito.mock(UserPreferencesService.class);
-        Mockito.when(userPreferencesService.fetch()).thenThrow(new IllegalStateException("No user"));
-        final RuleTimeZones ruleTimeZones = new RuleTimeZones(() -> userPreferencesService,
-                Mockito.mock(SecurityContext.class));
-
-        assertThat(ruleTimeZones.timeZoneOf(rule(null))).isEqualTo(UserTimeZone.utc());
-    }
-
-    // A table builder rule's store is in the zone of the user of its processing, whoever opens it
-    @Test
-    @SuppressWarnings("unchecked")
-    void tableBuilderRuleRunsInTheZoneOfItsProcessingUser() {
-        final UserRef processingUser = UserRef.builder().uuid("runner").build();
-        final UserPreferencesService userPreferencesService = Mockito.mock(UserPreferencesService.class);
-        final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
-        final boolean[] asRunner = new boolean[1];
-        Mockito.when(securityContext.asUserResult(Mockito.eq(processingUser), Mockito.any(Supplier.class)))
-                .thenAnswer(invocation -> {
-                    asRunner[0] = true;
-                    try {
-                        return ((Supplier<Object>) invocation.getArgument(1)).get();
-                    } finally {
-                        asRunner[0] = false;
-                    }
-                });
-        Mockito.when(userPreferencesService.fetch()).thenAnswer(invocation -> UserPreferences.builder()
-                .timeZone(asRunner[0]
-                        ? LONDON
-                        : NEW_YORK)
-                .build());
-        final RuleTimeZones ruleTimeZones = new RuleTimeZones(() -> userPreferencesService, securityContext);
+    void tableBuilderRuleWithNoZoneIsUtcWhoeverItRunsAs() {
         final AnalyticRuleDoc rule = rule(null).copy()
                 .analyticProcessConfig(TableBuilderAnalyticProcessConfig.builder()
-                        .runAsUser(processingUser)
-                        .build())
-                .build();
-
-        assertThat(ruleTimeZones.timeZoneOf(rule)).isEqualTo(LONDON);
-    }
-
-    // A table builder rule whose processing user has been deleted or disabled, so can't be run as, is in UTC
-    @Test
-    @SuppressWarnings("unchecked")
-    void tableBuilderRuleWhoseUserCantBeRunAsIsUtc() {
-        final UserRef processingUser = UserRef.builder().uuid("gone").build();
-        final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
-        Mockito.when(securityContext.asUserResult(Mockito.eq(processingUser), Mockito.any(Supplier.class)))
-                .thenThrow(new IllegalStateException("User gone is not enabled"));
-        final UserPreferencesService userPreferencesService = Mockito.mock(UserPreferencesService.class);
-        Mockito.when(userPreferencesService.fetch()).thenReturn(UserPreferences.builder().timeZone(NEW_YORK).build());
-        final RuleTimeZones ruleTimeZones = new RuleTimeZones(() -> userPreferencesService, securityContext);
-        final AnalyticRuleDoc rule = rule(null).copy()
-                .analyticProcessConfig(TableBuilderAnalyticProcessConfig.builder()
-                        .runAsUser(processingUser)
+                        .runAsUser(UserRef.builder().uuid("runner").build())
                         .build())
                 .build();
 
         assertThat(ruleTimeZones.timeZoneOf(rule)).isEqualTo(UserTimeZone.utc());
     }
 
-    // A user's time zone is read once, and kept, for the zones of many rules
+    // Local is the zone of a user's browser, which a server hasn't, so it is UTC, on every node
     @Test
-    void userTimeZoneIsKept() {
-        final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
-        Mockito.when(securityContext.getUserRef()).thenReturn(UserRef.builder().uuid("user").build());
-        final UserPreferencesService userPreferencesService = Mockito.mock(UserPreferencesService.class);
-        Mockito.when(userPreferencesService.fetch()).thenReturn(UserPreferences.builder().timeZone(LONDON).build());
-        final RuleTimeZones ruleTimeZones = new RuleTimeZones(() -> userPreferencesService, securityContext);
+    void localIsUtc() {
+        assertThat(ruleTimeZones.timeZoneOf(rule(UserTimeZone.local()))).isEqualTo(UserTimeZone.utc());
+    }
 
-        assertThat(ruleTimeZones.timeZoneOf(rule(null))).isEqualTo(LONDON);
-        assertThat(ruleTimeZones.timeZoneOf(rule(null))).isEqualTo(LONDON);
-        Mockito.verify(userPreferencesService, Mockito.times(1)).fetch();
-
-        // Another user's is their own
-        Mockito.when(securityContext.getUserRef()).thenReturn(UserRef.builder().uuid("other").build());
-        Mockito.when(userPreferencesService.fetch()).thenReturn(UserPreferences.builder().timeZone(NEW_YORK).build());
-        assertThat(ruleTimeZones.timeZoneOf(rule(null))).isEqualTo(NEW_YORK);
+    // A zone that can't be used, as one in a spelling that isn't read, is UTC
+    @Test
+    void zoneThatCantBeUsedIsUtc() {
+        assertThat(ruleTimeZones.timeZoneOf(rule(UserTimeZone.fromId("Nowhere/Else")))).isEqualTo(UserTimeZone.utc());
+        assertThat(ruleTimeZones.timeZoneOf(rule(UserTimeZone.fromId("GMT")))).isEqualTo(UserTimeZone.utc());
+        assertThat(ruleTimeZones.timeZoneOf(rule(UserTimeZone.fromId("")))).isEqualTo(UserTimeZone.utc());
     }
 
     private static AnalyticRuleDoc rule(final UserTimeZone timeZone) {
@@ -157,10 +106,11 @@ class TestRuleTimeZones {
                 .build();
     }
 
-    private static RuleTimeZones ruleTimeZones(final UserTimeZone userTimeZone) {
-        final UserPreferencesService userPreferencesService = Mockito.mock(UserPreferencesService.class);
-        Mockito.when(userPreferencesService.fetch())
-                .thenReturn(UserPreferences.builder().timeZone(userTimeZone).build());
-        return new RuleTimeZones(() -> userPreferencesService, Mockito.mock(SecurityContext.class));
+    private static ReportDoc report(final UserTimeZone timeZone) {
+        return ReportDoc.builder()
+                .uuid("report")
+                .name("report")
+                .timeZone(timeZone)
+                .build();
     }
 }

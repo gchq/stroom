@@ -56,8 +56,7 @@ abstract class AbstractScheduledQueryExecutable<T extends AbstractAnalyticRuleDo
         return ruleTimeZonesProvider.get();
     }
 
-    /// The time zone of the rule or report: the one set on it, or that of the user it runs as, which it is run
-    /// as when this is asked.
+    /// The time zone of the rule or report: the one set on it, or UTC. It is never that of the user it runs as.
     @Override
     public ZoneId getZoneId(final T doc) {
         return ruleTimeZones().zoneIdOf(doc);

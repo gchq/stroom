@@ -112,6 +112,29 @@ class TestQueryHelpTokens {
         assertThat(words("from X as sql")).doesNotContain(TokenType.SQL);
     }
 
+    /// `timezone` is a keyword only after the data sources and before its zone, as text or a parameter.
+    @Test
+    void timezoneIsAKeywordOnlyInItsPlace() {
+        assertThat(words("from X timezone 'Europe/London'"))
+                .containsExactly(TokenType.FROM, TokenType.STRING, TokenType.TIMEZONE,
+                        TokenType.SINGLE_QUOTED_STRING);
+        assertThat(words("from X timezone \"UTC\" where a = 1")).contains(TokenType.TIMEZONE, TokenType.WHERE);
+        assertThat(words("from X TimeZone param('tz')")).contains(TokenType.TIMEZONE);
+        assertThat(words("from X join Y as y on a = y.a timezone 'UTC'")).contains(TokenType.TIMEZONE);
+        assertThat(words("from X sql 'select 1' timezone 'UTC'")).contains(TokenType.SQL, TokenType.TIMEZONE);
+        // While it is typed, with nothing or an open quote after it.
+        assertThat(words("from X timezone")).containsExactly(TokenType.FROM, TokenType.STRING, TokenType.TIMEZONE);
+        assertThat(words("from X timezone 'Eur")).contains(TokenType.TIMEZONE);
+        // A field, an alias or a data source of the name is a name.
+        assertThat(words("from timezone")).containsExactly(TokenType.FROM, TokenType.STRING);
+        assertThat(words("from X as timezone")).doesNotContain(TokenType.TIMEZONE);
+        assertThat(words("from X where timezone = 'UTC'")).contains(TokenType.WHERE).doesNotContain(TokenType.TIMEZONE);
+        assertThat(words("from X eval timezone = 'UTC'")).doesNotContain(TokenType.TIMEZONE);
+        assertThat(words("from X select timezone")).doesNotContain(TokenType.TIMEZONE);
+        assertThat(words("from X where a = 1 timezone 'UTC'")).doesNotContain(TokenType.TIMEZONE);
+        assertThat(words("from X timezone = 1")).doesNotContain(TokenType.TIMEZONE);
+    }
+
     /// `dictionary` is a keyword only after a spelling of `in`.
     @Test
     void dictionaryIsAKeywordOnlyAfterIn() {

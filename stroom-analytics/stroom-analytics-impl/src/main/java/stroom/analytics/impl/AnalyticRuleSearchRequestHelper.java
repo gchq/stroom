@@ -63,7 +63,7 @@ public class AnalyticRuleSearchRequestHelper {
                     queryKey,
                     sampleQuery,
                     null,
-                    // In the time zone of the rule, or of the user it runs as
+                    // In the time zone of the rule, which is UTC where it has none
                     ruleTimeZones.dateTimeSettingsOf(doc, null),
                     false);
             final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);

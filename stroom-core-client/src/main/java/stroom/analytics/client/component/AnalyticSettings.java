@@ -67,12 +67,12 @@ public class AnalyticSettings extends Component {
         level.addValueChangeHandler(event -> onChange.run());
         status.addValueChangeHandler(event -> onChange.run());
         includeRuleDocumentation.addValueChangeHandler(event -> onChange.run());
-        timeZone.offerRunAsUser("Time Zone",
+        timeZone.leaveLocalOut("Time Zone",
                 "Time zone that this rule runs in. Its query's dates, day() and periods are read in it, "
                 + "its schedule is read in it, and the dates in its detections' values are written in it "
                 + "(the time of a detection stays UTC). "
-                + "User it runs as is the time zone in the preferences of the user the rule runs as, "
-                + "or UTC if that user's is Local.");
+                + "With none set the rule runs in UTC. It never runs in the time zone of a user's "
+                + "preferences. A timezone clause in its query comes before this.");
         timeZone.setOnChange(() -> onChange.run());
     }
 

@@ -101,8 +101,8 @@ public final class ReportEditorStories {
                     final Query fileType = fileType(play);
                     play.expect(fileType).toHaveValue("Excel");
                     play.expect(play.getByText("Send Empty Reports")).toBeInTheDocument();
-                    // No time zone: the report runs in that of the user it runs as
-                    play.expect(timeZone(play)).toHaveValue("User it runs as");
+                    // No time zone: the report runs in UTC
+                    play.expect(timeZone(play)).toHaveValue("UTC");
                     play.expect(play.getByRole("button", "Save")).toHaveAttribute("aria-disabled", "true");
                     play.click(fileType);
                     play.click(screen.findByText("Markdown", ".selection-popup *"));

@@ -45,7 +45,8 @@ class TestTimeOfDay {
         final String expression = "timeOfDay(datetime('2024-07-01T08:30:00Z'), ${field}) < 9h";
         assertThat(eval(expression, ValString.create("Europe/London"))).isEqualTo(ValBoolean.FALSE);
         assertThat(eval(expression, ValString.create("America/New_York"))).isEqualTo(ValBoolean.TRUE);
-        assertThat(eval(expression, ValString.create("Mars/Base")).toString()).contains("Unknown time zone");
+        assertThat(eval(expression, ValString.create("Mars/Base")).toString())
+                .contains("'Mars/Base' is not a time zone");
     }
 
     // In a query whose time zone is Europe/London.

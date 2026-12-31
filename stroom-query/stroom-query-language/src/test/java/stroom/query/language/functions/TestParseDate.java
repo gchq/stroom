@@ -97,7 +97,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
         assertThat(evalInLondon(expression, ValString.create("UTC")))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
         assertThat(evalInLondon(expression, ValString.create("Mars/Base")).toString())
-                .contains("Unknown time zone 'Mars/Base'");
+                .contains("'Mars/Base' is not a time zone");
         // A null time zone gives null, as a function given a null does.
         assertThat(evalInLondon(expression, ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
     }
@@ -185,14 +185,23 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
         final ValDateTime date = ValDateTime.create(Instant.parse("2024-07-01T04:00:00Z").toEpochMilli());
         assertThat(evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', 'America/New_York')", ValNull.INSTANCE))
                 .isEqualTo(date);
-        // A blank that is written is UTC, as it always has been.
-        assertThat(evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', '')", ValNull.INSTANCE))
-                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
+        // A blank that is written is refused, and one from a field gives null.
+        assertThatThrownBy(() -> evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', '')", ValNull.INSTANCE))
+                .hasMessageContaining("A time zone can't be blank");
+        assertThat(evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', ${field})", ValString.create("")))
+                .isEqualTo(ValNull.INSTANCE);
         // A short name is refused, whether it is written or comes from a field.
         assertThatThrownBy(() -> evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', 'BST')", ValNull.INSTANCE))
-                .hasMessageContaining("Unknown time zone 'BST'");
+                .hasMessageContaining("The time zone 'BST' doesn't say which place's changes of the clock");
         assertThat(evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', ${field})", ValString.create("BST")).toString())
-                .contains("Unknown time zone 'BST'");
+                .contains("'BST' is not a time zone");
+        // A zone that is written is in one of three forms, and one from a field is in any that data is in.
+        assertThatThrownBy(() -> evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', 'GMT')", ValNull.INSTANCE))
+                .hasMessageContaining("The time zone 'GMT' is written 'UTC'");
+        assertThat(evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', ${field})", ValString.create("GMT")))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
+        assertThat(evalInLondon("parseDate('2024 07 01', 'yyyy MM dd', ${field})", ValString.create("-0400")))
+                .isEqualTo(date);
     }
 
     @Test
@@ -324,7 +333,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z")));
         assertThatThrownBy(() -> DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.UNKNOWN_ZONE, "parseDate('2024-07-01')", ValNull.INSTANCE))
-                .hasMessageContaining("Unknown time zone 'Mars/Base'");
+                .hasMessageContaining("'Mars/Base' is not a time zone that is known");
     }
 
     @Test
@@ -400,7 +409,7 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
                                 .toEpochMilli()),
                         Val.create("20100101 235959123"),
                         ValString.create("yyyyMMdd HHmmssSSS"),
-                        ValString.create("GMT+2"))
+                        ValString.create("+02:00"))
         );
     }
 

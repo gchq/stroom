@@ -21,6 +21,8 @@ import stroom.query.api.UserTimeZone;
 import stroom.query.api.token.TokenException;
 import stroom.query.language.functions.ref.StoredValues;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
+import stroom.query.language.types.TextReader;
+import stroom.query.language.types.ZoneReader;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -31,7 +33,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -184,15 +185,20 @@ class TestDateFunctionInputs {
                     "dateDiff({}, " + DATE + ", " + LATER_DATE + ")",
                     "dateTimeDiff({}, " + DATE + ", " + LATER_DATE + ")",
                     "fromEpoch(1, {})",
-                    "toEpoch(" + DATE + ", {})",
-                    // Time zones.
+                    "toEpoch(" + DATE + ", {})")
+            .map(Argument::new)
+            .toList();
+    // Time zones, which are read by where they come from: one that is written is in one of three forms, and one
+    // from a field is data, which is read more widely.
+    private static final List<Argument> ZONE_ARGUMENTS = Stream.of(
                     "getYear(" + DATE + ", {})",
                     "timeOfDay(" + DATE + ", {})",
                     "datePart(" + DATE + ", 'hour', {})",
                     "dateDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
                     "periodBetween(" + DATE + ", " + LATER_DATE + ", {})",
                     "dateTimeDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
-                    "floor(" + DATE + ", 1d, null(), {})",
+                    "floor(" + DATE + ", P1D, null(), {})",
+                    "floor(" + DATE + ", P1D, {})",
                     "formatDate(" + DATE + ", 'HH', {})",
                     "parseDate('2024-07-03 09', 'yyyy-MM-dd HH', {})")
             .map(Argument::new)
@@ -238,15 +244,11 @@ class TestDateFunctionInputs {
             .toList();
     // There is no origin if it is written as null(), but a named one could be a query parameter with no value.
     private static final Input WRITTEN_NULL = NULLS.getFirst();
-    // A blank time zone that is written is UTC, as it always has been, but one from a field is an error.
-    private static final Set<String> BLANK_ZONE_IS_UTC = Set.of(
-            "formatDate(" + DATE + ", 'HH', {})",
-            "parseDate('2024-07-03 09', 'yyyy-MM-dd HH', {})");
 
     static Stream<Argument> allArguments() {
         return Stream.of(DATE_ARGUMENTS, OLDER_DATE_ARGUMENTS, PARSE_DATE_ARGUMENTS, DATE_OR_DURATION_ARGUMENTS,
                         OTHER_ARGUMENTS, DURATION_ARGUMENTS, PATTERN_ARGUMENTS, CONSTANT_ARGUMENTS, VARIED_ARGUMENTS,
-                        NUMBER_ARGUMENTS)
+                        NUMBER_ARGUMENTS, ZONE_ARGUMENTS)
                 .flatMap(List::stream);
     }
 
@@ -272,12 +274,17 @@ class TestDateFunctionInputs {
                 .flatMap(List::stream);
     }
 
+    static Stream<Argument> zoneArguments() {
+        return ZONE_ARGUMENTS.stream();
+    }
+
     static Stream<Argument> constantArguments() {
         return CONSTANT_ARGUMENTS.stream();
     }
 
     static Stream<Argument> argumentsCheckedWhenParsed() {
-        return Stream.of(DATE_ARGUMENTS, PARSE_DATE_ARGUMENTS, OTHER_ARGUMENTS).flatMap(List::stream);
+        return Stream.of(DATE_ARGUMENTS, PARSE_DATE_ARGUMENTS, OTHER_ARGUMENTS, ZONE_ARGUMENTS)
+                .flatMap(List::stream);
     }
 
     // Anything else would not be shown to the query's author as it should be, or would fail the whole search.
@@ -302,22 +309,19 @@ class TestDateFunctionInputs {
     void resultIsTheSameHoweverTheValueIsGiven(final Argument argument) {
         final List<String> problems = new ArrayList<>();
         for (final Input input : ALL) {
-            final boolean blankZoneIsUtc = NULLS.contains(input) && BLANK_ZONE_IS_UTC.contains(argument.template);
             // Text with no offset that is written in the expression is in the time zone of the query, and in a field
             // is data, which is in UTC, unless the function is given a time zone.
             final boolean noOffset = NO_OFFSET.contains(input) && !argument.template.contains("'Europe/London'");
             // The text with UTC's offset can only be compared where there is no pattern that it wouldn't fit.
             final boolean hasPattern = argument.template.contains("'yyyy");
-            if (!blankZoneIsUtc) {
-                final List<String> results = (noOffset
-                        ? argument.evalConstantEveryWay(LONDON, input)
-                        : argument.evalEveryWay(LONDON, input)).stream()
-                        .map(Result::getSummary)
-                        .distinct()
-                        .toList();
-                if (results.size() > 1) {
-                    problems.add(input + " gives " + results);
-                }
+            final List<String> results = (noOffset
+                    ? argument.evalConstantEveryWay(LONDON, input)
+                    : argument.evalEveryWay(LONDON, input)).stream()
+                    .map(Result::getSummary)
+                    .distinct()
+                    .toList();
+            if (results.size() > 1) {
+                problems.add(input + " gives " + results);
             }
             if (noOffset && !hasPattern) {
                 final String inUtc = argument.evalField(LONDON, text(input.text().contains("T")
@@ -352,6 +356,57 @@ class TestDateFunctionInputs {
     @MethodSource("fieldArguments")
     void errorIsKept(final Argument argument) {
         assertThat(argument.evalField(LONDON, ERROR_FIELD).val).isEqualTo(ERROR_FIELD.val);
+    }
+
+    @ParameterizedTest
+    @MethodSource("zoneArguments")
+    void errorOfAZoneIsKept(final Argument argument) {
+        assertThat(argument.evalField(LONDON, ERROR_FIELD).val).isEqualTo(ERROR_FIELD.val);
+    }
+
+    // A zone that is written, as a constant, a named constant or a query parameter, is `UTC`, an offset as `+01:00`
+    // or a place, spelled exactly, and blank text is refused. A zone from a field is data: any id of the tz
+    // database, `Z` or an offset in any form, with a blank one giving null.
+    @ParameterizedTest
+    @MethodSource("zoneArguments")
+    void aZoneIsReadByWhereItComesFrom(final Argument argument) {
+        final List<String> problems = new ArrayList<>();
+        for (final Input input : ALL) {
+            if (!isText(input)) {
+                continue;
+            }
+            final String text = input.text();
+            final boolean written = ZoneReader.isWritten(text);
+            for (final Result result : argument.evalConstantEveryWay(LONDON, input)) {
+                final String summary = result.getSummary();
+                if (written == (summary.equals(ERROR) || summary.equals(NO_VALUE))) {
+                    problems.add(input + " that is written gives " + summary);
+                }
+            }
+            final String expected = text.isBlank()
+                    ? NO_VALUE
+                    : TextReader.dataZone(text.strip()) == null
+                            ? ERROR
+                            : null;
+            final String field = argument.evalField(LONDON, input).getSummary();
+            if (expected == null
+                    ? field.equals(ERROR) || field.equals(NO_VALUE)
+                    : !field.equals(expected)) {
+                problems.add(input + " in a field gives " + field);
+            }
+        }
+        assertThat(problems).isEmpty();
+    }
+
+    // A null zone gives null however it is given.
+    @ParameterizedTest
+    @MethodSource("zoneArguments")
+    void aNullZoneGivesNull(final Argument argument) {
+        // In the third place of rounding a null that is written is no origin, as it has been, until stage 15.
+        if (!argument.template().equals("floor(" + DATE + ", P1D, {})")) {
+            assertThat(argument.evalSource(LONDON, WRITTEN_NULL).getSummary()).isEqualTo(NO_VALUE);
+        }
+        assertThat(argument.evalField(LONDON, WRITTEN_NULL).getSummary()).isEqualTo(NO_VALUE);
     }
 
     @ParameterizedTest

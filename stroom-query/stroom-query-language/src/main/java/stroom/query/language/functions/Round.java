@@ -86,6 +86,26 @@ import java.math.RoundingMode;
                                         description = "The date to count multiples from, or null() for the " +
                                                 "default.")}),
                 @FunctionSignature(
+                        description = "Rounds the supplied datetime to a multiple of a period, counted in the " +
+                                "supplied time zone. The third argument is the time zone as it is text, and an " +
+                                "origin is a date or a datetime.",
+                        args = {
+                                @FunctionArg(
+                                        name = "value",
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
+                                        description = "The datetime to round."),
+                                @FunctionArg(
+                                        name = "by",
+                                        argType = {ValDuration.class, ValPeriod.class},
+                                        description = "The period to round to a multiple of, e.g. P1D or P3M."),
+                                @FunctionArg(
+                                        name = "timezone",
+                                        argType = ValString.class,
+                                        description = "The time zone to count multiples in: 'UTC', an offset such " +
+                                                "as '+01:00', or a place such as 'Europe/London'. A time zone " +
+                                                "is only taken by a datetime that is rounded by a period.")}),
+                @FunctionSignature(
                         description = "Rounds the supplied date to the nearest multiple of a duration or period, " +
                                 "counted from the " +
                                 "origin in the supplied time zone.",
@@ -108,8 +128,9 @@ import java.math.RoundingMode;
                                 @FunctionArg(
                                         name = "timezone",
                                         argType = ValString.class,
-                                        description = "The time zone to count multiples in, e.g. " +
-                                                "'Europe/London'.")})})
+                                        description = "The time zone to count multiples in: 'UTC', an offset such " +
+                                                "as '+01:00', or a place such as 'Europe/London'. A time zone " +
+                                                "is only taken by a datetime that is rounded by a period.")})})
 class Round extends AbstractRoundingFunction {
 
     static final String NAME = "round";

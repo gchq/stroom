@@ -518,16 +518,17 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                 null,
                 sampleQuery,
                 null,
-                // In the time zone of the rule, or of the user it runs as
+                // In the time zone of the rule, which is UTC where it has none
                 ruleTimeZones().dateTimeSettingsOf(analytic, effectiveExecutionTime.toEpochMilli()),
                 false);
         final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);
         final SearchRequest mappedRequest = searchRequestFactory.create(query, sampleRequest, expressionContext);
 
+        // The query may set a zone of its own, which what is made of its results is in too.
         return new MappedRequestBundle(
                 mappedRequest,
                 sampleRequest,
-                expressionContext);
+                expressionContext.copy().dateTimeSettings(mappedRequest.getDateTimeSettings()).build());
     }
 
     public List<String> extractColumnNames(final AnalyticRuleDoc analytic) {

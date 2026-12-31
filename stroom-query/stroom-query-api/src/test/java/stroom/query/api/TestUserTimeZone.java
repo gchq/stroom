@@ -17,6 +17,9 @@
 package stroom.query.api;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -64,5 +67,22 @@ class TestUserTimeZone {
         assertThat(timeZone.getId()).isEmpty();
         assertThat(timeZone.getOffsetHours()).isZero();
         assertThat(timeZone.getOffsetMinutes()).isZero();
+    }
+
+    // Only the id of a place is offered where a time zone is picked
+    @ParameterizedTest
+    @ValueSource(strings = {"Europe/London", "America/New_York", "America/Argentina/Buenos_Aires", "Asia/Kolkata",
+            "Africa/Cairo", "Antarctica/Troll", "Arctic/Longyearbyen", "Atlantic/Reykjavik", "Australia/Sydney",
+            "Indian/Maldives", "Pacific/Auckland"})
+    void idOfAPlaceIsOne(final String id) {
+        assertThat(UserTimeZone.isPlaceId(id)).isTrue();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "UTC", "GMT", "CET", "EST5EDT", "GB", "US/Eastern", "Etc/GMT+1", "Etc/UTC",
+            "SystemV/AST4", "Europe/", "/London", "europe/london", "+01:00"})
+    void idOfAnotherFormIsNotOne(final String id) {
+        assertThat(UserTimeZone.isPlaceId(id)).isFalse();
     }
 }

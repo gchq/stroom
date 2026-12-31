@@ -335,7 +335,7 @@ public final class TextReader {
         }
         final ZoneId ownZone = zoneText == null
                 ? null
-                : bracketZone(zoneText);
+                : dataZone(zoneText);
         if (zoneText != null && ownZone == null) {
             return TextReading.bad("'" + trimmed + "' names the time zone '" + zoneText + "', which isn't one");
         }
@@ -628,10 +628,14 @@ public final class TextReader {
         return ZoneOffset.ofHoursMinutesSeconds(sign * hours, sign * minutes, sign * seconds);
     }
 
-    // The zone that is written in brackets after a datetime, which is data, so is read more widely than a zone that
-    // is given to a function: an id of the tz database, spelled exactly, `Z`, or an offset, alone or after `UTC`,
-    // `GMT` or `UT`. Null if it is none of them.
-    private static ZoneId bracketZone(final String zone) {
+    /// Reads a time zone that is data, as one written in brackets after a datetime, read by `{zone}` in a pattern or
+    /// held in a field. Data can't be corrected, so it is read more widely than a zone that the author of a query
+    /// writes, which [ZoneReader#written(String)] reads: it is an id of the tz database, spelled exactly, `Z`, or an
+    /// offset in any form that the reader of datetimes takes, alone or after `UTC`, `GMT` or `UT`.
+    ///
+    /// @param zone The text of the zone, with no white space around it.
+    /// @return The zone, or `null` if the text is none of them.
+    public static ZoneId dataZone(final String zone) {
         if ("Z".equals(zone)) {
             return ZoneOffset.UTC;
         }

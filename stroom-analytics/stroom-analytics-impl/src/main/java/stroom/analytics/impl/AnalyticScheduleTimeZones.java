@@ -21,9 +21,6 @@ import stroom.analytics.shared.AnalyticRuleDoc;
 import stroom.analytics.shared.ReportDoc;
 import stroom.docref.DocRef;
 import stroom.job.api.ScheduleTimeZones;
-import stroom.security.api.SecurityContext;
-import stroom.security.shared.FindUserContext;
-import stroom.security.user.api.UserRefLookup;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -33,12 +30,11 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 
 /// The time zones that the schedules of analytic rules and reports are read in: that of the rule or report, as
-/// [RuleTimeZones] gives it, as the schedule's user. The rule or report is read as it was last saved. A schedule's user
-/// is only run as where the current user may run a schedule as them, as when it is saved, so that no one can run as
-/// another user, or learn their time zone, by asking for a schedule's times.
+/// [RuleTimeZones] gives it, which is the zone that is set on it, or UTC. The rule or report is read as it was last
+/// saved, as the current user, who may read it. The zone is never that of a user, so the user that a schedule runs as
+/// has no part in it, and nobody is run as to find it.
 class AnalyticScheduleTimeZones implements ScheduleTimeZones {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AnalyticScheduleTimeZones.class);
@@ -46,60 +42,25 @@ class AnalyticScheduleTimeZones implements ScheduleTimeZones {
     private final Provider<AnalyticRuleStore> analyticRuleStoreProvider;
     private final Provider<ReportStore> reportStoreProvider;
     private final RuleTimeZones ruleTimeZones;
-    private final SecurityContext securityContext;
-    private final Provider<UserRefLookup> userRefLookupProvider;
 
     /// @param analyticRuleStoreProvider Reads analytic rules.
     /// @param reportStoreProvider       Reads reports.
     /// @param ruleTimeZones             Gives the time zone of a rule or report.
-    /// @param securityContext           Runs as the schedule's user.
-    /// @param userRefLookupProvider     Says whether the current user may run a schedule as another.
     @Inject
     AnalyticScheduleTimeZones(final Provider<AnalyticRuleStore> analyticRuleStoreProvider,
                               final Provider<ReportStore> reportStoreProvider,
-                              final RuleTimeZones ruleTimeZones,
-                              final SecurityContext securityContext,
-                              final Provider<UserRefLookup> userRefLookupProvider) {
+                              final RuleTimeZones ruleTimeZones) {
         this.analyticRuleStoreProvider = analyticRuleStoreProvider;
         this.reportStoreProvider = reportStoreProvider;
         this.ruleTimeZones = ruleTimeZones;
-        this.securityContext = securityContext;
-        this.userRefLookupProvider = userRefLookupProvider;
     }
 
     @Override
     public ZoneId zoneIdOf(final DocRef owningDoc, final UserRef runAsUser) {
-        // Read as the current user, who may read it, and not as the schedule's user
         final AbstractAnalyticRuleDoc doc = read(owningDoc);
-        if (doc == null) {
-            return null;
-        }
-        if (runAsUser == null
-            || runAsUser.equals(securityContext.getUserRef())
-            || !mayRunAs(runAsUser)) {
-            // As the current user, who is the schedule's user when it is saved with none, or with one they may not
-            // run as, which saving refuses
-            return ruleTimeZones.zoneIdOf(doc);
-        }
-        try {
-            return securityContext.asUserResult(runAsUser, () -> ruleTimeZones.zoneIdOf(doc));
-        } catch (final RuntimeException e) {
-            // A user that has been deleted or disabled can't be run as, nor can the schedule run
-            LOGGER.debug(() -> LogUtil.message("Can't run as {} to read their time zone, so UTC is used: {}",
-                    runAsUser, LogUtil.exceptionMessage(e)), e);
-            return ZoneOffset.UTC;
-        }
-    }
-
-    // Whether the current user may run a schedule as a user, as saving one checks
-    private boolean mayRunAs(final UserRef runAsUser) {
-        try {
-            return userRefLookupProvider.get().getByUuid(runAsUser.getUuid(), FindUserContext.RUN_AS).isPresent();
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Can't say whether {} may be run as: {}",
-                    runAsUser, LogUtil.exceptionMessage(e)), e);
-            return false;
-        }
+        return doc == null
+                ? null
+                : ruleTimeZones.zoneIdOf(doc);
     }
 
     // The rule or report, or null if it is neither or can't be read

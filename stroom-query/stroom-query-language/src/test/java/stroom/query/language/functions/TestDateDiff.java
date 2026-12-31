@@ -151,7 +151,7 @@ class TestDateDiff {
         assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.UNKNOWN_ZONE,
                 "dateDiff('day', datetime('2024-01-01T00:00:00Z'), datetime('2024-01-01T02:00:00Z'))",
                 ValNull.INSTANCE).toString())
-                .contains("Unknown time zone 'Mars/Base'");
+                .contains("'Mars/Base' is not a time zone that is known");
     }
 
     @Test
@@ -185,7 +185,7 @@ class TestDateDiff {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "dateDiff('days', ${field}, ${field})|Unknown unit 'days'",
-            "dateDiff('day', ${field}, ${field}, 'Mars/Base')|Unknown time zone",
+            "dateDiff('day', ${field}, ${field}, 'Mars/Base')|is not a time zone that is known",
             "dateDiff('day', P1D, datetime('2024-01-01T00:00:00Z'))|dateDiff() takes a date or a datetime as its 2nd "
                 + "argument, but "
             + "is given a period"})

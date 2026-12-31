@@ -83,7 +83,11 @@ public class Tokeniser {
 
         // Tag keywords.
         TokenType.ALL_KEYWORDS.forEach(token -> {
-            tokens = tagKeyword(getKeywordPattern(token), token, tokens);
+            // `timezone` is a word of the language only at the start of its clause, which the grammar of StroomQL
+            // reads, so this tokeniser leaves it as a name, with the clause that it follows.
+            if (!TokenType.TIMEZONE.equals(token)) {
+                tokens = tagKeyword(getKeywordPattern(token), token, tokens);
+            }
         });
         // A bracketed query starts with 'from' straight after its bracket, as in '(from X ...)'.
         tokens = split("(\\()(from)(\\s|$)", 2, TokenType.FROM, tokens);

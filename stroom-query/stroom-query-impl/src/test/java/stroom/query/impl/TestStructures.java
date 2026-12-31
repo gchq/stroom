@@ -48,4 +48,23 @@ class TestStructures {
                           + "<span class=\"sr-only\"> (opens in new tab)</span></a>.")
                 .doesNotContain("Help Documentation");
     }
+
+    @Test
+    void timezoneClauseHasHelpAndASnippet() {
+        final Structures structures = new Structures(UiConfig::new);
+        final QueryHelpRow row = QueryHelpRow.builder()
+                .type(QueryHelpType.STRUCTURE)
+                .id("structure.timezone")
+                .title("timezone")
+                .build();
+
+        final Optional<QueryHelpDetail> detail = structures.fetchDetail(row);
+
+        assertThat(detail).isPresent();
+        assertThat(detail.get().getDocumentation())
+                .contains("timezone 'Europe/London'")
+                .contains("#timezone\" target=\"_blank\"");
+        assertThat(detail.get().getInsertType().isInsertable()).isTrue();
+        assertThat(detail.get().getInsertText()).startsWith("timezone '${1:Europe/London}'");
+    }
 }

@@ -92,20 +92,17 @@ public final class DateUtil {
         return stroom.util.date.DateUtil.parseNormalDateTimeString(date);
     }
 
+    /// Reads a time zone that is written as a constant argument of a function.
+    ///
+    /// @param timeZone The text of the zone.
+    /// @return The zone.
+    /// @throws ParseException If the text is blank or is not in one of the three forms of a zone that is written.
     public static ZoneId getTimeZone(final String timeZone) throws ParseException {
-        final ZoneId dateTimeZone;
-
-        if (!NullSafe.isBlankString(timeZone)) {
-            try {
-                dateTimeZone = UserTimeZoneUtil.getZoneId(timeZone);
-            } catch (final DateTimeException | IllegalArgumentException e) {
-                throw new ParseException(e.getMessage(), 0);
-            }
-        } else {
-            dateTimeZone = ZoneOffset.UTC;
+        try {
+            return UserTimeZoneUtil.writtenZone(timeZone);
+        } catch (final DateTimeException | IllegalArgumentException e) {
+            throw new ParseException(e.getMessage(), 0);
         }
-
-        return dateTimeZone;
     }
 
     public static long parse(final String value,

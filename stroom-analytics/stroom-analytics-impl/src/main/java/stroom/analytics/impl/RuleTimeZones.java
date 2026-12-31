@@ -17,77 +17,39 @@
 package stroom.analytics.impl;
 
 import stroom.analytics.shared.AbstractAnalyticRuleDoc;
-import stroom.analytics.shared.TableBuilderAnalyticProcessConfig;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.UserTimeZone;
 import stroom.query.language.functions.UserTimeZoneUtil;
-import stroom.security.api.SecurityContext;
-import stroom.ui.config.shared.UserPreferences;
-import stroom.ui.config.shared.UserPreferencesService;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
-import stroom.util.shared.UserRef;
 
 import jakarta.inject.Inject;
-import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
 import java.time.ZoneId;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
-/// The time zone that an analytic rule or report runs in: the one set on it, or else the preference of the user it
-/// runs as. That is the user of a table builder rule's processing, else the current user, as a scheduled rule or
-/// report runs as the user of its schedule and a streaming rule as that of its processor filter. Its query's dates and
-/// its schedule are read in it, and the dates of what it gives are written in it. A zone of `Local`, which is the
-/// zone of a user's browser, means nothing on a server, so it is UTC, as a time zone that can't be used is, so that
-/// a rule never runs differently on another node. A user's time zone is kept for a minute, so that working out the
-/// zones of many rules, or of each task of a streaming rule, doesn't read the user's preferences each time.
+/// The time zone that an analytic rule or report runs in: the one set on it, or else UTC. It is never the preference
+/// of a user, as nobody is present when a rule or a report runs, so one with no zone set runs, and writes, in UTC,
+/// whoever it runs as and whatever the zone of the server. Its query's dates and its schedule are read in it, unless
+/// the text of its query sets a zone of its own. A zone of `Local`, which is the zone of a user's browser, means
+/// nothing on a server, so it is UTC, as a time zone that can't be used is, with a warning in the log, so that a rule
+/// never runs differently on another node.
 @Singleton
 public class RuleTimeZones {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RuleTimeZones.class);
-    private static final long KEEP_MS = 60_000L;
 
-    private final Provider<UserPreferencesService> userPreferencesServiceProvider;
-    private final SecurityContext securityContext;
-    private final Map<String, Kept> keptByUserUuid = new ConcurrentHashMap<>();
-
-    /// @param userPreferencesServiceProvider Gives the preferences of the current user.
-    /// @param securityContext                Runs as the user of a table builder rule's processing.
+    /// Creates the time zones of rules and reports.
     @Inject
-    RuleTimeZones(final Provider<UserPreferencesService> userPreferencesServiceProvider,
-                  final SecurityContext securityContext) {
-        this.userPreferencesServiceProvider = userPreferencesServiceProvider;
-        this.securityContext = securityContext;
+    RuleTimeZones() {
     }
 
     /// @param doc The rule or report.
-    /// @return The time zone that it runs in, never `Local`.
+    /// @return The time zone that it runs in, never `Local`: the zone that is set on it, or UTC.
     public UserTimeZone timeZoneOf(final AbstractAnalyticRuleDoc doc) {
-        final UserTimeZone set = NullSafe.get(doc, AbstractAnalyticRuleDoc::getTimeZone);
-        if (set != null) {
-            return usable(set);
-        }
-        // A table builder rule's store is made by its processing, and opened by those who look at it, so it is
-        // always in the zone of the user it runs as
-        final UserRef runAsUser = NullSafe.get(doc, AbstractAnalyticRuleDoc::getAnalyticProcessConfig)
-                instanceof final TableBuilderAnalyticProcessConfig tableBuilder
-                ? tableBuilder.getRunAsUser()
-                : null;
-        if (runAsUser == null) {
-            return usable(userTimeZone());
-        }
-        try {
-            return usable(securityContext.asUserResult(runAsUser, this::userTimeZone));
-        } catch (final RuntimeException e) {
-            // A user that has been deleted or disabled can't be run as
-            LOGGER.debug(() -> LogUtil.message("Can't run as {} to read their time zone, so UTC is used: {}",
-                    runAsUser, LogUtil.exceptionMessage(e)), e);
-            return UserTimeZone.utc();
-        }
+        return usable(NullSafe.get(doc, AbstractAnalyticRuleDoc::getTimeZone));
     }
 
     /// @param doc The rule or report.
@@ -107,57 +69,24 @@ public class RuleTimeZones {
                 .build();
     }
 
-    // The current user's preference, the user the rule runs as, as kept for a minute
-    private UserTimeZone userTimeZone() {
-        final String userUuid = NullSafe.get(securityContext.getUserRef(), UserRef::getUuid);
-        if (userUuid == null) {
-            return readUserTimeZone();
-        }
-        final long now = System.currentTimeMillis();
-        final Kept kept = keptByUserUuid.get(userUuid);
-        if (kept != null && kept.until() > now) {
-            return kept.timeZone();
-        }
-        final UserTimeZone timeZone = readUserTimeZone();
-        keptByUserUuid.put(userUuid, new Kept(timeZone, now + KEEP_MS));
-        return timeZone;
-    }
-
-    // The current user's preference, read
-    private UserTimeZone readUserTimeZone() {
-        try {
-            return NullSafe.get(userPreferencesServiceProvider.get().fetch(), UserPreferences::getTimeZone);
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Can't read the time zone of the user, so UTC is used: {}",
-                    LogUtil.exceptionMessage(e)), e);
-            return null;
-        }
-    }
-
     /// A zone that the server can use the same on every node.
     ///
     /// @param timeZone A time zone, or null.
-    /// @return The time zone, or UTC where it is null, `Local`, or can't be used.
+    /// @return The time zone, or UTC where it is null, `Local`, or can't be used, which is logged as a warning.
     static UserTimeZone usable(final UserTimeZone timeZone) {
-        if (timeZone == null || timeZone.getUse() == null || UserTimeZone.Use.LOCAL.equals(timeZone.getUse())) {
+        if (timeZone == null || timeZone.getUse() == null) {
+            return UserTimeZone.utc();
+        } else if (UserTimeZone.Use.LOCAL.equals(timeZone.getUse())) {
+            LOGGER.warn("A rule or report has the time zone Local, which means nothing on a server, so UTC is used");
             return UserTimeZone.utc();
         }
         try {
             UserTimeZoneUtil.getZoneId(timeZone, null);
             return timeZone;
         } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("The time zone {} can't be used, so UTC is used: {}",
-                    timeZone, LogUtil.exceptionMessage(e)), e);
+            LOGGER.warn(() -> LogUtil.message("The time zone {} of a rule or report can't be used, so UTC is used: {}",
+                    timeZone, LogUtil.exceptionMessage(e)));
             return UserTimeZone.utc();
         }
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    // A user's time zone, or null for none, and when to read it again
-    private record Kept(UserTimeZone timeZone, long until) {
-
     }
 }

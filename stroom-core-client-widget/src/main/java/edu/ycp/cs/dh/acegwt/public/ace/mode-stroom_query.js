@@ -36,8 +36,8 @@ var CONSTANTS = ["true", "false", "null"];
 
 // Words that are names to the lexer but mean something in one place, which the reader of the query checks. Each is
 // coloured as a keyword only in its place, so that a field with its name is coloured as a field elsewhere.
-var CONTEXT_WORDS = ["sql", "within", "before", "after", "asc", "desc", "dictionary", "advance", "offset",
-    "inner", "left", "right", "full", "outer", "semi", "anti"];
+var CONTEXT_WORDS = ["sql", "timezone", "within", "before", "after", "asc", "desc", "dictionary", "advance",
+    "offset", "inner", "left", "right", "full", "outer", "semi", "anti"];
 
 // The literals, in the order they are tried, as the lexer takes the longest match: a bare datetime before a bare
 // date, a duration or a period before what has the shape of one and is refused, those before a number, and a number
@@ -152,10 +152,12 @@ var StroomQueryHighlightRules = function() {
             regex : anyCase("join") + "(?!\\w)",
             next : "doc-rule" // The joined data source, as after from
         },  {
-            // The words of one place: sql before its text, within before a size, before or after after one, asc
-            // or desc after a sort item's field and at its end, and advance or offset before a size.
+            // The words of one place: sql before its text, timezone before its zone, as text or param(, within
+            // before a size, before or after after one, asc or desc after a sort item's field and at its end, and
+            // advance or offset before a size.
             token : "keyword",
             regex : anyCase("sql") + "(?=\\s*[\"'])"
+                    + "|" + anyCase("timezone") + "(?=\\s*[\"']|\\s+" + anyCase("param") + "\\s*\\()"
                     + "|" + anyCase("within") + "(?=\\s+[0-9P])"
                     + "|(?<=" + anyCase("within") + "\\s+[\\w.]+\\s+)(?:" + anyCase("before") + "|"
                     + anyCase("after") + ")(?!\\w)"

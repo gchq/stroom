@@ -69,8 +69,7 @@ class TestAbstractRoundingFunction {
             // Text that the author wrote with no offset is in the time zone of the query when it is cast.
             "floorTime(toDateTime('2024-05-15T10:20:00'), 1h)|2024-05-15T09:00:00Z",
             "floorMonth(toDate('2024-05-15'))|2024-04-30T23:00:00Z",
-            "floor(toDateTime('2024-05-15T10:20:00', 'America/New_York'), 1h, null(), 'America/New_York')"
-            + "|2024-05-15T14:00:00Z",
+            "floor(toDateTime('2024-05-15T10:20:00', 'America/New_York'), 1h)|2024-05-15T14:00:00Z",
             // A multiple of 0.7 days since 1970, as 0.7 days is not 16h47m59s999ms.
             "floor(datetime('1970-01-08T00:00:00'), toDuration('16h48m'))|1970-01-07T23:00:00Z",
             "floor(datetime('1970-01-08T00:00:00'), toDuration('84h'))|1970-01-07T23:00:00Z",
@@ -79,8 +78,8 @@ class TestAbstractRoundingFunction {
                 + "'America/New_York')|2024-03-31T23:00:00Z",
             // Time zones.
             "floor(datetime('2024-05-15T10:20:00Z'), P1D, null(), 'America/New_York')|2024-05-15T04:00:00Z",
-            "floor(datetime('2024-05-15T10:20:00Z'), P1D, null(), '+0530')|2024-05-14T18:30:00Z",
-            "floor(datetime('2024-05-15T10:20:00Z'), P1D, null(), 'GMT-5')|2024-05-15T05:00:00Z",
+            "floor(datetime('2024-05-15T10:20:00Z'), P1D, null(), '+05:30')|2024-05-14T18:30:00Z",
+            "floor(datetime('2024-05-15T10:20:00Z'), P1D, null(), '-05:00')|2024-05-15T05:00:00Z",
             "floor(datetime('2024-05-15T10:20:00Z'), P7D)|2024-05-12T23:00:00Z",
             "floor(datetime('2024-05-15T10:20:00Z'), P2W)|2024-05-12T23:00:00Z",
             // The shorthand functions.
@@ -228,8 +227,8 @@ class TestAbstractRoundingFunction {
             "ceilingMonth(isNull(1))|ceilingMonth() takes a date or a datetime, but is given a boolean",
             "floorTime(${field}, 0h)|it must be at least one millisecond",
             // An origin of a query parameter that has no value.
-            "floor(${field}, P1D, param('missing'))|floor() takes a date or a datetime as its 3rd argument, but is "
-            + "given a string"})
+            // A query parameter that has no value, in the place of an origin or a time zone.
+            "floor(${field}, P1D, param('missing'))|Invalid origin: param('missing') - no value was supplied for it"})
     void errors(final String expression, final String message) {
         assertRefusedOrError(() -> eval(expression, Map.of(), ValDateTime.create(0)), message);
     }
@@ -241,7 +240,11 @@ class TestAbstractRoundingFunction {
             "floor(${field}, concat('1', ${field}))|floor() takes a long, a duration or a period as its 2nd "
             + "argument, but is given a string",
             "floor(${field}, count())|expected to be a numeric or time period",
-            "floor(${field}, 1h, day() + ${field})|not something computed per row",
+            // A third argument that is worked out for each row can only be a time zone, as an origin is constant.
+            "floor(${field}, 1h, day() + ${field})|'floor' reads no clock when it rounds by a duration, so a time "
+            + "zone could never apply. Leave the time zone out, or round by a period, as P1D",
+            "floor(${field}, 1h, 'Europe/London')|'floor' reads no clock when it rounds by a duration",
+            "floor(${field}, 1h, null(), 'Europe/London')|'floor' reads no clock when it rounds by a duration",
             "floor(${field}, 0)|must be positive",
             "floor(${field}, 309)|is too large",
             "floor(${field}, 1719820800000)|is too large",
@@ -251,15 +254,19 @@ class TestAbstractRoundingFunction {
             "floor(${field}, 0h)|it must be at least one millisecond",
             "floor(${field}, P0M)|it must be more than zero",
             "floor(${field}, 2, day())|floor() takes a duration or a period as its 2nd argument, but is given a long",
-            "floor(${field}, P1D, ${field})|not something computed per row",
-            "floor(${field}, P1D, 5m)|floor() takes a date or a datetime as its 3rd argument, but is given a duration",
+            "floor(${field}, P1D, 5m)|floor() takes a date, a datetime or a string as its 3rd argument, but is given a "
+            + "duration",
             "floorTime(${field}, P1M, 5m)|floorTime() takes a date or a datetime as its 3rd argument",
-            "floor(${field}, P1D, 1e20)|floor() takes a date or a datetime as its 3rd argument",
+            "floor(${field}, P1D, 1e20)|floor() takes a date, a datetime or a string as its 3rd argument",
             "floor(${field}, P1D, toDateTime('2024-02-30T00:00:00'))|'2024-02-30T00:00:00' can't be read as a "
             + "datetime",
-            "floor(${field}, P1D, null(), 'Mars/Base')|Unknown time zone 'Mars/Base'",
-            "floor(${field}, P1D, null(), 'BST')|Unknown time zone 'BST'. Use a name such as Europe/London",
-            "floor(${field}, P1D, null(), '')|There is no time zone",
+            "floor(${field}, P1D, null(), 'Mars/Base')|'Mars/Base' is not a time zone that is known",
+            "floor(${field}, P1D, 'Mars/Base')|'Mars/Base' is not a time zone that is known",
+            "floor(${field}, P1D, 'GMT')|The time zone 'GMT' is written 'UTC'",
+            "floor(${field}, P1D, null(), '+0530')|The time zone '+0530' is written '+05:30'",
+            "floor(${field}, P1D, null(), 'BST')|The time zone 'BST' doesn't say which place's changes of the clock it "
+            + "follows, if any",
+            "floor(${field}, P1D, null(), '')|A time zone can't be blank",
             // Text is only read as a date, a duration or a number by a cast.
             "floor('2024-05-15T10:20:00Z', P1D)|floor() takes a number, a duration, a date or a datetime as its 1st "
             + "argument, but is given a string. Cast it, as in toDouble(x)",
@@ -269,8 +276,8 @@ class TestAbstractRoundingFunction {
             "floor(${field}, '1E3')|but is given a string",
             "floor(${field}, 'soon')|but is given a string",
             "round(1.25, '1')|round() takes a long, a duration or a period as its 2nd argument, but is given a string",
-            "floor(${field}, P1D, '2024-04-01')|floor() takes a date or a datetime as its 3rd argument, but is given a "
-            + "string. Cast it, as in toDateTime(x)",
+            "floor(${field}, P1D, '2024-04-01')|The third argument of 'floor' is text, so is a time zone, which "
+            + "'2024-04-01' is not. An origin is a date or a datetime. Cast it, as in toDateTime(x)",
             "floorTime(${field}, P1M, 'soon')|floorTime() takes a date or a datetime as its 3rd argument",
             "floorTime('2024-05-15T10:20:00', 1h)|floorTime() takes a date or a datetime as its 1st argument, but is "
             + "given a string. Cast it, as in toDateTime(x)",
@@ -304,9 +311,14 @@ class TestAbstractRoundingFunction {
         // Text that the author wrote with no offset is in the time zone of the query.
         assertThat(eval("floor(${field}, P1W, toDateTime(param('origin')))", Map.of("origin", "2024-01-07T00:00:00"),
                 time)).isEqualTo(ValDateTime.create(Instant.parse("2024-05-11T23:00:00Z").toEpochMilli()));
-        assertThatThrownBy(() -> eval("floor(${field}, P1W, param('origin'))", Map.of("origin",
-                "2024-01-07T00:00:00"), time))
-                .hasMessageContaining("Cast it, as in toDateTime(x)");
+        // A query parameter is text, so in the third place it is a time zone, which the text of a date is not.
+        assertThat(eval("floor(${field}, P1W, param('origin'))", Map.of("origin", "2024-01-07T00:00:00"), time)
+                .toString())
+                .contains("The third argument of 'floor' is text, so is a time zone", "Cast it, as in toDateTime(x)");
+        assertThat(eval("floor(${field}, P1D, param('zone'))", Map.of("zone", "America/New_York"), time))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
+        assertThat(eval("floor(${field}, P1D, param('zone'))", Map.of("zone", "EST"), time).toString())
+                .contains("The time zone 'EST' doesn't say which place's changes of the clock it follows");
         assertThatThrownBy(() -> eval("floor(${field}, param('by') + 1)", Map.of("by", "1"), ValDouble.create(1.239)))
                 .hasMessageContaining("'+' joins text only to text");
         assertThat(eval("floor(${field}, P1D, null(), param('zone'))", Map.of("zone", "America/New_York"), time))
@@ -320,8 +332,23 @@ class TestAbstractRoundingFunction {
         assertThat(eval(expression, Map.of(), ValString.create("America/New_York")))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
         assertThat(eval(expression, Map.of(), ValString.create("Mars/Base")).toString())
-                .contains("Unknown time zone 'Mars/Base'");
-        assertThat(eval(expression, Map.of(), ValString.create("")).toString()).contains("There is no time zone");
+                .contains("'Mars/Base' is not a time zone");
+        // A zone from a field is data, so it is read in any form that data is in, and a blank one gives null.
+        assertThat(eval(expression, Map.of(), ValString.create("-0400")))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
+        assertThat(eval(expression, Map.of(), ValString.create(""))).isEqualTo(ValNull.INSTANCE);
+        // The third argument is the time zone where it is text, or is worked out for each row.
+        assertThat(eval("floor(datetime('2024-05-15T10:20:00Z'), P1D, ${field})", Map.of(),
+                ValString.create("America/New_York")))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
+        assertThat(eval("floor(datetime('2024-05-15T10:20:00Z'), P1D, 'America/New_York')", Map.of(),
+                ValNull.INSTANCE))
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
+        // A date has no time zone, so a zone from a field is an error beside one.
+        assertThat(eval("floor(date('2024-05-15'), P1M, ${field})", Map.of(), ValString.create("UTC")).toString())
+                .contains("A date has no time zone");
+        assertThat(eval("floor(26h, P1D, ${field})", Map.of(), ValString.create("UTC")).toString())
+                .contains("A duration has no time zone");
         // A null time zone gives null, as a function given a null does.
         assertThat(eval(expression, Map.of(), ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
         assertThat(eval(expression, Map.of(), ValErr.create("bad"))).isEqualTo(ValErr.create("bad"));

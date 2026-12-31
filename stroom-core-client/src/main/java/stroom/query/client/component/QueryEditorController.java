@@ -31,6 +31,7 @@ import stroom.query.api.Param;
 import stroom.query.api.QLVisResult;
 import stroom.query.api.Result;
 import stroom.query.api.TimeRange;
+import stroom.query.api.UserTimeZone;
 import stroom.query.client.DateTimeSettingsFactory;
 import stroom.query.client.QueryModel;
 import stroom.query.client.QueryResultConsumer;
@@ -68,6 +69,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /// A StroomQL query ([QueryEditor]): its editor and help, the query toolbar that runs it, and its
 /// results as a table and, when the query makes one, a visualisation. Shown by a query document and
@@ -483,6 +485,15 @@ public class QueryEditorController
     /// @param timeRange The time range the query runs over.
     public void setTimeRange(final TimeRange timeRange) {
         queryToolbar.setTimeRange(timeRange);
+    }
+
+    /// Makes this the query of an analytic rule or a report, which runs here in the time zone that the rule or the
+    /// report would run it in, and never in that of the user's preference.
+    ///
+    /// @param ruleTimeZone Gives the zone that is set on the rule or the report as it is edited, or `null` where it
+    ///                     has none, which is UTC.
+    public void setRuleTimeZone(final Supplier<UserTimeZone> ruleTimeZone) {
+        queryModel.setRuleTimeZone(ruleTimeZone);
     }
 
     /// Sets query parameters to be made available during query execution.

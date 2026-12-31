@@ -95,6 +95,9 @@ class DateFunction extends AbstractConstructorFunction {
 
     @Override
     void check(final Param[] params) throws ParseException {
+        if (params.length == 2) {
+            checkConstantZone(params, 1);
+        }
         if (params.length == 2 && params[0] instanceof final ValString text) {
             throw new ParseException("A date takes no time zone, as its text has none to apply. Write " + NAME
                                      + "('" + text + "')", 0);
@@ -112,9 +115,12 @@ class DateFunction extends AbstractConstructorFunction {
                     "A date takes no time zone, as it is a day with no time. Write " + NAME + "(x)");
             case final ValDateTime dateTime -> {
                 final ZoneId zone = vals.length == 2
-                        ? UserTimeZoneUtil.getZoneId(vals[1])
+                        ? zone(1, vals[1])
                         : queryZone.get();
-                yield Casts.toDate(dateTime, () -> zone);
+                // A blank zone from a field gives null.
+                yield zone == null
+                        ? ValNull.INSTANCE
+                        : Casts.toDate(dateTime, () -> zone);
             }
             case final ValString text when vals.length == 2 && isConstant(0) -> throw new IllegalArgumentException(
                     "A date takes no time zone, as its text has none to apply. Write " + NAME + "('" + text + "')");

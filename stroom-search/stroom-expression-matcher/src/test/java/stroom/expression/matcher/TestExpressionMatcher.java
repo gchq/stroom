@@ -47,6 +47,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -411,6 +412,31 @@ class TestExpressionMatcher {
             assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T09:15:00Z"), in)).isFalse();
             assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T08:31:00Z"), after)).isTrue();
             assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T08:29:00Z"), after)).isFalse();
+        }
+    }
+
+    // A matcher that outlives a search, as one of a processor filter or a retention rule does, is given no time zone,
+    // so its context zone is UTC, whatever the zone of the server.
+    @Test
+    void matcherWithNoSettingsIsInUtc() {
+        final QueryField time = QueryField.createDate("Time");
+        final TimeZone serverZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"));
+        try {
+            final ExpressionMatcher expressionMatcher = new ExpressionMatcher(Map.of(time.getFldName(), time));
+            final ExpressionOperator after = ExpressionOperator.builder()
+                    .addTerm(time.getFldName(), Condition.GREATER_THAN_OR_EQUAL_TO, "datetime('2024-07-01T09:00')")
+                    .build();
+            final ExpressionOperator day = ExpressionOperator.builder()
+                    .addTerm(time.getFldName(), Condition.GREATER_THAN_OR_EQUAL_TO, "date('2024-07-01')")
+                    .build();
+
+            assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T09:00:00Z"), after)).isTrue();
+            assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T08:59:59Z"), after)).isFalse();
+            assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T00:00:00Z"), day)).isTrue();
+            assertThat(expressionMatcher.match(timeAt(time, "2024-06-30T23:59:59Z"), day)).isFalse();
+        } finally {
+            TimeZone.setDefault(serverZone);
         }
     }
 

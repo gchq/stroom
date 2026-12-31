@@ -32,6 +32,8 @@ public final class QueryHelpTokens {
 
     private static final String SQL = "sql";
     private static final String DICTIONARY = "dictionary";
+    private static final String TIMEZONE = "timezone";
+    private static final String PARAM = "param";
     private static final String TWO_QUOTES = "\"\"";
 
     private QueryHelpTokens() {
@@ -40,7 +42,8 @@ public final class QueryHelpTokens {
 
     /// Reads a query that is only part written into tokens, with white space and comments, which the help counts.
     /// `sql` is the keyword of a sql clause after the data source of `from` or of a join, or before triple quotes,
-    /// but not as an alias, and `dictionary` is one after `in`. `is null`, `is not null`, `is distinct from` and
+    /// but not as an alias, `dictionary` is one after `in`, and `timezone` is one after the data sources of `from`
+    /// and the join lines, before its zone. `is null`, `is not null`, `is distinct from` and
     /// `is not distinct from` are each one condition, and a name with dots, as `hr.Username`, is one token too, as is
     /// a part of one, as `hr.`.
     ///
@@ -272,8 +275,45 @@ public final class QueryHelpTokens {
             }
         } else if (DICTIONARY.equalsIgnoreCase(text) && lastWordIs(before, TokenType.IN)) {
             return TokenType.DICTIONARY;
+        } else if (TIMEZONE.equalsIgnoreCase(text)
+                   // After `as` the word is an alias.
+                   && !lastWordIs(before, TokenType.AS)
+                   && isAfterSources(lastKeyword, valueSinceKeyword)
+                   && isBeforeZone(lexed, index)) {
+            return TokenType.TIMEZONE;
         }
         return TokenType.STRING;
+    }
+
+    // Whether a word is where a timezone clause can be: after the data source of from, its sql clause or a join
+    // line.
+    private static boolean isAfterSources(final TokenType lastKeyword, final boolean valueSinceKeyword) {
+        return valueSinceKeyword
+               && (lastKeyword == TokenType.FROM
+                   || lastKeyword == TokenType.SQL
+                   || lastKeyword == TokenType.JOIN
+                   || lastKeyword == TokenType.ON);
+    }
+
+    // Whether what follows a word is the zone of a timezone clause, as far as it is written: nothing yet, text in
+    // quotes, or `param` and its bracket.
+    private static boolean isBeforeZone(final List<? extends org.antlr.v4.runtime.Token> lexed, final int index) {
+        final int next = nextWord(lexed, index);
+        if (next == -1) {
+            return true;
+        }
+        final org.antlr.v4.runtime.Token token = lexed.get(next);
+        return switch (token.getType()) {
+            case StroomQLLexer.TEXT, StroomQLLexer.TRIPLE_TEXT, StroomQLLexer.BAD_TEXT -> true;
+            // A quote that isn't closed yet is the start of the zone.
+            case StroomQLLexer.UNKNOWN -> token.getText().equals("'") || token.getText().equals("\"");
+            case StroomQLLexer.NAME -> {
+                final int bracket = nextWord(lexed, next);
+                yield PARAM.equalsIgnoreCase(token.getText())
+                      && (bracket == -1 || lexed.get(bracket).getType() == StroomQLLexer.LEFT_PAREN);
+            }
+            default -> false;
+        };
     }
 
     private static boolean lastWordIs(final List<Token> tokens, final TokenType type) {

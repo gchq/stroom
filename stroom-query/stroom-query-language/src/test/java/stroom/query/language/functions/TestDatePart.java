@@ -110,7 +110,7 @@ class TestDatePart {
             + "datetime with its unit, as in fromEpoch(x, 'ms')",
             "datePart(datetime('2024-01-01T00:00:00Z'), ${field})|Unknown part of a date 'soon'. Use one of year, "
                 + "quarter",
-            "getYear(datetime('2024-01-01T00:00:00Z'), ${field})|Unknown time zone 'soon'"})
+            "getYear(datetime('2024-01-01T00:00:00Z'), ${field})|is not a time zone"})
     void errors(final String expression, final String message) {
         assertRefusedOrError(() -> eval(expression, ValString.create("soon")), message);
     }
@@ -131,9 +131,9 @@ class TestDatePart {
 
     @ParameterizedTest
     @CsvSource({"' '", "''"})
-    void blankZoneIsAnError(final String zone) throws ParseException {
-        assertThat(eval("getYear(datetime('2024-01-01T00:00:00Z'), ${field})", ValString.create(zone)).toString())
-                .contains("There is no time zone");
+    void blankZoneFromAFieldGivesNull(final String zone) throws ParseException {
+        assertThat(eval("getYear(datetime('2024-01-01T00:00:00Z'), ${field})", ValString.create(zone)))
+                .isEqualTo(ValNull.INSTANCE);
         // A null time zone gives null, as a function given a null does.
         assertThat(eval("getYear(datetime('2024-01-01T00:00:00Z'), ${field})", ValNull.INSTANCE))
                 .isEqualTo(ValNull.INSTANCE);
@@ -142,9 +142,9 @@ class TestDatePart {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "datePart(${field}, 'Year')|Unknown part of a date 'Year'",
-            "getYear(${field}, 'Mars/Base')|Unknown time zone 'Mars/Base'",
-            "getYear(${field}, '')|There is no time zone",
-            "datePart(${field}, 'year', 'Mars/Base')|Unknown time zone 'Mars/Base'",
+            "getYear(${field}, 'Mars/Base')|is not a time zone that is known",
+            "getYear(${field}, '')|A time zone can't be blank",
+            "datePart(${field}, 'year', 'Mars/Base')|is not a time zone that is known",
             "getYear(1h)|getYear() takes a date or a datetime, but is given a duration",
             "getYear(P1M)|getYear() takes a date or a datetime, but is given a period"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {

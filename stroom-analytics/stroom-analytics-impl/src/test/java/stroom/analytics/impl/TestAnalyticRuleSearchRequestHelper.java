@@ -28,9 +28,6 @@ import stroom.query.api.UserTimeZone;
 import stroom.query.common.v2.ExpressionContextFactory;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
-import stroom.security.api.SecurityContext;
-import stroom.ui.config.shared.UserPreferences;
-import stroom.ui.config.shared.UserPreferencesService;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -128,10 +125,7 @@ class TestAnalyticRuleSearchRequestHelper {
         return new AnalyticRuleSearchRequestHelper(searchRequestFactory, expressionContextFactory, ruleTimeZones());
     }
 
-    // The user has no preferences of their own, so a rule with no time zone runs in UTC
     private static RuleTimeZones ruleTimeZones() {
-        final UserPreferencesService userPreferencesService = Mockito.mock(UserPreferencesService.class);
-        Mockito.when(userPreferencesService.fetch()).thenReturn(UserPreferences.builder().build());
-        return new RuleTimeZones(() -> userPreferencesService, Mockito.mock(SecurityContext.class));
+        return new RuleTimeZones();
     }
 }

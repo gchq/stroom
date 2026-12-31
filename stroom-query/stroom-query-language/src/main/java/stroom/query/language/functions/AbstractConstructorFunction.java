@@ -19,6 +19,8 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
+import java.time.DateTimeException;
+import java.time.ZoneId;
 import java.util.function.Supplier;
 
 /// A function that makes a value of a date, a datetime, a duration or a period from constant text or from numbers,
@@ -91,6 +93,35 @@ abstract class AbstractConstructorFunction extends AbstractManyChildFunction {
     /// @return True if it is a constant.
     boolean isConstant(final int pos) {
         return constants[pos];
+    }
+
+    /// Refuses a time zone that is a constant and is not one that an author writes, when the expression is compiled,
+    /// whether or not the other arguments are constants.
+    ///
+    /// @param params The parameters.
+    /// @param pos    The position of the time zone, which may be past the last parameter.
+    /// @throws ParseException If the zone is refused. The message says what to write.
+    static void checkConstantZone(final Param[] params, final int pos) throws ParseException {
+        if (params.length > pos && params[pos] instanceof final Val val && val.type().isValue()) {
+            try {
+                UserTimeZoneUtil.writtenZone(val);
+            } catch (final DateTimeException e) {
+                throw new ParseException(e.getMessage(), 0);
+            }
+        }
+    }
+
+    /// Reads the time zone that is given at a position. A constant is one that the author wrote, in one of the
+    /// three forms of a zone. One from a field is data, which is read more widely.
+    ///
+    /// @param pos The position of the time zone.
+    /// @param val Its value, which is not null or an error.
+    /// @return The zone, or `null` if it is from a field and is blank, which gives null.
+    /// @throws DateTimeException If it is not a zone.
+    ZoneId zone(final int pos, final Val val) {
+        return isConstant(pos)
+                ? UserTimeZoneUtil.writtenZone(val)
+                : UserTimeZoneUtil.dataZone(val);
     }
 
     private Val evaluate(final Val[] vals) {

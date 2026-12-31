@@ -18,20 +18,36 @@ package stroom.query.language.functions;
 
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.UserTimeZone;
+import stroom.query.language.types.TextReader;
+import stroom.query.language.types.TextReading;
+import stroom.query.language.types.ZoneReader;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
 
 import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Set;
-import java.util.regex.Pattern;
+import java.util.concurrent.ConcurrentHashMap;
 
+/// The time zones of queries: the context zone of a query, and the readers of a zone that is given to a function.
+///
+/// There are two readers. A zone that the author of a query writes, as a constant or a parameter, and one that is
+/// picked, is in one of three forms, spelled exactly, and [#writtenZone(String)] reads it. A zone that is data, as
+/// one from a field, is read more widely by [#dataZone(String)], as data can't be corrected.
 public class UserTimeZoneUtil {
 
-    // The only names of time zones with no region that are not refused. They all mean the same to everybody.
-    private static final Set<String> UTC_NAMES = Set.of("UTC", "GMT", "UT", "Z");
-    private static final Pattern OFFSET_PATTERN = Pattern.compile("(?:UTC|GMT|UT)?[+-].*");
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UserTimeZoneUtil.class);
+    // The zones of browsers that have been warned of, so that each is warned of once and the log is not filled.
+    private static final Set<String> WARNED_LOCAL_ZONES = ConcurrentHashMap.newKeySet();
+    private static final int MAX_WARNED_LOCAL_ZONES = 100;
 
+    /// Gets the context zone that settings give: the zone that a query works in unless a function is given another.
+    ///
+    /// @param dateTimeSettings The settings of a search, or `null`.
+    /// @return The zone, which is UTC where there are no settings.
+    /// @throws DateTimeException If the zone of the settings is not one that can be picked.
     public static ZoneId getZoneId(final DateTimeSettings dateTimeSettings) {
         if (dateTimeSettings == null) {
             return ZoneOffset.UTC;
@@ -39,27 +55,54 @@ public class UserTimeZoneUtil {
         return getZoneId(dateTimeSettings.getTimeZone(), dateTimeSettings.getLocalZoneId());
     }
 
+    /// Gets the zone that was picked, as a preference of a user, the zone of a rule or a report, or the zone of a
+    /// column's format. A zone by its id is in one of the three forms that [#writtenZone(String)] reads. `Local` is
+    /// the zone of the user's browser, which is read as data is, and is UTC, with a warning in the log, where the
+    /// browser gives none that can be used. It is never the zone of the server, which can differ from node to node.
+    ///
+    /// @param userTimeZone The zone that was picked, or `null` for UTC.
+    /// @param localZoneId  The zone of the user's browser, or `null` if there is none.
+    /// @return The zone.
+    /// @throws DateTimeException If the zone is picked by an id that is not in one of the three forms.
     public static ZoneId getZoneId(final UserTimeZone userTimeZone,
                                    final String localZoneId) {
         if (userTimeZone != null) {
             if (UserTimeZone.Use.UTC.equals(userTimeZone.getUse())) {
                 return ZoneOffset.UTC;
             } else if (UserTimeZone.Use.LOCAL.equals(userTimeZone.getUse())) {
-                if (localZoneId != null) {
-                    try {
-                        return ZoneId.of(localZoneId);
-                    } catch (final RuntimeException e) {
-                        // Ignore.
-                    }
-                }
-                return ZoneId.systemDefault();
-
+                return localZone(localZoneId);
             } else if (UserTimeZone.Use.ID.equals(userTimeZone.getUse())) {
-                return getChosenZoneId(userTimeZone.getId());
+                return writtenZone(userTimeZone.getId());
             } else if (UserTimeZone.Use.OFFSET.equals(userTimeZone.getUse())) {
-                return ZoneOffset.ofHoursMinutes(
-                        NullSafe.getInt(userTimeZone.getOffsetHours()),
-                        NullSafe.getInt(userTimeZone.getOffsetMinutes()));
+                return offsetZone(userTimeZone);
+            }
+        }
+        return ZoneOffset.UTC;
+    }
+
+    /// Gets a zone that was stored before zones had three forms only, and that no upgrade rewrites, as that of a
+    /// processor profile or of the keys of a store. It is read as it always was: a zone by its id is any id that
+    /// Java knows, and `Local` is the zone of the server.
+    ///
+    /// @param userTimeZone The zone that was stored, or `null` for UTC.
+    /// @return The zone.
+    /// @throws DateTimeException If the zone has an id that is not known.
+    public static ZoneId getStoredZoneId(final UserTimeZone userTimeZone) {
+        if (userTimeZone != null) {
+            if (UserTimeZone.Use.ID.equals(userTimeZone.getUse())) {
+                final String id = userTimeZone.getId();
+                if (NullSafe.isBlankString(id)) {
+                    throw new DateTimeException("There is no time zone");
+                }
+                try {
+                    return ZoneId.of(id);
+                } catch (final DateTimeException e) {
+                    throw new DateTimeException("'" + id + "' is not a time zone that is known", e);
+                }
+            } else if (UserTimeZone.Use.OFFSET.equals(userTimeZone.getUse())) {
+                return offsetZone(userTimeZone);
+            } else if (UserTimeZone.Use.LOCAL.equals(userTimeZone.getUse())) {
+                return ZoneId.systemDefault();
             }
         }
         return ZoneOffset.UTC;
@@ -73,62 +116,107 @@ public class UserTimeZoneUtil {
         return getZoneId(NullSafe.get(expressionContext, ExpressionContext::getDateTimeSettings));
     }
 
-    /// Gets a time zone that a function is given.
+    /// Reads a time zone that the author of a query wrote, as a constant or a parameter, or that was picked. It is
+    /// `UTC`, an offset as `+01:00`, or a place as `Europe/London`, spelled exactly.
     ///
-    /// @param val The name or offset of the time zone.
-    /// @return The time zone.
-    /// @throws DateTimeException If there is no name or it can't be used.
-    static ZoneId getZoneId(final Val val) {
-        return getZoneId(val.type().isValue()
-                ? val.toString()
-                : null);
+    /// @param name The text of the zone.
+    /// @return The zone.
+    /// @throws DateTimeException If the text is blank or is not in one of the three forms. The message says what
+    ///                           to write, and is fit to show the author.
+    public static ZoneId writtenZone(final String name) {
+        final TextReading<ZoneId> reading = ZoneReader.written(name);
+        if (reading.isBad()) {
+            throw new DateTimeException(reading.reason());
+        }
+        return reading.value();
     }
 
-    /// Gets a time zone from its name, which must have a region, such as `Europe/London`, or be an offset or UTC.
+    /// Reads a time zone that is data, as one from a field: any id of the tz database, spelled exactly, `Z`, or an
+    /// offset in any form that the reader of datetimes takes, alone or after `UTC`, `GMT` or `UT`.
     ///
-    /// Short names such as `BST` and `EST` are refused, as they mean different things to different people. Java
-    /// thinks that `BST` is the time in Bangladesh.
-    ///
-    /// @param name The name or offset of the time zone.
-    /// @return The time zone.
-    /// @throws DateTimeException If there is no name or it can't be used.
-    static ZoneId getZoneId(final String name) {
+    /// @param name The text of the zone, which white space around is ignored in.
+    /// @return The zone, or `null` if the text is `null` or blank.
+    /// @throws DateTimeException If the text is not a zone. The message names it.
+    public static ZoneId dataZone(final String name) {
         if (NullSafe.isBlankString(name)) {
-            throw new DateTimeException("There is no time zone");
+            return null;
         }
-        final String trimmed = name.trim();
-        if (!isRegion(trimmed) && !UTC_NAMES.contains(trimmed) && !OFFSET_PATTERN.matcher(trimmed).matches()) {
-            throw unknown(trimmed, null);
+        final String trimmed = name.strip();
+        final ZoneId zone = TextReader.dataZone(trimmed);
+        if (zone == null) {
+            throw new DateTimeException("'" + trimmed + "' is not a time zone");
         }
-        return parse(trimmed);
+        return zone;
     }
 
-    /// Tells whether the name of a time zone has a region, such as `Europe/London`.
+    /// Reads the time zone that a function is given as a constant, which is checked when the query is compiled.
     ///
-    /// @param name The name.
-    /// @return True if it does.
-    public static boolean isRegion(final String name) {
-        return name.contains("/");
-    }
-
-    // A time zone that has been chosen from a list. The lists used to have short names, so any that Java knows is still
-    // used if it was chosen then.
-    private static ZoneId getChosenZoneId(final String name) {
-        if (NullSafe.isBlankString(name)) {
-            throw new DateTimeException("There is no time zone");
+    /// @param val The constant, which is a value.
+    /// @return The zone.
+    /// @throws DateTimeException If it is blank or is not in one of the three forms that an author writes.
+    static ZoneId writtenZone(final Val val) {
+        if (!(val instanceof ValString)) {
+            throw new DateTimeException("A time zone is text, as 'Europe/London', and not "
+                                        + Casts.lowerArticle(val.type()));
         }
-        return parse(name);
+        return writtenZone(val.toString());
     }
 
-    private static ZoneId parse(final String name) {
+    /// Reads the time zone that a function is given for a row, from a field or any value that is not a constant.
+    ///
+    /// @param val The value of the row.
+    /// @return The zone, or `null` if the value is null or blank, which gives null.
+    /// @throws DateTimeException If it is not a zone, which is an error for the row.
+    static ZoneId dataZone(final Val val) {
+        if (!val.type().isValue()) {
+            return null;
+        }
+        return dataZone(val.toString());
+    }
+
+    /// Says why the time zone that a function is given is refused, where it is a constant or a query parameter, which
+    /// the author of the query wrote, and so must be in one of the three forms of a zone that is written.
+    ///
+    /// @param param The parameter of the function that is its time zone.
+    /// @return Why it is refused, or `null` if it is not, as it is in one of the three forms, is null, or is worked
+    ///         out for each row.
+    static String writtenZoneRefusal(final Param param) {
+        if (ConstantParam.isPerRow(param)) {
+            return null;
+        }
+        final Val val = ConstantParam.getValue(param);
+        if (val == null) {
+            return null;
+        }
         try {
-            return ZoneId.of(name);
+            writtenZone(val);
+            return null;
         } catch (final DateTimeException e) {
-            throw unknown(name, e);
+            return e.getMessage();
         }
     }
 
-    private static DateTimeException unknown(final String name, final DateTimeException cause) {
-        return new DateTimeException("Unknown time zone '" + name + "'. Use a name such as Europe/London", cause);
+    // The zone of a user's browser, which is data, or UTC where the browser gives none that can be used.
+    private static ZoneId localZone(final String localZoneId) {
+        try {
+            final ZoneId zone = dataZone(localZoneId);
+            if (zone != null) {
+                return zone;
+            }
+        } catch (final DateTimeException e) {
+            LOGGER.debug(() -> "The time zone of the browser can't be used", e);
+        }
+        final String key = String.valueOf(localZoneId);
+        if (WARNED_LOCAL_ZONES.size() < MAX_WARNED_LOCAL_ZONES && WARNED_LOCAL_ZONES.add(key)) {
+            LOGGER.warn("A time zone of Local was asked for, but the browser gave '{}', which is not a time zone "
+                        + "that can be used, so UTC is used", localZoneId);
+        }
+        return ZoneOffset.UTC;
+    }
+
+    private static ZoneId offsetZone(final UserTimeZone userTimeZone) {
+        return ZoneOffset.ofHoursMinutes(
+                NullSafe.getInt(userTimeZone.getOffsetHours()),
+                NullSafe.getInt(userTimeZone.getOffsetMinutes()));
     }
 }

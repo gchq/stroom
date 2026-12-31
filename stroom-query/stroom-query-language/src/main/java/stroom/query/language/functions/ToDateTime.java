@@ -68,6 +68,12 @@ class ToDateTime extends AbstractCalendarFunction {
     }
 
     @Override
+    boolean zoneAppliesToDates() {
+        // The zone picks the instant that the day starts at.
+        return true;
+    }
+
+    @Override
     int getZonePos(final Param[] params) {
         return 1;
     }

@@ -60,9 +60,9 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
             for (int i = 0; i < params.length; i++) {
                 if (params[i] instanceof final Val val) {
                     if (i == zonePos) {
-                        // A null time zone gives null.
+                        // A null time zone gives null. One that is written is in one of the three forms.
                         if (val.type().isValue()) {
-                            UserTimeZoneUtil.getZoneId(val);
+                            UserTimeZoneUtil.writtenZone(val);
                         }
                     } else if (isDate(i)
                             ? !DateReader.isBlank(val)
@@ -72,6 +72,7 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
                     }
                 }
             }
+            checkZoneApplies(params, zonePos);
             // Text of a date written in the expression is in the time zone of the query, as its author wrote it, so
             // a mistake in it, or in the time zone, is reported now.
             if (zonePos == NO_ZONE || zonePos >= params.length) {
@@ -116,6 +117,55 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
     /// @throws DateTimeException If it isn't a date. The message is fit to show the query's author.
     Instant readWritten(final ValString text, final Supplier<ZoneId> zone) {
         return DateReader.readInstant(text, zone);
+    }
+
+    /// Tells whether a time zone can apply where every value that the function is given is a date. A date has no
+    /// time zone, so a zone beside one is refused, unless the function makes an instant of the date, which the zone
+    /// picks.
+    ///
+    /// @return True if the function takes a time zone with a date.
+    boolean zoneAppliesToDates() {
+        return false;
+    }
+
+    // Refuses a time zone beside constants that are dates and no datetime, when the expression is compiled.
+    private void checkZoneApplies(final Param[] params, final int zonePos) {
+        if (zonePos == NO_ZONE || zonePos >= params.length || zoneAppliesToDates()) {
+            return;
+        }
+        final Val[] vals = new Val[zonePos];
+        for (int i = 0; i < zonePos; i++) {
+            if (!(params[i] instanceof final Val val)) {
+                return;
+            }
+            vals[i] = val;
+        }
+        final String refusal = zoneRefusal(vals);
+        if (refusal != null) {
+            throw new IllegalArgumentException(refusal);
+        }
+    }
+
+    // Why a time zone can't apply to values: they have a date and nothing that is read on a clock.
+    private String zoneRefusal(final Val[] vals) {
+        if (zoneAppliesToDates()) {
+            return null;
+        }
+        boolean hasDate = false;
+        for (int i = 0; i < vals.length; i++) {
+            // A null beside a date gives null, as it does with no time zone.
+            if (vals[i] == null || vals[i].type().isNull()) {
+                return null;
+            }
+            // Text that a cast reads as a datetime is read on a clock too.
+            if (vals[i] instanceof ValDateTime || isDate(i) && vals[i] instanceof ValString) {
+                return null;
+            }
+            hasDate |= vals[i] instanceof ValDate;
+        }
+        return hasDate
+                ? "A date has no time zone, so '" + name + "' takes none with one. Leave the time zone out"
+                : null;
     }
 
     /// Gets the position of the time zone parameter.
@@ -166,6 +216,14 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
                     && !DateReader.isBlank(text)) {
                     generators[i] = new StaticValueGen(readParameter(text));
                 }
+            }
+        }
+        // A time zone that is a constant, or a query parameter, is written by the query's author, so is in one of the
+        // three forms of a zone. One from a field is data, and is read more widely for each row.
+        if (zonePos >= 0 && zonePos < params.length) {
+            final String refusal = UserTimeZoneUtil.writtenZoneRefusal(params[zonePos]);
+            if (refusal != null) {
+                return new StaticValueGen(ValErr.create(refusal));
             }
         }
         final Gen gen = new Gen(this, generators, zonePos);
@@ -236,9 +294,17 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
                 if (!hasZone) {
                     return function.evaluate(vals, function.queryZone);
                 }
-                // The time zone is always the last parameter.
-                final ZoneId zoneId = UserTimeZoneUtil.getZoneId(vals[zonePos]);
-                return function.evaluate(Arrays.copyOf(vals, zonePos), () -> zoneId);
+                // The time zone is always the last parameter. One that is blank gives null.
+                final ZoneId zoneId = UserTimeZoneUtil.dataZone(vals[zonePos]);
+                if (zoneId == null) {
+                    return ValNull.INSTANCE;
+                }
+                final Val[] rest = Arrays.copyOf(vals, zonePos);
+                final String refusal = function.zoneRefusal(rest);
+                if (refusal != null) {
+                    return ValErr.create(refusal);
+                }
+                return function.evaluate(rest, () -> zoneId);
             } catch (final RuntimeException e) {
                 return ValErr.create(e.getMessage());
             }

@@ -192,7 +192,7 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
     }
 
     /// @return The time zone that it runs in, its query's dates and its schedule being read in it and the dates of
-    /// what it gives written in it, or null if it runs in the time zone of the user it runs as.
+    /// what it gives written in it, or null if none is set, when it runs in UTC.
     public UserTimeZone getTimeZone() {
         return timeZone;
     }
@@ -357,7 +357,7 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
             return self();
         }
 
-        /// @param timeZone The time zone that it runs in, or null for that of the user it runs as.
+        /// @param timeZone The time zone that it runs in, or null for none set, which is UTC.
         /// @return This builder.
         public B timeZone(final UserTimeZone timeZone) {
             this.timeZone = timeZone;

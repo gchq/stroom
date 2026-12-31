@@ -25,6 +25,20 @@ parser grammar StroomQLParser;
 
 options { tokenVocab = StroomQLLexer; }
 
+@members {
+    // Whether the next words are the start of a timezone clause: `timezone`, and then text in quotes or `param(`.
+    private boolean isTimezoneClause() {
+        if (!_input.LT(1).getText().equalsIgnoreCase("timezone")) {
+            return false;
+        }
+        final int next = _input.LA(2);
+        if (next == TEXT || next == TRIPLE_TEXT || next == BAD_TEXT) {
+            return true;
+        }
+        return next == NAME && _input.LT(2).getText().equalsIgnoreCase("param") && _input.LA(3) == LEFT_PAREN;
+    }
+}
+
 queryEntry : query EOF ;
 
 expressionEntry : expression EOF ;
@@ -51,6 +65,9 @@ clause : FROM source alias? sql?                                         # fromC
        | LIMIT LONG (COMMA LONG)*                                        # limitClause
        | SELECT selectItem (COMMA selectItem)*                           # selectClause
        | SHOW AS? name (LEFT_PAREN (showParam (COMMA showParam)*)? RIGHT_PAREN)? # showClause
+       // The context zone of the query, as `timezone 'Europe/London'` or `timezone param('tz')`. `timezone` is a
+       // word of the language only here, where a clause can start and text in quotes or `param(` follows it.
+       | {isTimezoneClause()}? NAME zone                                 # timezoneClause
        // A sql clause out of place, or a word and a value that are not a clause, which the reader refuses.
        | NAME (TEXT | TRIPLE_TEXT | BAD_TEXT | LONG | DOUBLE | BRACED_NAME)+ # sqlClause
        ;
@@ -61,6 +78,12 @@ source : name                                                            # nameS
        | NAME LEFT_PAREN (name | TEXT | BAD_TEXT)? RIGHT_PAREN           # paramSource
        | LEFT_PAREN query RIGHT_PAREN                                    # querySource
        ;
+
+// The zone of a timezone clause: constant text, or a parameter, as `param('tz')`, which the reader of the query
+// checks.
+zone : (TEXT | TRIPLE_TEXT | BAD_TEXT)                                   # textZone
+     | NAME LEFT_PAREN (name | TEXT | BAD_TEXT)? RIGHT_PAREN             # paramZone
+     ;
 
 alias : AS (name | TEXT | BAD_TEXT) ;
 

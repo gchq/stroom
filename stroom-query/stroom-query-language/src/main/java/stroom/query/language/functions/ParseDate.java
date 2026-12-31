@@ -71,9 +71,12 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "timezone",
                                         argType = ValString.class,
-                                        description = "The time zone, e.g. 'Europe/London' or '+0400', which can be " +
-                                                "a field. Short names such as 'BST' and 'EST' are not accepted, as " +
-                                                "they mean different things to different people."),
+                                        description = "The time zone: 'UTC', an offset such as '+04:00', or a " +
+                                                "place such as 'Europe/London', spelled exactly. Short names " +
+                                                "such as 'BST' and 'EST' are refused, as they mean different " +
+                                                "things to different people. It can be a field, which is read " +
+                                                "more widely, as data is: any id of the tz database, 'Z', or an " +
+                                                "offset such as '+0400'. A blank or null one gives null."),
                         },
                         description = "Parse dateString using the supplied date format pattern. If dateString " +
                                       "has no offset then it is in the supplied timezone.")})
@@ -174,6 +177,14 @@ class ParseDate extends AbstractFunction {
             return gen;
         }
 
+        // A time zone that is a query parameter is written by the query's author, as a constant is, so is in one of
+        // the three forms of a zone. One from a field is data, and is read more widely for each row.
+        if (zoneFunction != null) {
+            final String refusal = UserTimeZoneUtil.writtenZoneRefusal(zoneFunction);
+            if (refusal != null) {
+                return new StaticValueGen(ValErr.create(refusal));
+            }
+        }
         final Generator childGenerator = function.createGenerator();
         return zoneFunction == null
                 // A query parameter is written by the query's author, as a constant is.
@@ -225,7 +236,11 @@ class ParseDate extends AbstractFunction {
             Supplier<ZoneId> rowZone = zone;
             if (zoneVal != null) {
                 try {
-                    final ZoneId rowZoneId = UserTimeZoneUtil.getZoneId(zoneVal);
+                    // A zone from a field is data, and a blank one gives null.
+                    final ZoneId rowZoneId = UserTimeZoneUtil.dataZone(zoneVal);
+                    if (rowZoneId == null) {
+                        return ValNull.INSTANCE;
+                    }
                     rowZone = () -> rowZoneId;
                 } catch (final DateTimeException e) {
                     return ValErr.create(e.getMessage());

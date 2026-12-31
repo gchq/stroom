@@ -19,6 +19,7 @@ package stroom.query.client;
 import stroom.dashboard.shared.DashboardSearchResponse;
 import stroom.dispatch.client.RestFactory;
 import stroom.docref.DocRef;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.DestroyReason;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.GroupSelection;
@@ -29,6 +30,8 @@ import stroom.query.api.Result;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.SearchRequestSource.SourceType;
 import stroom.query.api.TimeRange;
+import stroom.query.api.UserTimeZone;
+import stroom.query.api.UserTimeZone.Use;
 import stroom.query.client.model.ResultStoreModel;
 import stroom.query.shared.QueryContext;
 import stroom.query.shared.QueryResource;
@@ -84,6 +87,9 @@ public class QueryModel implements HasHandlers {
     // mean late results and poll churn.
     private Long timeout;
 
+    // Gives the zone of the rule or the report whose query this is, where it is one's. Null for a query of a user's.
+    private Supplier<UserTimeZone> ruleTimeZone;
+
     private final List<SearchStateListener> searchStateListeners = new ArrayList<>();
     private final List<SearchErrorListener> errorListeners = new ArrayList<>();
     private final List<TokenErrorListener> tokenErrorListeners = new ArrayList<>();
@@ -99,6 +105,30 @@ public class QueryModel implements HasHandlers {
         this.dateTimeSettingsFactory = dateTimeSettingsFactory;
         this.resultStoreModel = resultStoreModel;
         this.queryTablePreferencesSupplier = queryTablePreferencesSupplier;
+    }
+
+    /// Makes this the model of the query of an analytic rule or a report, which runs in the editor of one in the
+    /// time zone that the rule or the report would run it in: the zone set on it, saved or not, and UTC where it has
+    /// none. It never runs in the zone of the user's preference, as a rule runs with no user.
+    ///
+    /// @param ruleTimeZone Gives the zone that is set on the rule or the report as it is edited, or `null` where it
+    ///                     has none.
+    public void setRuleTimeZone(final Supplier<UserTimeZone> ruleTimeZone) {
+        this.ruleTimeZone = ruleTimeZone;
+    }
+
+    // The settings of a search: those of the user, but for the zone where the query is a rule's or a report's.
+    private DateTimeSettings dateTimeSettings() {
+        final DateTimeSettings settings = dateTimeSettingsFactory.getDateTimeSettings();
+        if (ruleTimeZone == null || settings == null) {
+            return settings;
+        }
+        final UserTimeZone set = ruleTimeZone.get();
+        // Local is the zone of a browser, which a rule that runs on a server hasn't, so it is UTC there, and here.
+        final UserTimeZone zone = set == null || Use.LOCAL.equals(set.getUse())
+                ? UserTimeZone.utc()
+                : set;
+        return settings.copy().timeZone(zone).build();
     }
 
     public void addResultComponent(final String componentId, final QueryResultConsumer resultComponent) {
@@ -189,7 +219,7 @@ public class QueryModel implements HasHandlers {
                 .params(params)
                 .timeRange(timeRange)
                 .queryInfo(queryInfo)
-                .dateTimeSettings(dateTimeSettingsFactory.getDateTimeSettings())
+                .dateTimeSettings(dateTimeSettings())
                 .additionalQueryExpression(additionalQueryExpression)
                 .build();
 

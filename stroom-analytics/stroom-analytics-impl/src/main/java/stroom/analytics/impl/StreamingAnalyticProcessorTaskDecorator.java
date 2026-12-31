@@ -21,6 +21,7 @@ import stroom.core.dataprocess.ProcessorTaskDecorator;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.processor.shared.ProcessorFilter;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ParamUtil;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.TableSettings;
@@ -127,11 +128,14 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
     }
 
     private Optional<AnalyticFieldListConsumer> createEventConsumer(final StreamingAnalytic analytic) {
-        // The cached request is made as the processing user, so its time zone is worked out again as the user this task
-        // runs as, that of its processor filter
+        // The cached request is in the zone of the rule, or in the one that the text of its query sets, neither of
+        // which is a user's. It is given the time now, as it was compiled before this task.
+        final DateTimeSettings compiled = analytic.searchRequest().getDateTimeSettings();
         final SearchRequest searchRequest = analytic.searchRequest()
                 .copy()
-                .dateTimeSettings(ruleTimeZones.dateTimeSettingsOf(analytic.analyticRuleDoc(), null))
+                .dateTimeSettings(compiled == null
+                        ? ruleTimeZones.dateTimeSettingsOf(analytic.analyticRuleDoc(), null)
+                        : compiled.copy().referenceTime(null).build())
                 .build();
         // A streaming rule never finishes to report what is left out as errors, so they are logged as they happen.
         final ExpressionContext expressionContext = expressionContextFactory

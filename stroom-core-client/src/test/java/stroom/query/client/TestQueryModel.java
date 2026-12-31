@@ -19,10 +19,12 @@ package stroom.query.client;
 import stroom.dashboard.shared.DashboardSearchResponse;
 import stroom.dispatch.client.FakeRestFactory;
 import stroom.dispatch.client.FakeRestFactory.FakeRequest;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.DestroyReason;
 import stroom.query.api.QueryKey;
 import stroom.query.api.Result;
 import stroom.query.api.TableResult;
+import stroom.query.api.UserTimeZone;
 import stroom.query.client.model.ResultStoreModel;
 import stroom.query.shared.QueryResource;
 import stroom.query.shared.QuerySearchRequest;
@@ -52,6 +54,7 @@ class TestQueryModel {
     private final List<List<ErrorMessage>> errors = new ArrayList<>();
     private QueryResultConsumer table;
     private ResultStoreModel resultStoreModel;
+    private DateTimeSettingsFactory dateTimeSettingsFactory;
     private QueryModel queryModel;
 
     @BeforeEach
@@ -59,10 +62,11 @@ class TestQueryModel {
         // The query resource is made with GWT.create, which only works in a browser
         GWTMockUtilities.disarm();
         resultStoreModel = Mockito.mock(ResultStoreModel.class);
+        dateTimeSettingsFactory = Mockito.mock(DateTimeSettingsFactory.class);
         queryModel = new QueryModel(
                 new SimpleEventBus(),
                 restFactory,
-                Mockito.mock(DateTimeSettingsFactory.class),
+                dateTimeSettingsFactory,
                 resultStoreModel,
                 () -> null);
         table = Mockito.mock(QueryResultConsumer.class);
@@ -85,6 +89,70 @@ class TestQueryModel {
                 .isEmpty();
         assertThat(searching)
                 .containsExactly(false);
+    }
+
+    // A query of a user's own runs in the zone of their preference
+    @Test
+    void startNewSearch_inTheUsersZone() {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(usersSettings());
+
+        startSearch();
+
+        assertThat(searchRequest(restFactory.getRequests().getFirst(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.fromId("Europe/London"));
+    }
+
+    // The query of a rule or a report runs in its editor in the zone that is set on it as it is edited, and never
+    // in that of the user's preference
+    @Test
+    void startNewSearch_inTheRulesZone() {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(usersSettings());
+        final UserTimeZone[] ruleZone = {UserTimeZone.fromId("Asia/Tokyo")};
+        queryModel.setRuleTimeZone(() -> ruleZone[0]);
+
+        startSearch();
+        final DateTimeSettings settings = searchRequest(restFactory.getRequests().getFirst(), null)
+                .getQueryContext()
+                .getDateTimeSettings();
+        assertThat(settings.getTimeZone()).isEqualTo(UserTimeZone.fromId("Asia/Tokyo"));
+        // The rest is the user's, as how the results are shown is.
+        assertThat(settings.getDateTimePattern()).isEqualTo(usersSettings().getDateTimePattern());
+        assertThat(settings.getLocalZoneId()).isEqualTo(usersSettings().getLocalZoneId());
+
+        // The zone is read when the search starts, so one that is changed and not yet saved is used.
+        ruleZone[0] = UserTimeZone.fromOffset(5, 30);
+        startSearch(false, 2);
+        assertThat(searchRequest(restFactory.getLastRequest(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.fromOffset(5, 30));
+    }
+
+    // A rule with no zone, or with Local, which a server hasn't, runs in UTC, so its query does here
+    @Test
+    void startNewSearch_ruleWithNoZoneIsInUtc() {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(usersSettings());
+        final UserTimeZone[] ruleZone = {null};
+        queryModel.setRuleTimeZone(() -> ruleZone[0]);
+
+        startSearch();
+        assertThat(searchRequest(restFactory.getRequests().getFirst(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.utc());
+
+        ruleZone[0] = UserTimeZone.local();
+        startSearch(false, 2);
+        assertThat(searchRequest(restFactory.getLastRequest(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.utc());
+    }
+
+    private static DateTimeSettings usersSettings() {
+        return DateTimeSettings.builder()
+                .dateTimePattern("yyyy-MM-dd HH:mm")
+                .timeZone(UserTimeZone.fromId("Europe/London"))
+                .localZoneId("Europe/Paris")
+                .build();
     }
 
     @Test

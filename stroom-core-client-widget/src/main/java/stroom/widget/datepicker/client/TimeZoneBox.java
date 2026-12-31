@@ -30,8 +30,8 @@ import com.google.gwt.user.client.ui.Composite;
 import com.google.gwt.user.client.ui.Widget;
 
 /// A time zone: how it is given (local, UTC, an id or an offset), then the id or the offset as
-/// chosen. Where the time zone may be left to that of the user something runs as, as an analytic
-/// rule's, that is offered first ([#offerRunAsUser()]) in place of Local, and is no time zone (null).
+/// chosen. Where it is the time zone of something that runs on a server, as an analytic rule's,
+/// Local is left out ([#leaveLocalOut(String, String)]), and no time zone (null) is shown as UTC.
 /// Its markup is `TimeZoneBox.ui.xml`.
 public final class TimeZoneBox extends Composite {
 
@@ -53,7 +53,9 @@ public final class TimeZoneBox extends Composite {
     // The offset's minutes, which can't be set here, as browsers don't support minute offsets: kept
     // as they were set, so a time zone that has them keeps them
     private int timeZoneOffsetMinutes;
-    private boolean runAsUserOffered;
+    private boolean localLeftOut;
+    // Whether no time zone was set, where Local is left out: it is shown as UTC, and kept as none
+    private boolean noneSet;
     private Runnable onChange;
 
     public TimeZoneBox() {
@@ -67,8 +69,11 @@ public final class TimeZoneBox extends Composite {
         timeZoneUse.addItem(Choice.OFFSET);
         timeZoneUse.setValue(Choice.UTC);
 
+        // Only the ids of places are offered, as a time zone is given by no other.
         for (final String tz : MomentJs.getTimeZoneIds()) {
-            timeZoneId.addItem(tz);
+            if (UserTimeZone.isPlaceId(tz)) {
+                timeZoneId.addItem(tz);
+            }
         }
 
         timeZoneOffsetHours.setMin(-12);
@@ -82,30 +87,32 @@ public final class TimeZoneBox extends Composite {
         initWidget(widget);
     }
 
-    /// Offers the time zone of the user that something runs as, first, in place of Local, which is
-    /// the zone of the user's browser and means nothing where it runs, on a server. It is chosen,
-    /// as it is what no time zone means. Its label says what it is for.
+    /// Leaves Local out, for the time zone of something that runs with no user, on a server, as an
+    /// analytic rule or a report: Local is the zone of a user's browser, and means nothing there. So
+    /// the box offers the three forms of a zone: UTC, the id of a place and an offset. What has no
+    /// time zone set runs in UTC, and never in the zone of a user's preference, so no time zone
+    /// (null) is shown as UTC, and stays no time zone until the user picks another.
     ///
     /// @param label    The label of the time zone, as "Time Zone".
-    /// @param helpText What the time zone is for, and what the user's means.
-    public void offerRunAsUser(final String label, final String helpText) {
-        runAsUserOffered = true;
+    /// @param helpText What the time zone is for, and what none set means.
+    public void leaveLocalOut(final String label, final String helpText) {
+        localLeftOut = true;
+        noneSet = true;
         timeZoneUse.clear();
-        timeZoneUse.addItem(Choice.RUN_AS_USER);
         timeZoneUse.addItem(Choice.UTC);
         timeZoneUse.addItem(Choice.ID);
         timeZoneUse.addItem(Choice.OFFSET);
-        timeZoneUse.setValue(Choice.RUN_AS_USER);
+        timeZoneUse.setValue(Choice.UTC);
         timeZoneGroup.setLabel(label);
         timeZoneGroup.setHelpText(helpText);
-        timeZoneGroup.setScreenReaderText("User it runs as, UTC, Id or Offset. Default is the user it runs as.");
+        timeZoneGroup.setScreenReaderText("UTC, Id or Offset. Default is UTC.");
         changeVisible();
     }
 
-    /// @return The time zone, or null if it is the time zone of the user that something runs as
-    /// ([#offerRunAsUser]).
+    /// @return The time zone, or null if none was set ([#setUserTimeZone(UserTimeZone)]) where Local is
+    /// left out ([#leaveLocalOut(String, String)]) and it is still shown as UTC, which none set is.
     public UserTimeZone getUserTimeZone() {
-        if (Choice.RUN_AS_USER.equals(timeZoneUse.getValue())) {
+        if (localLeftOut && noneSet && Choice.UTC.equals(timeZoneUse.getValue())) {
             return null;
         }
         return UserTimeZone.builder()
@@ -116,9 +123,10 @@ public final class TimeZoneBox extends Composite {
                 .build();
     }
 
-    /// @param userTimeZone The time zone, or null: the time zone of the user that something runs
-    ///                     as where that is offered, else no change.
+    /// @param userTimeZone The time zone, or null: no time zone, shown as UTC, where Local is left
+    ///                     out, else no change.
     public void setUserTimeZone(final UserTimeZone userTimeZone) {
+        noneSet = userTimeZone == null;
         if (userTimeZone != null) {
             timeZoneUse.setValue(choiceOf(userTimeZone.getUse()));
             timeZoneId.setValue(userTimeZone.getId());
@@ -127,14 +135,13 @@ public final class TimeZoneBox extends Composite {
                     ? userTimeZone.getOffsetMinutes()
                     : 0;
             changeVisible();
-        } else if (runAsUserOffered) {
-            timeZoneUse.setValue(Choice.RUN_AS_USER);
+        } else if (localLeftOut) {
+            timeZoneUse.setValue(Choice.UTC);
             changeVisible();
         }
     }
 
-    /// @return How the time zone is given, or null if it is that of the user that something runs
-    /// as.
+    /// @return How the time zone is given.
     public Use getTimeZoneUse() {
         final Choice choice = timeZoneUse.getValue();
         return choice == null
@@ -224,16 +231,15 @@ public final class TimeZoneBox extends Composite {
         this.onChange = onChange;
     }
 
-    // The choice of how a time zone is given. Where the user that something runs as is offered,
-    // Local isn't, and a time zone of Local, or of no use, is run in UTC on the server, so it is
-    // shown as UTC; it is no time zone, not Local, that is the user's
+    // The choice of how a time zone is given. Where Local is left out, a time zone of Local, or of
+    // no use, is run in UTC on the server, so it is shown as UTC
     private Choice choiceOf(final Use use) {
         if (use == null) {
             return Choice.UTC;
         }
         switch (use) {
             case LOCAL:
-                return runAsUserOffered
+                return localLeftOut
                         ? Choice.UTC
                         : Choice.LOCAL;
             case ID:
@@ -253,10 +259,8 @@ public final class TimeZoneBox extends Composite {
     // --------------------------------------------------------------------------------
 
 
-    // How a time zone is given, as the box lists it: as UserTimeZone gives it, or as that of the
-    // user that something runs as
+    // How a time zone is given, as the box lists it
     private enum Choice implements HasDisplayValue {
-        RUN_AS_USER("User it runs as", null),
         LOCAL(Use.LOCAL.getDisplayValue(), Use.LOCAL),
         UTC(Use.UTC.getDisplayValue(), Use.UTC),
         ID(Use.ID.getDisplayValue(), Use.ID),

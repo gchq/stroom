@@ -23,7 +23,11 @@ import io.vavr.Tuple;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.text.ParseException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -240,17 +244,19 @@ public class TestDateUtil {
                 .withOutputType(ZoneId.class)
                 .withSingleArgTestFunction(ThrowingFunction.unchecked(DateUtil::getTimeZone))
                 .withSimpleEqualityAssertion()
-                .addCase(null, ZoneOffset.UTC)
-                .addCase("", ZoneOffset.UTC)
-                .addCase(" ", ZoneOffset.UTC)
-                .addCase("Z", ZoneOffset.UTC)
-                .addCase("+2", ZoneOffset.ofHours(2))
-                .addCase("+02", ZoneOffset.ofHours(2))
-                .addCase("+0200", ZoneOffset.ofHours(2))
+                .addCase("UTC", ZoneOffset.UTC)
                 .addCase("+02:00", ZoneOffset.ofHours(2))
-                .addCase("+020000", ZoneOffset.ofHours(2))
-                .addCase("+02:00:00", ZoneOffset.ofHours(2))
-                .addCase("+02:30:10", ZoneOffset.ofHoursMinutesSeconds(2, 30, 10))
+                .addCase("-05:30", ZoneOffset.ofHoursMinutes(-5, -30))
+                .addCase("Europe/London", ZoneId.of("Europe/London"))
                 .build();
+    }
+
+    // A time zone that is written is `UTC`, an offset as `+01:00` or a place, and nothing else, a blank one included
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " ", "Z", "+2", "+02", "+0200", "+020000", "+02:00:00", "GMT", "BST", "Mars/Base"})
+    void testGetTimeZoneRefused(final String timeZone) {
+        assertThatThrownBy(() -> DateUtil.getTimeZone(timeZone))
+                .isInstanceOf(ParseException.class);
     }
 }

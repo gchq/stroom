@@ -67,7 +67,8 @@ class TestArgTypes {
             "variance(1, datetime('2024-07-01T00:00:00Z'))|variance() takes a number, a duration or a period as its "
                 + "2nd "
             + "argument, but is given a datetime",
-            "floor(datetime('2024-07-01T00:00:00Z'), 1d, 5m)|floor() takes a date or a datetime as its 3rd argument, "
+            "floor(datetime('2024-07-01T00:00:00Z'), 1d, 5m)|floor() takes a date, a datetime or a string as its 3rd "
+            + "argument, "
                 + "but is given "
             + "a duration",
             // Text is joined only to text.

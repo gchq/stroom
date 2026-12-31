@@ -43,6 +43,9 @@ class TestFunctionNullsAndErrors {
             "concat", "coalesce", "if", "case", "decode", "max", "min", "sum", "average", "stDev", "variance",
             "and", "or", "in", "in~", "isDistinctFrom");
 
+    // The functions that round, whose third argument is an origin or a time zone.
+    private static final Set<String> ROUNDING = Set.of("floor", "ceiling", "round");
+
     // The functions that choose a value, which only work out what they give, so an error elsewhere isn't seen.
     private static final Set<String> CHOOSING = Set.of("if", "case", "decode", "coalesce");
 
@@ -103,7 +106,11 @@ class TestFunctionNullsAndErrors {
                         // with one is refused, as it is always null.
                         final String written = call(name, with(samples, i, "null"));
                         final Val withWrittenNull = eval(written, ValNull.INSTANCE);
-                        if (!isComparisonWithNull(withWrittenNull)
+                        // In the third place of rounding a null that is written is no origin, as it has been, and
+                        // not a time zone, until stage 15 takes the null that holds an origin's place away.
+                        final boolean noOrigin = ROUNDING.contains(def.name()) && i == 2 && samples.size() == 3;
+                        if (!noOrigin
+                            && !isComparisonWithNull(withWrittenNull)
                             && (withWrittenNull.type().isError()
                                 || (!leavesNullsOut && !withWrittenNull.type().isNull()))) {
                             wrong.add(written + " gives " + withWrittenNull);
@@ -197,6 +204,10 @@ class TestFunctionNullsAndErrors {
     // The sample values of an argument, as they are written, for each of the types that it takes.
     private static List<String> samples(final FunctionArg arg) {
         final Set<String> samples = new LinkedHashSet<>();
+        // A time zone that is written is in one of three forms, so other text is never one.
+        if ("timezone".equals(arg.name())) {
+            return List.of("'UTC'");
+        }
         for (final String allowed : arg.allowedValues()) {
             samples.add("'" + allowed + "'");
         }

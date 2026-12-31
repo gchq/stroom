@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.language.types.TextReader;
 import stroom.query.language.types.TextReading;
 
+import java.text.ParseException;
 import java.time.Instant;
 import java.time.ZoneId;
 
@@ -69,6 +70,11 @@ class DatetimeFunction extends AbstractConstructorFunction {
     }
 
     @Override
+    void check(final Param[] params) throws ParseException {
+        checkConstantZone(params, 1);
+    }
+
+    @Override
     Val make(final Val[] vals) {
         return switch (vals[0]) {
             case final ValDateTime dateTime when vals.length == 1 -> dateTime;
@@ -87,13 +93,19 @@ class DatetimeFunction extends AbstractConstructorFunction {
     }
 
     private Val fromText(final String text, final Val[] vals) {
+        final ZoneId given = vals.length == 2
+                ? zone(1, vals[1])
+                : null;
+        if (vals.length == 2 && given == null) {
+            // A blank zone from a field gives null.
+            return ValNull.INSTANCE;
+        }
         final boolean[] zoneUsed = new boolean[1];
         final TextReading<Instant> reading = TextReader.dateTime(text, () -> {
             zoneUsed[0] = true;
-            final ZoneId zone = vals.length == 2
-                    ? UserTimeZoneUtil.getZoneId(vals[1])
+            return given != null
+                    ? given
                     : queryZone.get();
-            return zone;
         });
         if (reading.isBad()) {
             throw new IllegalArgumentException(reading.reason());

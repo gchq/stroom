@@ -59,8 +59,10 @@ class TestFormatDate {
         assertThat(evalInLondon(expression, ValString.create("America/New_York"))).isEqualTo(ValString.create("04:00"));
         assertThat(evalInLondon(expression, ValString.create("+0530"))).isEqualTo(ValString.create("13:30"));
         assertThat(evalInLondon(expression, ValString.create("Mars/Base")).toString())
-                .contains("Unknown time zone 'Mars/Base'");
-        assertThat(evalInLondon(expression, ValString.create("")).toString()).contains("There is no time zone");
+                .contains("'Mars/Base' is not a time zone");
+        // A blank time zone gives null, as a null one does.
+        assertThat(evalInLondon(expression, ValString.create(""))).isEqualTo(ValNull.INSTANCE);
+        assertThat(evalInLondon(expression, ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
     }
 
     @Test
@@ -72,16 +74,21 @@ class TestFormatDate {
 
     @Test
     void zoneNames() throws ParseException {
-        assertThat(evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', '')", ValNull.INSTANCE))
-                .isEqualTo(ValString.create("08:00"));
+        // A blank that is written is refused.
+        assertThatThrownBy(() -> evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', '')",
+                ValNull.INSTANCE))
+                .hasMessageContaining("A time zone can't be blank");
+        assertThatThrownBy(() -> evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', '+0530')",
+                ValNull.INSTANCE))
+                .hasMessageContaining("The time zone '+0530' is written '+05:30'");
         // A short name is refused, whether it is written or comes from a field.
         assertThatThrownBy(() -> evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', 'BST')",
                 ValNull.INSTANCE))
-                .hasMessageContaining("Unknown time zone 'BST'");
+                .hasMessageContaining("The time zone 'BST' doesn't say which place's changes of the clock");
         assertThat(evalInLondon("formatDate(datetime('2024-07-01T08:00:00Z'), 'HH:mm', ${field})",
                 ValString.create("BST"))
                 .toString())
-                .contains("Unknown time zone 'BST'");
+                .contains("'BST' is not a time zone");
     }
 
     @Test
@@ -95,7 +102,7 @@ class TestFormatDate {
         assertThatThrownBy(() -> DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.UNKNOWN_ZONE, "formatDate(${field})", ValDateTime.create(0)))
                 .isInstanceOf(TokenException.class)
-                .hasMessageContaining("Unknown time zone 'Mars/Base'");
+                .hasMessageContaining("'Mars/Base' is not a time zone that is known");
     }
 
     // Text is only read as a date by a cast.

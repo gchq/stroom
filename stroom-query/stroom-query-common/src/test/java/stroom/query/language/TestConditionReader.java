@@ -29,6 +29,7 @@ import stroom.query.api.QueryKey;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.TableSettings;
 import stroom.query.api.token.TokenException;
+import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.TypedTerms;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.security.mock.MockSecurityContext;
@@ -38,6 +39,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -113,6 +115,61 @@ class TestConditionReader {
         assertThatThrownBy(() -> where("EventTime > 2024-07-03"))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("There is no literal of a date, so '2024-07-03' is refused");
+    }
+
+    // What a condition works out when the query is read is in the zone of the query's timezone clause, unless a
+    // function is given a zone of its own.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "'UTC'            | parseDate(param('local'), \"yyyy-MM-dd'T'HH:mm:ss\") | 2024-01-01T09:00:00Z",
+            "'Asia/Tokyo'     | parseDate(param('local'), \"yyyy-MM-dd'T'HH:mm:ss\") | 2024-01-01T00:00:00Z",
+            "param('tz')      | parseDate(param('local'), \"yyyy-MM-dd'T'HH:mm:ss\") | 2024-01-01T14:00:00Z",
+            "param('none')    | parseDate(param('local'), \"yyyy-MM-dd'T'HH:mm:ss\") | 2024-01-01T09:00:00Z",
+            "'Asia/Tokyo'     | parseDate(param('local'), \"yyyy-MM-dd'T'HH:mm:ss\", 'Europe/Paris') "
+            + "| 2024-01-01T08:00:00Z",
+            "'Europe/London'  | toDateTime(param('from'))                               | 2024-07-01T09:00:00Z",
+            "'Europe/London'  | toDateTime(param('local'))                              | 2024-01-01T09:00:00Z",
+            "'Asia/Tokyo'     | toDateTime(param('local'))                              | 2024-01-01T00:00:00Z"})
+    void timezone(final String zone, final String value, final String expected) {
+        final SearchRequest request = create(
+                "from index_view timezone " + zone + " where EventTime > " + value + " select UserId",
+                List.of(new Param("tz", "America/New_York"),
+                        new Param("from", "2024-07-01T09:00:00Z"),
+                        new Param("local", "2024-01-01T09:00:00")));
+
+        assertThat(request.getQuery().getExpression().toString())
+                .isEqualTo("AND {EventTime > datetime('" + expected + "')}");
+    }
+
+    // A date that is kept as it is written is read when the search runs, in the zone that the request then has,
+    // which is that of the clause.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "'UTC'            | parseDate('2024-07-01 09:00', 'yyyy-MM-dd HH:mm')        | 2024-07-01T09:00:00Z",
+            "'Europe/London'  | parseDate('2024-07-01 09:00', 'yyyy-MM-dd HH:mm')        | 2024-07-01T08:00:00Z",
+            "'Asia/Tokyo'     | parseDate('2024-07-01 09:00', 'yyyy-MM-dd HH:mm')        | 2024-07-01T00:00:00Z",
+            "'+05:30'         | parseDate('2024-07-01 09:00', 'yyyy-MM-dd HH:mm')        | 2024-07-01T03:30:00Z",
+            "'-08:00'         | parseDate('2024-07-01 09:00', 'yyyy-MM-dd HH:mm')        | 2024-07-01T17:00:00Z",
+            "param('tz')      | parseDate('2024-07-01 09:00', 'yyyy-MM-dd HH:mm')        | 2024-07-01T13:00:00Z",
+            "param('none')    | parseDate('2024-07-01 09:00', 'yyyy-MM-dd HH:mm')        | 2024-07-01T09:00:00Z",
+            "'Europe/London'  | parseDate('2024-07-01 09:00', 'yyyy-MM-dd HH:mm', 'Asia/Tokyo') "
+            + "| 2024-07-01T00:00:00Z",
+            "'Europe/London'  | parseDate('2024-07-01 09:00+02:00', 'yyyy-MM-dd HH:mmxxx') | 2024-07-01T07:00:00Z",
+            "'Europe/London'  | datetime('2024-07-01T09:00')  | 2024-07-01T08:00:00Z",
+            "'Asia/Tokyo'     | datetime('2024-07-01T09:00')  | 2024-07-01T00:00:00Z",
+            "'Asia/Tokyo'     | datetime('2024-07-01T09:00Z') | 2024-07-01T09:00:00Z",
+            "'Europe/London'  | date('2024-07-01')            | 2024-06-30T23:00:00Z",
+            "'-08:00'         | date('2024-07-01')            | 2024-07-01T08:00:00Z",
+            "param('tz')      | date('2024-07-01')            | 2024-07-01T04:00:00Z"})
+    void timezoneOfATermThatIsKept(final String zone, final String value, final String expected) {
+        final SearchRequest request = create(
+                "from index_view timezone " + zone + " where EventTime > " + value + " select UserId",
+                List.of(new Param("tz", "America/New_York")));
+
+        final ExpressionTerm term = (ExpressionTerm) request.getQuery().getExpression().getChildren().getFirst();
+        assertThat(term.getValue()).isEqualTo(value);
+        assertThat(DateExpressionParser.getMs("EventTime", term.getValue(), request.getDateTimeSettings()))
+                .isEqualTo(Instant.parse(expected).toEpochMilli());
     }
 
     @ParameterizedTest

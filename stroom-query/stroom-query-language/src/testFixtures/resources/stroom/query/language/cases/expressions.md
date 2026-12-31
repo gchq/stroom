@@ -331,3 +331,61 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `'abc' has '!!'` | `has no word` | refused | 5 |
 | `'abc' has '"abc'` | `no other to end its phrase` | refused | 5 |
 | `5 has '5'` | | refused | 5 |
+
+## Time zones
+
+A case with a **Zone** is worked out in that time zone, as a query with `timezone '<zone>'` is, and the others in UTC.
+A time zone that is written is `UTC`, an offset as `+01:00` or a place as `Europe/London`, spelled exactly.
+
+| Expression | Gives | Type | Zone | Stage |
+| --- | --- | --- | --- | --- |
+| `datetime('2024-07-01 09:30')` | `2024-07-01T08:30:00.000Z` | datetime | Europe/London | 14 |
+| `datetime('2024-07-01 09:30')` | `2024-07-01T13:30:00.000Z` | datetime | America/New_York | 14 |
+| `datetime('2024-07-01 09:30', 'UTC')` | `2024-07-01T09:30:00.000Z` | datetime | Europe/London | 14 |
+| `datetime('2024-07-01 09:30', '+01:00')` | `2024-07-01T08:30:00.000Z` | datetime | | 14 |
+| `datetime('2024-07-01 09:30', '-05:30')` | `2024-07-01T15:00:00.000Z` | datetime | | 14 |
+| `datetime('2024-07-01 09:30', 'Asia/Tokyo')` | `2024-07-01T00:30:00.000Z` | datetime | Europe/London | 14 |
+| `datetime('2024-07-01 09:30', 'GMT')` | `The time zone 'GMT' is written 'UTC'` | refused | | 14 |
+| `datetime('2024-07-01 09:30', 'Z')` | `The time zone 'Z' is written 'UTC'` | refused | | 14 |
+| `datetime('2024-07-01 09:30', 'utc')` | `The time zone 'utc' is written 'UTC'` | refused | | 14 |
+| `datetime('2024-07-01 09:30', '+0100')` | `The time zone '+0100' is written '+01:00'` | refused | | 14 |
+| `datetime('2024-07-01 09:30', 'GMT+1')` | `The time zone 'GMT+1' is written '+01:00'` | refused | | 14 |
+| `datetime('2024-07-01 09:30', 'Etc/GMT+1')` | `is written '-01:00', as the sign of an Etc id is reversed` | refused | | 14 |
+| `datetime('2024-07-01 09:30', 'europe/london')` | `is written 'Europe/London', as the name of a time zone is spelled exactly` | refused | | 14 |
+| `datetime('2024-07-01 09:30', ' UTC')` | `is written 'UTC', with no space around it` | refused | | 14 |
+| `datetime('2024-07-01 09:30', 'CET')` | `doesn't say which place's changes of the clock it follows` | refused | | 14 |
+| `datetime('2024-07-01 09:30', 'BST')` | `doesn't say which place's changes of the clock it follows` | refused | | 14 |
+| `datetime('2024-07-01 09:30', '+19:00')` | `is not an offset that there is` | refused | | 14 |
+| `datetime('2024-07-01 09:30', 'Mars/Base')` | `'Mars/Base' is not a time zone that is known` | refused | | 14 |
+| `datetime('2024-07-01 09:30', '')` | `A time zone can't be blank` | refused | | 14 |
+| `datetime('2024-07-01 09:30', 5)` | | refused | | 14 |
+| `datetime('2024-07-01 09:30', toString(null))` | | null | | 14 |
+| `getHour(datetime('2024-07-01T09:30Z'))` | `10` | integer | Europe/London | 14 |
+| `getHour(datetime('2024-07-01T09:30Z'), 'America/New_York')` | `5` | integer | Europe/London | 14 |
+| `getHour(datetime('2024-07-01T09:30Z'), 'EST')` | `doesn't say which place's changes of the clock it follows` | refused | | 14 |
+| `getHour(datetime('2024-07-01T09:30Z'), '')` | `A time zone can't be blank` | refused | | 14 |
+| `getYear(date('2024-07-01'), 'UTC')` | `A date has no time zone, so 'getYear' takes none with one` | refused | | 14 |
+| `formatDate(datetime('2024-07-01T09:30Z'), 'HH:mm', 'Asia/Tokyo')` | `18:30` | text | | 14 |
+| `formatDate(datetime('2024-07-01T09:30Z'), 'HH:mm')` | `10:30` | text | Europe/London | 14 |
+| `formatDate(datetime('2024-07-01T09:30Z'), 'HH:mm', '+0900')` | `The time zone '+0900' is written '+09:00'` | refused | | 14 |
+| `parseDate('2024-07-01 09:30', 'yyyy-MM-dd HH:mm', 'Asia/Tokyo')` | `2024-07-01T00:30:00.000Z` | datetime | | 14 |
+| `parseDate('2024-07-01 09:30', 'yyyy-MM-dd HH:mm', '')` | `A time zone can't be blank` | refused | | 14 |
+| `floor(datetime('2024-07-01T09:30Z'), P1D)` | `2024-06-30T23:00:00.000Z` | datetime | Europe/London | 14 |
+| `floor(datetime('2024-07-01T09:30Z'), P1D, 'America/New_York')` | `2024-07-01T04:00:00.000Z` | datetime | Europe/London | 14 |
+| `floor(datetime('2024-07-01T09:30Z'), P1D, 'UTC')` | `2024-07-01T00:00:00.000Z` | datetime | Europe/London | 14 |
+| `floor(datetime('2024-07-01T09:30Z'), P1W, date('2024-01-07'), 'Europe/Paris')` | `2024-06-29T22:00:00.000Z` | datetime | | 14 |
+| `floor(datetime('2024-07-01T09:30Z'), P1D, 'GMT')` | `The time zone 'GMT' is written 'UTC'` | refused | | 14 |
+| `floor(datetime('2024-07-01T09:30Z'), 1h, 'UTC')` | `'floor' reads no clock when it rounds by a duration, so a time zone could never apply` | refused | | 14 |
+| `ceiling(datetime('2024-07-01T09:30Z'), 1h, datetime('2024-01-01T00:00Z'), 'UTC')` | `'ceiling' reads no clock when it rounds by a duration` | refused | | 14 |
+| `floor(datetime('2024-07-01T09:30Z'), P1D, '2024-01-07')` | `An origin is a date or a datetime. Cast it, as in toDateTime(x)` | refused | | 14 |
+| `date(datetime('2024-06-30T23:30Z'), 'Europe/London')` | `2024-07-01` | date | | 14 |
+| `date(datetime('2024-06-30T23:30Z'))` | `2024-07-01` | date | Europe/London | 14 |
+| `date(datetime('2024-06-30T23:30Z'), 'GMT')` | `The time zone 'GMT' is written 'UTC'` | refused | | 14 |
+| `date(date('2024-07-01'), 'UTC')` | | refused | | 14 |
+| `date('2024-07-01', 'UTC')` | | refused | | 14 |
+| `datetime(datetime('2024-07-01T09:30Z'), 'UTC')` | | refused | | 14 |
+| `datetime('2024-07-01T09:30Z', 'UTC')` | | refused | | 14 |
+| `datetime('2024-07-01T09:30+01:00', 'Europe/Paris')` | | refused | | 14 |
+| `toDateTime(date('2024-07-01'), 'Asia/Tokyo')` | `2024-06-30T15:00:00.000Z` | datetime | | 14 |
+| `periodBetween(date('2024-07-01'), date('2024-08-05'), 'UTC')` | `A date has no time zone, so 'periodBetween' takes none with one` | refused | | 14 |
+| `periodBetween(date('2024-07-01'), datetime('2024-08-05T10:00Z'), 'UTC')` | `P1M4D` | period | | 14 |

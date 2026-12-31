@@ -202,6 +202,34 @@ class Structures {
                         time window can have only one join line, joining a data source to a data source.
                         """,
                 "on ${1:field} = ${2:alias}.${3:field}$0");
+        add(list, name(TokenType.TIMEZONE),
+                """
+                        Set the time zone of the query, after `from` and the join lines and before `where`, e.g.
+                        ```stroomql
+                        from Events
+                        timezone 'Europe/London'
+                        where EventTime >= datetime('2024-07-01T09:00')
+                        select EventTime, UserId
+                        ```
+                        The query then means the same to everyone who runs it, whatever their own time zone.
+                        Its zone is used for dates and datetimes written with no offset, for adding and
+                        rounding by periods, for the parts of a datetime, and for showing datetimes. It holds
+                        for the whole query, its joins and its bracketed queries included, so it is written
+                        once, and only in the outermost query.
+
+                        The zone is constant text, written exactly in one of three ways: `'UTC'`, an offset
+                        such as `'+01:00'`, or a place such as `'Europe/London'`. Any other spelling, as
+                        `'GMT'` or `'utc'`, is refused, with what to write. A field or a function can't give
+                        it.
+
+                        A parameter can give it, e.g.
+                        ```stroomql
+                        timezone param('tz')
+                        ```
+                        A parameter with no value leaves the clause out, and the search says so. The query
+                        is then in your time zone, or in that of its rule or report.
+                        """,
+                "timezone '${1:Europe/London}'\n$0");
         add(list, name(TokenType.WHERE),
                 """
                         Use where to construct query criteria, e.g.

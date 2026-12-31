@@ -65,9 +65,9 @@ import stroom.query.common.v2.TableResultCreator;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
-import stroom.query.language.functions.UserTimeZoneUtil;
 import stroom.query.language.functions.ref.CompileHints;
 import stroom.query.language.token.QueryHelpTokens;
+import stroom.query.language.types.ZoneReader;
 import stroom.query.shared.DownloadQueryResultsRequest;
 import stroom.query.shared.QueryColumnValuesRequest;
 import stroom.query.shared.QueryContext;
@@ -691,10 +691,11 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
 
     @Override
     public List<String> fetchTimeZones() {
-        // Short names such as EST and CET mean different things to different people, so are not offered.
+        // A zone is picked by the name of a place, spelled as an author writes it. Short names such as EST and CET
+        // mean different things to different people, so are not offered, and nor are the Etc ids.
         return ZoneId.getAvailableZoneIds()
                 .stream()
-                .filter(UserTimeZoneUtil::isRegion)
+                .filter(id -> id.indexOf('/') > 0 && ZoneReader.isWritten(id))
                 .sorted()
                 .toList();
     }

@@ -85,7 +85,7 @@ class TestDateTimeDiff {
             + "year, quarter, month, week, day, hour, minute, second, millisecond, microsecond, nanosecond",
             "dateTimeDiff('day', datetime('2024-07-03T00:00:00Z'))|Invalid number of parameters",
             "dateTimeDiff('day', datetime('2024-07-03T00:00:00Z'), datetime('2024-07-01T00:00:00Z'), "
-                + "'Mars/Base')|Unknown time zone"})
+                + "'Mars/Base')|is not a time zone that is known"})
     void mistakesThatAreReportedWhenTheExpressionIsParsed(final String expression, final String message) {
         assertThatThrownBy(() -> DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, expression,
                 ValNull.INSTANCE)).hasMessageContaining(message);

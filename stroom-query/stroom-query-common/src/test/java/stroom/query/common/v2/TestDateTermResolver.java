@@ -113,8 +113,9 @@ class TestDateTermResolver {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "Mars/Base|Unknown time zone 'Mars/Base'",
-            "''|There is no time zone"})
+            "Mars/Base|is not a time zone that is known",
+            "GMT|The time zone 'GMT' is written 'UTC'",
+            "''|A time zone can't be blank"})
     void unknownTimeZone(final String zone, final String message) {
         final DateTimeSettings unknown = LONDON.copy()
                 .timeZone(UserTimeZone.builder().use(Use.ID).id(zone).build())

@@ -1511,8 +1511,50 @@ The stages:
       `TestSearchRequestFactory*`, `TestDateFunctionInputs`; a test that a rule and a report with no zone set run,
       and write, in UTC, whatever the zone of the run-as user and of the server. A rule's zone is new on this
       branch, so its absence is the whole record that a saved rule keeps UTC.
+    - As built: the strict reader is new `QL/types/ZoneReader` (`written`, `isWritten`, `write`), and the wide one
+      is `TextReader.dataZone`, which was the reader of a zone in brackets. `F/UserTimeZoneUtil` is on both: a zone
+      that is picked by its id is read strictly, the zone of a browser is data, and Local with no usable zone of
+      a browser is UTC, warned of once for each value. It never reads the zone of the server. The areas that name
+      places are in `QA/UserTimeZone.isPlaceId`, which the client shares, so the boxes of the preferences, of a
+      rule and of a report offer only the ids of places, and `fetchTimeZones` gives only those that are read.
+    - As built: the zones that no query reads keep the old, lenient reader, `UserTimeZoneUtil.getStoredZoneId`,
+      with Local as the zone of the server: the zone of a processor profile, and of the key schema of a Plan B
+      metric and histogram store. Nothing rewrites them, and their data is keyed by them.
+    - As built: a zone that is a constant, a named constant or a query parameter is read strictly, and one from a
+      field is read as data for each row, where a blank or null one gives null. That is so for the calendar
+      functions, `date()`, `datetime()`, rounding, `formatDate()` and `parseDate()`, whose blank constant was UTC.
+      `DateUtil.getTimeZone` is strict too. A zone beside dates alone is refused, but for `toDateTime()` and
+      `toEpoch()`, where the zone picks the instant.
+    - As built: rounding has a signature `(value, by, timezone)`. Its third argument is the zone where it is text
+      or is worked out for each row, as an origin is a constant, and the text of a date there is told to be cast.
+      A zone is refused with a size that is a duration, and beside a date or a duration. A `null()` that is
+      written in the third place is still no origin, and `null()` still holds the place of an origin before a
+      zone, until stage 15 takes both away. `floorTime()`, `ceilingTime()` and `roundTime()` take no zone.
+    - As built: the clause is the alternative `timezoneClause` of `clause`, with the rule `zone`, behind the
+      predicate `isTimezoneClause()`: the word, then text or `param` and a bracket. So `timezone` followed by
+      anything else is a name, and a field of the name is read as it was. `QA/TokenType.TIMEZONE` gives the
+      order. The old `Tokeniser`, which only finds the data sources of a query that is being typed, never tags the
+      word. The zone is carried by the `DateTimeSettings` of the request that `SearchRequestFactory` returns, as
+      `UserTimeZone.utc()` or `UserTimeZone.fromId()` of its one spelling, which every context downstream is made
+      from, so `DateTimeSettings` and `ExpressionContext` needed no change. An absent parameter is reported
+      through the compile hints of stage 11, as absent parameters in conditions are still refused.
+    - As built: `RuleTimeZones` has no user and no cache: the zone that is set, or UTC, with a warning for Local
+      and for one that isn't read. `AnalyticScheduleTimeZones` no longer runs as the user of a schedule.
+      `StreamingAnalyticProcessorTaskDecorator` keeps the settings of the compiled request, and
+      `ScheduledQueryAnalyticExecutable` gives its bundle those of the mapped request, so the zone of a clause
+      reaches what they make. `ReportExecutor` already wrote with the settings of its request.
+    - As built: in the client, `CC/query/client/QueryModel.setRuleTimeZone` is given the zone of the document as
+      its tabs show it (`write().getTimeZone()`), through `QueryEditorController` and the Query tab controllers of
+      `AnalyticRuleEditor` and `ReportEditor`. `TimeZoneBox.leaveLocalOut` replaces `offerRunAsUser`: the box of a
+      rule and of a report offers UTC, Id and Offset, and no zone is shown as UTC and kept as none. Their stories
+      expect `UTC`, and were not run in this stage. The picker of a column's values in the editor of a rule
+      (`FieldValuePickerController`) still sends the settings of the user.
+    - As built: no case row was marked for this stage and no example of the guide was due at it, so the rows of
+      `expressions.md` under "Time zones" are new. The example of the clause in the guide is in a plain fence, as
+      it uses `startOfDay()` (15).
     - Stays broken: saved zones in old spellings are refused (22). What a rule with a zone set writes is still in
-      UTC (20b).
+      UTC (20b). The preference of a user that holds an id that isn't a place, as `GMT`, refuses that user's
+      searches, with the hint, until stage 22 rewrites it or the user picks again.
 
 15. **Arithmetic, the time now, rounding.**
     - Scope: `today()`, `startOfDay/Week/Month/Quarter/Year([x][, zone])`, `addPeriod()`; the rules of `+`, `-`,

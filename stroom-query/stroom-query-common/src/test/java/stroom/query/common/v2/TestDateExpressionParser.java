@@ -453,9 +453,11 @@ class TestDateExpressionParser {
                 .timeZone(UserTimeZone.builder().use(Use.ID).id("Mars/Base").build())
                 .build();
         assertThatThrownBy(() -> DateExpressionParser.getMs("EventTime", "now()-P1D", unknown))
-                .hasMessageEndingWith("Unknown time zone 'Mars/Base'. Use a name such as Europe/London");
+                .hasMessageEndingWith("'Mars/Base' is not a time zone that is known. Write 'UTC', an offset such as "
+                                      + "'+01:00', or a place such as 'Europe/London'");
         assertThatThrownBy(() -> DateExpressionParser.getMs("EventTime", "2024-07-01T00:00:00", unknown))
-                .hasMessageEndingWith("Unknown time zone 'Mars/Base'. Use a name such as Europe/London");
+                .hasMessageEndingWith("'Mars/Base' is not a time zone that is known. Write 'UTC', an offset such as "
+                                      + "'+01:00', or a place such as 'Europe/London'");
         assertThat(DateExpressionParser.getMs("EventTime", "2024-07-01T00:00:00Z", unknown))
                 .isEqualTo(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli());
     }
@@ -470,7 +472,8 @@ class TestDateExpressionParser {
                 .build();
         assertThatThrownBy(() -> DateExpressionParser.parse(tokens("date('2024-07-01') + P1D"), unknown))
                 .isInstanceOf(TokenException.class)
-                .hasMessageEndingWith("Unknown time zone 'Mars/Base'. Use a name such as Europe/London");
+                .hasMessageEndingWith("'Mars/Base' is not a time zone that is known. Write 'UTC', an offset such as "
+                                      + "'+01:00', or a place such as 'Europe/London'");
     }
 
     // The values of between and in are split at commas, but not at those of a function.

@@ -24553,8 +24553,9 @@ components:
       properties:
         id:
           type: string
-          description: "The id of the time zone, conforming to java.time.ZoneId"
-          example: GMT
+          description: "The id of the time zone, which is that of a place in the tz\
+            \ database, spelled exactly"
+          example: Europe/London
         offsetHours:
           type: integer
           format: int32

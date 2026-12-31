@@ -1825,7 +1825,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                                 ValDateTime.create(1393027200000L),
                                 Val.of("2014 02 22")),
                         TestCase.of(
-                                "parseDate(${val1}, 'yyyy MM dd', '+0400')",
+                                "parseDate(${val1}, 'yyyy MM dd', '+04:00')",
                                 ValDateTime.create(1393012800000L),
                                 Val.of("2014 02 22"))
                 )
@@ -1848,7 +1848,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                                 ValString.create("2014 02 22"),
                                 ValDateTime.create(1393071132888L)),
                         TestCase.of(
-                                "formatDate(${val1}, 'yyyy MM dd', '+1200')",
+                                "formatDate(${val1}, 'yyyy MM dd', '+12:00')",
                                 ValString.create("2014 02 23"),
                                 ValDateTime.create(1393071132888L))
                 )
@@ -2259,7 +2259,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                     DateFunctionTestUtil.UNKNOWN_ZONE, expression, ValNull.INSTANCE))
                     .as(expression)
                     .isInstanceOf(TokenException.class)
-                    .hasMessageContaining("Unknown time zone 'Mars/Base'")
+                    .hasMessageContaining("'Mars/Base' is not a time zone that is known")
                     .hasCauseInstanceOf(DateTimeException.class);
         }
     }

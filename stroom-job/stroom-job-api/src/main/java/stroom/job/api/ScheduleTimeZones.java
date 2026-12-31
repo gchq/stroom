@@ -26,7 +26,8 @@ import java.time.ZoneId;
 public interface ScheduleTimeZones {
 
     /// @param owningDoc The document that the schedule is of.
-    /// @param runAsUser The user that the schedule runs as, or null for the current user.
+    /// @param runAsUser The user that the schedule runs as, or null for the current user. A rule or a report never
+    ///                  takes the zone of a user, so its schedules are in the same zone whoever they run as.
     /// @return The time zone that the schedule is read in, or null if the document's schedules are read in UTC.
     ZoneId zoneIdOf(DocRef owningDoc, UserRef runAsUser);
 }
