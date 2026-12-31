@@ -93,12 +93,7 @@ public class VisualisationAssetsEditAssetDialogPresenter
                 retval = "Please set the name of the folder";
             }
         } else {
-            for (int i = 0; i < illegalAssetNameCharacters.length(); ++i) {
-                final CharSequence cs = illegalAssetNameCharacters.subSequence(i, i + 1);
-                if (text.contains(cs)) {
-                    retval = "The name must not contain the character '" + cs + "'";
-                }
-            }
+            retval = VisualisationAssetsPresenterUtils.getNameErrorMessage(text, illegalAssetNameCharacters);
         }
 
         return retval;
