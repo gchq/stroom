@@ -102,6 +102,8 @@ class TestSnapshotShard {
     private PlanBPaths planBPaths;
     private PlanBDoc doc;
     private AutoCloseable mocks;
+    // Released after each test, so a fetch that a test makes hang doesn't outlive it
+    private final CountDownLatch hungFetchRelease = new CountDownLatch(1);
 
     @BeforeAll
     static void beforeAll() {
@@ -135,6 +137,7 @@ class TestSnapshotShard {
 
     @AfterEach
     void tearDown() throws Exception {
+        hungFetchRelease.countDown();
         if (mocks != null) {
             mocks.close();
         }
@@ -1298,14 +1301,15 @@ class TestSnapshotShard {
     void testHungFetchDoesNotBlockEveryRead() {
         config = config
                 .copy()
-                .snapshotRetryFetchInterval(StroomDuration.ofSeconds(2))
+                .snapshotRetryFetchInterval(StroomDuration.ofMillis(500))
                 .build();
 
         final AtomicInteger fetchCount = new AtomicInteger();
         when(fileTransferClient.fetchSnapshot(any(), any(), any()))
                 .thenAnswer(inv -> {
                     fetchCount.incrementAndGet();
-                    ThreadUtil.sleep(60_000);
+                    // Hangs until the test has finished
+                    hungFetchRelease.await(60, TimeUnit.SECONDS);
                     throw new RuntimeException("hung");
                 });
 
@@ -1326,7 +1330,8 @@ class TestSnapshotShard {
         for (int i = 0; i < 3; i++) {
             final long startMs = System.currentTimeMillis();
             assertThatThrownBy(() -> shard.get(db -> "read")).isInstanceOf(RuntimeException.class);
-            assertThat(System.currentTimeMillis() - startMs).isLessThan(1_000);
+            // Less than the fetch interval, so it didn't wait for the fetch
+            assertThat(System.currentTimeMillis() - startMs).isLessThan(500);
         }
         assertThat(fetchCount.get()).isEqualTo(1);
     }
@@ -1509,7 +1514,8 @@ class TestSnapshotShard {
         when(fileTransferClient.fetchSnapshot(any(), any(), any()))
                 .thenAnswer(inv -> {
                     fetchCount.incrementAndGet();
-                    ThreadUtil.sleep(5_000);
+                    // Hangs until the test has finished
+                    hungFetchRelease.await(60, TimeUnit.SECONDS);
                     throw new RuntimeException("fetch failed");
                 });
 

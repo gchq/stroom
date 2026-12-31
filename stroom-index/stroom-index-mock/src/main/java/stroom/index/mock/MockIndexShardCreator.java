@@ -34,6 +34,7 @@ import jakarta.inject.Singleton;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 
 @Singleton
 public class MockIndexShardCreator implements IndexShardCreator {
@@ -53,7 +54,10 @@ public class MockIndexShardCreator implements IndexShardCreator {
     }
 
     @Override
-    public IndexShard createIndexShard(final IndexShardKey indexShardKey, final String ownerNodeName) {
+    public IndexShard createIndexShard(final IndexShardKey indexShardKey,
+                                       final String ownerNodeName,
+                                       final Set<Integer> suspectVolumeIds,
+                                       final Set<Integer> avoidedVolumeIds) {
         final IndexVolume indexVolume = IndexVolume
                 .builder()
                 .nodeName(ownerNodeName)

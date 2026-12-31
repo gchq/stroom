@@ -141,9 +141,11 @@ class TestDataFeedKeyServiceImpl {
                 this::getReceiveDataConfig,
                 DATA_FEED_KEY_HASHERS,
                 new CacheManagerImpl());
-        final Duration expiryDuration = Duration.ofSeconds(3);
+        // Long enough for the key to be hashed and added before it expires, as an expired key
+        // is not added
+        final Instant expiryTime = Instant.now().plus(Duration.ofSeconds(1));
         final KeyWithHash keyWithHash = DataFeedKeyGenerator.generateRandomKey(
-                "1234", Map.of(), Instant.now().plus(expiryDuration));
+                "1234", Map.of(), expiryTime);
         final HashedDataFeedKey hashedDataFeedKey = keyWithHash.hashedDataFeedKey();
         setAuthHeaderOnMock(DataFeedKeyServiceImpl.BEARER_PREFIX + keyWithHash.key());
         final AttributeMap attributeMap = new AttributeMap(Map.of(
@@ -153,7 +155,7 @@ class TestDataFeedKeyServiceImpl {
 
         dataFeedKeyService.addDataFeedKey(hashedDataFeedKey, Path.of("foo"));
 
-        ThreadUtil.sleep(expiryDuration);
+        ThreadUtil.sleep(Duration.between(Instant.now(), expiryTime).plusMillis(50));
 
         // Don't load the key, so the service doesn't know about it
         Assertions.assertThatThrownBy(
@@ -205,10 +207,11 @@ class TestDataFeedKeyServiceImpl {
                 () -> receiveDataConfig,
                 DATA_FEED_KEY_HASHERS,
                 new CacheManagerImpl());
-        final List<KeyWithHash> keys = new ArrayList<>(15);
+        final List<KeyWithHash> keys = new ArrayList<>(4);
         final Instant time = Instant.now();
-        for (int accId = 1; accId <= 3; accId++) {
-            for (int i = 0; i < 5; i++) {
+        // Each key is slow to hash by design, so only a few
+        for (int accId = 1; accId <= 2; accId++) {
+            for (int i = 0; i < 2; i++) {
                 final KeyWithHash keyWithHash = DataFeedKeyGenerator.generateRandomKey(
                         String.valueOf(accId),
                         Map.of(),
@@ -251,12 +254,12 @@ class TestDataFeedKeyServiceImpl {
                 () -> receiveDataConfig,
                 DATA_FEED_KEY_HASHERS,
                 new CacheManagerImpl());
-        final List<KeyWithHash> keys = new ArrayList<>(5);
-        final List<KeyWithHash> keysToUse = new ArrayList<>(5);
+        final List<KeyWithHash> keys = new ArrayList<>(6);
+        final List<KeyWithHash> keysToUse = new ArrayList<>(2);
         final Instant time = Instant.now();
         final int accId = 1;
-        // Five unique keys, each duplicated 3 times
-        for (int i = 0; i < 5; i++) {
+        // Two unique keys, each duplicated 3 times. Each key is slow to hash by design, so only a few
+        for (int i = 0; i < 2; i++) {
             final KeyWithHash keyWithHash = DataFeedKeyGenerator.generateRandomKey(
                     String.valueOf(accId),
                     Map.of(),

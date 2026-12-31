@@ -79,6 +79,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -671,6 +672,19 @@ public final class JooqUtil {
      */
     public static <T> T withDeadlockRetries(final Supplier<T> supplier,
                                             final Supplier<String> messageSupplier) {
+        return withDeadlockRetries(supplier, messageSupplier, ThreadUtil::sleepIgnoringInterrupts);
+    }
+
+    /// As [#withDeadlockRetries(Supplier, Supplier)], but waits between attempts with `sleeper`, so
+    /// that a test can skip the waits.
+    ///
+    /// @param supplier        The operation to run.
+    /// @param messageSupplier A message describing what supplier is doing for logging purposes.
+    /// @param sleeper         Called with the number of milliseconds to wait before the next attempt.
+    /// @return The result of supplier.
+    static <T> T withDeadlockRetries(final Supplier<T> supplier,
+                                     final Supplier<String> messageSupplier,
+                                     final LongConsumer sleeper) {
 
         final AtomicInteger attempt = new AtomicInteger(0);
         final AtomicLong sleepMs = new AtomicLong();
@@ -703,7 +717,7 @@ public final class JooqUtil {
                     LOGGER.debug(e.getMessage(), e);
                     // Just ignore interrupts as are we are only sleeping for at most 200ms
                     if (sleepMs.get() > 0) {
-                        ThreadUtil.sleepIgnoringInterrupts(sleepMs.get());
+                        sleeper.accept(sleepMs.get());
                     }
                     // Make the sleep a bit longer next time
                     sleepMs.addAndGet(SLEEP_INCREMENT_MS);

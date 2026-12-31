@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class TestIndexVolumeServiceImpl extends AbstractCoreIntegrationTest {
 
@@ -108,6 +109,34 @@ public class TestIndexVolumeServiceImpl extends AbstractCoreIntegrationTest {
         NODE_NAMES.forEach(nodeName ->
                 Assertions.assertThat(indexVolumeService.selectVolume(groupName, nodeName).getNodeName())
                         .isEqualTo(nodeName));
+    }
+
+    @Test
+    void testSuspectAndAvoidedVolumes_keptOffAmongVolumesOfTheirKind() {
+        clearVolumes();
+        final String groupName = "SuspectGroup";
+        final String nodeName = NODE_NAMES.getFirst();
+        final IndexVolumeGroup volumeGroup = indexVolumeGroupService.getOrCreate(groupName);
+        indexVolumeService.create(buildVolume(volumeGroup, "suspect/local").nodeName(nodeName).build());
+        final IndexVolume shared1 = indexVolumeService.create(buildVolume(volumeGroup, "suspect/shared1")
+                .volumeType(VolumeType.SHARED)
+                .build());
+        final IndexVolume shared2 = indexVolumeService.create(buildVolume(volumeGroup, "suspect/shared2")
+                .volumeType(VolumeType.SHARED)
+                .build());
+
+        Assertions.assertThat(indexVolumeService.selectVolume(groupName, nodeName, Set.of(shared1.getId()),
+                Set.of()).getId()).isEqualTo(shared2.getId());
+        // Lately found corrupt, so avoided while the other can take it, but used if it is all that is left.
+        Assertions.assertThat(indexVolumeService.selectVolume(groupName, nodeName, Set.of(),
+                Set.of(shared2.getId())).getId()).isEqualTo(shared1.getId());
+        Assertions.assertThat(indexVolumeService.selectVolume(groupName, nodeName, Set.of(shared1.getId()),
+                Set.of(shared2.getId())).getId()).isEqualTo(shared2.getId());
+        // Every shared volume suspect: no shard, rather than one on a local volume.
+        Assertions.assertThatThrownBy(() -> indexVolumeService.selectVolume(groupName, nodeName,
+                        Set.of(shared1.getId(), shared2.getId()), Set.of()))
+                .isInstanceOf(IndexException.class)
+                .hasMessageContaining("suspect");
     }
 
     @Test

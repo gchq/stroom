@@ -52,6 +52,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 /// Runs the SQL of a query on Amazon Athena.
 ///
@@ -100,29 +101,33 @@ public class AthenaQueryRunner {
     private final AthenaClientFactory clientFactory;
     private final Provider<DataConnectionConfig> configProvider;
     private final Sleeper sleeper;
+    private final LongSupplier nanoClock;
 
     /// Creates the runner. Guice supplies every argument.
     @Inject
     AthenaQueryRunner(final AthenaConnectionResolver connectionResolver,
                       final AthenaClientFactory clientFactory,
                       final Provider<DataConnectionConfig> configProvider) {
-        this(connectionResolver, clientFactory, configProvider, Thread::sleep);
+        this(connectionResolver, clientFactory, configProvider, Thread::sleep, System::nanoTime);
     }
 
-    /// Creates the runner with a way to wait between polls, so tests need not wait.
+    /// Creates the runner with a way to wait between polls and a clock, so tests need not wait.
     ///
     /// @param connectionResolver Resolves the document's settings and credential.
     /// @param clientFactory      Makes Athena clients.
     /// @param configProvider     Gives the administrator's ceilings.
     /// @param sleeper            Waits between polls.
+    /// @param nanoClock          Gives the time in nanoseconds, as [System#nanoTime()] does, for the timeout.
     AthenaQueryRunner(final AthenaConnectionResolver connectionResolver,
                       final AthenaClientFactory clientFactory,
                       final Provider<DataConnectionConfig> configProvider,
-                      final Sleeper sleeper) {
+                      final Sleeper sleeper,
+                      final LongSupplier nanoClock) {
         this.connectionResolver = connectionResolver;
         this.clientFactory = clientFactory;
         this.configProvider = configProvider;
         this.sleeper = sleeper;
+        this.nanoClock = nanoClock;
     }
 
     /// Checks that a statement only reads, as far as its first keyword shows.
@@ -159,7 +164,7 @@ public class AthenaQueryRunner {
         final SqlQueryLimits limits = SqlQueryLimits.of(doc, configProvider.get());
         final ResolvedAthenaConnection connection = connectionResolver.resolve(doc.getAthena());
 
-        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(limits.timeoutSeconds());
+        final long deadline = nanoClock.getAsLong() + TimeUnit.SECONDS.toNanos(limits.timeoutSeconds());
         final int maxDataScannedMb = maxDataScannedMb(doc.getAthena());
 
         try (final AwsClientWithCredentials<AthenaClient> athenaClient = clientFactory.create(connection)) {
@@ -283,7 +288,7 @@ public class AthenaQueryRunner {
                     return null;
                 }
                 throw new IllegalStateException("Amazon Athena query " + id + " was cancelled outside Stroom.");
-            } else if (System.nanoTime() > deadline) {
+            } else if (nanoClock.getAsLong() > deadline) {
                 throw new IllegalStateException("Amazon Athena query " + id + " did not finish within "
                                                 + limits.timeoutSeconds() + " seconds, so it was stopped.");
             } else if (isOverScanLimit(execution.statistics(), maxDataScannedMb)) {
@@ -307,12 +312,12 @@ public class AthenaQueryRunner {
         return null;
     }
 
-    private static QueryRunSummary readResults(final AthenaClient client,
-                                               final QueryExecution execution,
-                                               final SqlQueryLimits limits,
-                                               final long deadline,
-                                               final Function<List<SqlColumn>, SqlRowConsumer> rowConsumerFactory,
-                                               final QueryCancellation cancellation) {
+    private QueryRunSummary readResults(final AthenaClient client,
+                                        final QueryExecution execution,
+                                        final SqlQueryLimits limits,
+                                        final long deadline,
+                                        final Function<List<SqlColumn>, SqlRowConsumer> rowConsumerFactory,
+                                        final QueryCancellation cancellation) {
         final String id = execution.queryExecutionId();
         GetQueryResultsResponse page = getPage(client, id, null);
         final List<SqlColumn> columns = AthenaTypeMapper.toColumns(
@@ -335,7 +340,7 @@ public class AthenaQueryRunner {
             if (nextToken == null || counter.limitReached()) {
                 break;
             }
-            if (System.nanoTime() > deadline) {
+            if (nanoClock.getAsLong() > deadline) {
                 throw new IllegalStateException("Amazon Athena query " + id + " did not finish within "
                                                 + limits.timeoutSeconds() + " seconds, as reading its results "
                                                 + "took too long.");

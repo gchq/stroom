@@ -490,42 +490,12 @@ class TestStateDb {
     }
 
     @TestFactory
-    Collection<DynamicTest> testWrite() {
-        return createWriteTest(1, false);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testWritePerformance() {
-        return createWriteTest(ITERATIONS, false);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testMultiWrite() {
-        return createMultiKeyTest(1, false);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testMultiWritePerformance() {
-        return createMultiKeyTest(ITERATIONS, false);
-    }
-
-    @TestFactory
     Collection<DynamicTest> testMultiWriteRead() {
-        return createMultiKeyTest(1, true);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testMultiWriteReadPerformance() {
         return createMultiKeyTest(ITERATIONS, true);
     }
 
     @TestFactory
     Collection<DynamicTest> testWriteRead() {
-        return createWriteTest(1, true);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testWriteReadPerformance() {
         return createWriteTest(ITERATIONS, true);
     }
 
@@ -702,8 +672,14 @@ class TestStateDb {
 
     Collection<DynamicTest> createMultiKeyTest(final int iterations, final boolean read) {
         final List<DynamicTest> tests = new ArrayList<>();
+        final List<ValueFunction> valueFunctions = StateValueTestUtil.getValueFunctions();
         for (final KeyFunction keyFunction : keyFunctions) {
-            for (final ValueFunction valueFunction : StateValueTestUtil.getValueFunctions()) {
+            for (final ValueFunction valueFunction : valueFunctions) {
+                // Key and value serdes are independent, so every key type is tested with one
+                // value type, and every value type with one key type.
+                if (valueFunction != valueFunctions.getFirst() && keyFunction != keyFunctions.getFirst()) {
+                    continue;
+                }
                 tests.add(DynamicTest.dynamicTest("key type = " + keyFunction +
                                                   ", value type = " + valueFunction,
                         () -> {

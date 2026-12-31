@@ -146,6 +146,8 @@ public class TestTraceDb {
 
         try (final TraceDb db = TraceDb.create(dbPath1, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, DOC, false)) {
             db.merge(dbPath2);
+            // Both dbs hold the same spans, so the merged db has each once
+            assertThat(db.count()).isEqualTo(166);
         }
     }
 
@@ -446,9 +448,7 @@ public class TestTraceDb {
     private void testWrite(final Path dbDir,
                            final TraceSettings settings) {
         try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, getDoc(settings), false)) {
-            SpanDataLoaderTestUtil.load(span -> {
-                insertData(db);
-            });
+            insertData(db);
         }
     }
 
@@ -458,6 +458,12 @@ public class TestTraceDb {
                           final Function<Integer, SpanValue> valueFunction) {
         try (final TraceDb db = TraceDb.create(tempDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, getDoc(settings), false)) {
             assertThat(db.count()).isEqualTo(166);
+
+            // The span the key names can be got, and is of the type the value function makes
+            final SpanValue value = db.get(keyFunction.apply(0));
+            assertThat(value)
+                    .isNotNull()
+                    .isInstanceOf(valueFunction.apply(0).getClass());
 
             // Test deleting data.
             db.runRetention(Instant.now(), false);

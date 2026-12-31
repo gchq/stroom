@@ -160,6 +160,33 @@ final int maxGradleWorkers = gradle.startParameter.maxWorkerCount
 // The JUnit tag of performance tests, see stroom.test.common.PerformanceTest.TAG
 final String performanceTestTag = "performance"
 
+// The heap of each test JVM. A fixed small heap keeps garbage from building up and so keeps each
+// test JVM small. Override with e.g. -PtestHeap=1g.
+final String testHeap = (findProperty('testHeap') ?: '512m').toString()
+final long testHeapMb = parseMegabytes(testHeap)
+// The memory a test JVM needs outside its heap (metaspace, threads, code cache, GC, direct
+// buffers), as measured by scripts/test-memory: up to about 370 MB.
+final long testJvmOffHeapMb = 512
+// Test JVMs may use up to half the physical RAM, leaving the rest for the Gradle daemon, the
+// Gradle workers, MySQL and the desktop. Override the number of test JVMs with e.g. -PtestJvms=4.
+final long physicalRamMb = ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory
+        .getOperatingSystemMXBean()).getTotalMemorySize().intdiv(1024 * 1024)
+final int testJvms = findProperty('testJvms') != null
+        ? Integer.parseInt(findProperty('testJvms').toString())
+        : Math.max(1, (int) (physicalRamMb.intdiv(2)).intdiv(testHeapMb + testJvmOffHeapMb))
+// Each test JVM takes a Gradle worker, so there are never more test JVMs than workers. When the
+// RAM allows fewer, each test task runs up to that many test JVMs, and only one test task runs at
+// a time: Gradle runs the test tasks of different projects at the same time, so a cap on each
+// task's forks alone would not limit the total.
+final boolean isRamTheLimit = testJvms < maxGradleWorkers
+final int testForksPerTask = isRamTheLimit ? testJvms : maxGradleWorkers
+final def testTaskLimit = gradle.sharedServices.registerIfAbsent('testTaskLimit', TestTaskLimit) {
+    maxParallelUsages = isRamTheLimit ? 1 : maxGradleWorkers
+}
+logger.lifecycle("Test JVMs: up to ${Math.min(testJvms, maxGradleWorkers)} " +
+                 "(${testForksPerTask} per test task), heap ${testHeap} each, " +
+                 "physical RAM ${physicalRamMb} MB, Gradle workers ${maxGradleWorkers}")
+
 logger.info("Max Gradle Workers: [$maxGradleWorkers]")
 
 //defines a list of gradle projects that we will publish with maven
@@ -331,26 +358,12 @@ subprojects {
             key.startsWith("test") || key.startsWith("bench") || key.startsWith("run")
         }
 
-        // Set heap size for the test JVM(s) as we were running out of heap on GH Actions
-        //maxHeapSize = (8 / Runtime.runtime.availableProcessors().intdiv(2)) + "G"
-
-        final int totalHeapMb = 10 * 1024
-        //final int testForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(2).intValue())
-        // Not much point in setting maxParallelForks > maxGradleWorkers as the concurrent test forks
-        // are limited by the workers anyway.
-        maxParallelForks = maxGradleWorkers
+        // The number and heap of the test JVMs are worked out at the top of this file, from the
+        // physical RAM, so that running all the tests can't run the machine out of memory.
+        maxParallelForks = testForksPerTask
         minHeapSize = "128m"
-        final int heapPerFork = maxGradleWorkers == 1
-                ? totalHeapMb
-                : totalHeapMb.intdiv(maxGradleWorkers).intValue()
-        maxHeapSize = "${heapPerFork}M"
-        logger.info("Configuring tests - maxGradleWorkers: ${maxGradleWorkers}, maxHeapSize: ${maxHeapSize}")
-
-        // Run test classes in N different JVMs
-        // The internet seems to suggest the divide by 2, not sure why, maybe
-        // not to exhaust all cores. Removing it doesn't seem to speed it up.
-        //maxParallelForks = Runtime.runtime.availableProcessors().intdiv(2) ?: 1
-        // maxParallelForks = Runtime.runtime.availableProcessors() ?: 1
+        maxHeapSize = testHeap
+        usesService(testTaskLimit)
 
         // Capture the report output location here (where 'reports' is in scope on the
         // Test task) so the TestListener below can reference it. Inside the anonymous
@@ -864,3 +877,21 @@ tasks.register('dependenciesPng') {
 //dependencyGraphGenerator {
 //    generators = [ stroomGenerator ]
 //}
+
+// Parses a JVM memory size, e.g. 512m or 1g, into megabytes.
+static long parseMegabytes(final String size) {
+    final String lower = size.trim().toLowerCase(Locale.ROOT)
+    final long number = Long.parseLong(lower.replaceAll('[kmg]$', ''))
+    if (lower.endsWith('g')) {
+        return number * 1024
+    } else if (lower.endsWith('m')) {
+        return number
+    } else if (lower.endsWith('k')) {
+        return number.intdiv(1024)
+    }
+    return number.intdiv(1024 * 1024)
+}
+
+// A build service with no state, used only to limit how many test tasks run at once.
+abstract class TestTaskLimit implements org.gradle.api.services.BuildService<org.gradle.api.services.BuildServiceParameters.None> {
+}

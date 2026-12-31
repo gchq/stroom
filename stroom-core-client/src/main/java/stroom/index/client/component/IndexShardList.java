@@ -96,6 +96,7 @@ public class IndexShardList extends Component {
         addPartitionColumn();
         addPathColumn();
         addStatusColumn();
+        addCorruptReasonColumn();
         addDocCountColumn();
         addFileSizeColumn();
         addBytesPDColumn();
@@ -286,6 +287,15 @@ public class IndexShardList extends Component {
                 return indexShard.getStatus().getDisplayValue();
             }
         }, FindIndexShardCriteria.FIELD_STATUS, 100);
+    }
+
+    private void addCorruptReasonColumn() {
+        dataGrid.addResizableColumn(new Column<IndexShard, String>(new TextCell()) {
+            @Override
+            public String getValue(final IndexShard indexShard) {
+                return indexShard.getCorruptReason();
+            }
+        }, "Corrupt Reason", 200);
     }
 
     private void addDocCountColumn() {

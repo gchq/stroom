@@ -93,6 +93,7 @@ class IndexShardDaoImpl implements IndexShardDao {
 
     // The database's clock, so that lease times do not depend on the clocks of the nodes agreeing.
     private static final Field<Long> DB_TIME_MS = DbTime.NOW_MS;
+    private static final int CORRUPT_REASON_LENGTH = INDEX_SHARD.CORRUPT_REASON.getDataType().length();
 
     private static final Function<Record, IndexShard> RECORD_TO_INDEX_SHARD_MAPPER = record -> IndexShard
             .builder()
@@ -110,6 +111,8 @@ class IndexShardDaoImpl implements IndexShardDao {
             .indexVersion(record.get(INDEX_SHARD.INDEX_VERSION))
             .nodeName(record.get(INDEX_SHARD.NODE_NAME))
             .indexUuid(record.get(INDEX_SHARD.INDEX_UUID))
+            .corruptReason(record.get(INDEX_SHARD.CORRUPT_REASON))
+            .corruptTimeMs(record.get(INDEX_SHARD.CORRUPT_TIME_MS))
             .build();
 
     private static final BiFunction<IndexShard, IndexShardRecord, IndexShardRecord> INDEX_SHARD_TO_RECORD_MAPPER =
@@ -356,6 +359,35 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
+    public boolean markCorrupt(final long id, final String leaseInstanceId, final String reason) {
+        // Only by the process that holds the lease, if one was held, so that a shard another node has taken
+        // since, and perhaps written to, is not marked from what this one found.
+        final Condition leaseCondition = leaseInstanceId == null
+                ? INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
+                : INDEX_SHARD.LEASE_INSTANCE_ID.eq(leaseInstanceId);
+        return JooqUtil.contextResult(indexDbConnProvider, context -> context
+                .update(INDEX_SHARD)
+                .set(INDEX_SHARD.STATUS, IndexShardStatus.CORRUPT.getPrimitiveValue())
+                .set(INDEX_SHARD.CORRUPT_REASON, toCorruptReason(reason))
+                .set(INDEX_SHARD.CORRUPT_TIME_MS, DB_TIME_MS)
+                .setNull(INDEX_SHARD.WRITER_ID)
+                .setNull(INDEX_SHARD.LEASE_INSTANCE_ID)
+                .setNull(INDEX_SHARD.LEASE_EXPIRY_MS)
+                .where(INDEX_SHARD.ID.eq(id))
+                .and(INDEX_SHARD.STATUS.ne(IndexShardStatus.DELETED.getPrimitiveValue()))
+                .and(leaseCondition)
+                .execute()) > 0;
+    }
+
+    // Cut to fit the column, as a reason too long to store would stop the shard being marked at all.
+    private static String toCorruptReason(final String reason) {
+        final String text = Objects.requireNonNullElse(reason, "Unknown");
+        return text.length() <= CORRUPT_REASON_LENGTH
+                ? text
+                : text.substring(0, CORRUPT_REASON_LENGTH - 3) + "...";
+    }
+
+    @Override
     public boolean logicalDelete(final long id, final String instanceId) {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
@@ -366,7 +398,7 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
-    public boolean markOpen(final long id, final String writerId) {
+    public boolean markOpen(final long id, final String writerId, final String leaseInstanceId) {
         Objects.requireNonNull(writerId);
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
@@ -374,6 +406,11 @@ class IndexShardDaoImpl implements IndexShardDao {
                 .set(INDEX_SHARD.WRITER_ID, writerId)
                 .where(INDEX_SHARD.ID.eq(id))
                 .and(INDEX_SHARD.STATUS.eq(IndexShardStatus.OPENING.getPrimitiveValue()))
+                // Only while the lease is still this process's, so that an open that stalled while another
+                // node took the shard does not mark that node's open as its own.
+                .and(leaseInstanceId == null
+                        ? INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
+                        : INDEX_SHARD.LEASE_INSTANCE_ID.eq(leaseInstanceId))
                 .execute()) > 0;
     }
 
@@ -382,7 +419,8 @@ class IndexShardDaoImpl implements IndexShardDao {
                                            final String writerId,
                                            final String leaseInstanceId,
                                            final Long pruneCommitsDelayMs,
-                                           final boolean clean) {
+                                           final boolean clean,
+                                           final String corruptReason) {
         Objects.requireNonNull(writerId);
         final Field<Long> pruneCommitsAfterMs = pruneCommitsDelayMs == null
                 ? INDEX_SHARD.PRUNE_COMMITS_AFTER_MS
@@ -434,7 +472,15 @@ class IndexShardDaoImpl implements IndexShardDao {
             }
 
             context.update(INDEX_SHARD)
-                    .set(INDEX_SHARD.STATUS, closedIfOpen())
+                    .set(INDEX_SHARD.STATUS, corruptReason == null
+                            ? closedIfOpen()
+                            : corruptUnlessDeleted())
+                    .set(INDEX_SHARD.CORRUPT_REASON, corruptReason == null
+                            ? INDEX_SHARD.CORRUPT_REASON
+                            : DSL.val(toCorruptReason(corruptReason)))
+                    .set(INDEX_SHARD.CORRUPT_TIME_MS, corruptReason == null
+                            ? INDEX_SHARD.CORRUPT_TIME_MS
+                            : DB_TIME_MS)
                     .setNull(INDEX_SHARD.WRITER_ID)
                     .setNull(INDEX_SHARD.LEASE_INSTANCE_ID)
                     .setNull(INDEX_SHARD.LEASE_EXPIRY_MS)
@@ -473,6 +519,25 @@ class IndexShardDaoImpl implements IndexShardDao {
                         IndexShardStatus.CLOSED.getPrimitiveValue(),
                         IndexShardStatus.NEW.getPrimitiveValue()))
                 .and(INDEX_SHARD.LEASE_INSTANCE_ID.isNull())
+                .execute()) > 0;
+    }
+
+    @Override
+    public boolean claimPruneLease(final long id,
+                                   final String nodeName,
+                                   final String instanceId,
+                                   final long leaseDurationMs) {
+        return JooqUtil.contextResult(indexDbConnProvider, context -> context
+                .update(INDEX_SHARD)
+                .set(INDEX_SHARD.NODE_NAME, nodeName)
+                .set(INDEX_SHARD.LEASE_INSTANCE_ID, instanceId)
+                .set(INDEX_SHARD.LEASE_EXPIRY_MS, DB_TIME_MS.plus(leaseDurationMs))
+                .where(INDEX_SHARD.ID.eq(id))
+                .and(INDEX_SHARD.STATUS.eq(IndexShardStatus.CLOSED.getPrimitiveValue()))
+                .and(INDEX_SHARD.LEASE_INSTANCE_ID.isNull())
+                // Still due: a writer that closed since it was found may have replaced commits that readers
+                // on other nodes still use.
+                .and(INDEX_SHARD.PRUNE_COMMITS_AFTER_MS.le(DB_TIME_MS))
                 .execute()) > 0;
     }
 
@@ -528,6 +593,13 @@ class IndexShardDaoImpl implements IndexShardDao {
                 IndexShardStatus.CLOSING.getPrimitiveValue());
     }
 
+    // A shard deleted while its writer was open stays deleted, so that its files are removed.
+    private static Field<Byte> corruptUnlessDeleted() {
+        return DSL
+                .when(INDEX_SHARD.STATUS.eq(IndexShardStatus.DELETED.getPrimitiveValue()), INDEX_SHARD.STATUS)
+                .otherwise(IndexShardStatus.CORRUPT.getPrimitiveValue());
+    }
+
     // The status of a shard whose writer has gone. A shard that has been deleted or marked corrupt while
     // open keeps that status.
     private static Field<Byte> closedIfOpen() {
@@ -568,28 +640,60 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
-    public List<IndexShard> findUnleasedShardsOnSharedVolumes(final String indexUuid,
-                                                              final String partitionLabel) {
-        return findUnleasedClosedShardsOnSharedVolumes(
-                INDEX_SHARD.INDEX_UUID.eq(indexUuid).and(INDEX_SHARD.PARTITION_NAME.eq(partitionLabel)),
-                Integer.MAX_VALUE);
+    public List<IndexShard> findShardsToChoose(final String indexUuid,
+                                               final String partitionLabel,
+                                               final String nodeName) {
+        final Condition shared = INDEX_VOLUME.VOLUME_TYPE.eq(VolumeType.SHARED.getPrimitiveValue());
+        // A shard on a shared volume that another node last held can be claimed once it is closed, or before
+        // it is first opened. A corrupt one is found too, as it counts towards the most there may be.
+        final Condition heldByNoNode = INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
+                .and(INDEX_SHARD.STATUS.in(
+                        IndexShardStatus.CLOSED.getPrimitiveValue(),
+                        IndexShardStatus.NEW.getPrimitiveValue(),
+                        IndexShardStatus.CORRUPT.getPrimitiveValue()));
+        return JooqUtil.contextResult(indexDbConnProvider, context -> context
+                        .select()
+                        .from(INDEX_SHARD)
+                        .join(INDEX_VOLUME).on(INDEX_VOLUME.ID.eq(INDEX_SHARD.FK_VOLUME_ID))
+                        .where(INDEX_SHARD.INDEX_UUID.eq(indexUuid))
+                        .and(INDEX_SHARD.PARTITION_NAME.eq(partitionLabel))
+                        .and(INDEX_SHARD.STATUS.ne(IndexShardStatus.DELETED.getPrimitiveValue()))
+                        .and(INDEX_SHARD.NODE_NAME.eq(nodeName).or(shared.and(heldByNoNode)))
+                        .orderBy(INDEX_SHARD.ID)
+                        .fetch())
+                .map(r -> {
+                    final IndexVolume indexVolume = IndexVolumeDaoImpl.RECORD_TO_INDEX_VOLUME_MAPPER.apply(r);
+                    return RECORD_TO_INDEX_SHARD_MAPPER.apply(r).copy().volume(indexVolume).build();
+                });
     }
 
     @Override
-    public List<IndexShard> findShardsWithCommitsToPrune(final int limit) {
+    public List<IndexShard> findShardsWithCommitsToPrune(final String nodeName, final int limit) {
+        // A hash of the node's name and the shard's id, so that each node tries the shards in its own order. Of
+        // an MD5 first, as CRC32 alone is linear: names of one length, e.g. node1 and node2, would give hashes
+        // that differ by the same XOR for every id of one length, and so much the same order.
+        final Field<Long> hash = DSL.field("CRC32(MD5(CONCAT({0}, ':', {1})))",
+                Long.class,
+                DSL.val(nodeName),
+                INDEX_SHARD.ID);
         return findUnleasedClosedShardsOnSharedVolumes(
                 INDEX_SHARD.PRUNE_COMMITS_AFTER_MS.le(DB_TIME_MS),
+                hash,
                 limit);
     }
 
     private List<IndexShard> findUnleasedClosedShardsOnSharedVolumes(final Condition condition,
+                                                                     final Field<Long> order,
                                                                      final int limit) {
         return findClosedShards(
                 condition.and(INDEX_VOLUME.VOLUME_TYPE.eq(VolumeType.SHARED.getPrimitiveValue())),
+                order,
                 limit);
     }
 
-    private List<IndexShard> findClosedShards(final Condition condition, final int limit) {
+    private List<IndexShard> findClosedShards(final Condition condition,
+                                              final Field<Long> order,
+                                              final int limit) {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                         .select()
                         .from(INDEX_SHARD)
@@ -597,7 +701,7 @@ class IndexShardDaoImpl implements IndexShardDao {
                         .where(condition)
                         .and(INDEX_SHARD.STATUS.eq(IndexShardStatus.CLOSED.getPrimitiveValue()))
                         .and(INDEX_SHARD.LEASE_INSTANCE_ID.isNull())
-                        .orderBy(INDEX_SHARD.ID)
+                        .orderBy(order, INDEX_SHARD.ID)
                         .limit(limit)
                         .fetch())
                 .map(r -> {
@@ -607,11 +711,14 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
-    public void clearPruneCommitsTime(final long id) {
+    public void clearPruneCommitsTime(final long id, final String instanceId) {
         JooqUtil.context(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
                 .setNull(INDEX_SHARD.PRUNE_COMMITS_AFTER_MS)
                 .where(INDEX_SHARD.ID.eq(id))
+                .and(instanceId == null
+                        ? INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
+                        : INDEX_SHARD.LEASE_INSTANCE_ID.eq(instanceId))
                 .execute());
     }
 
@@ -646,7 +753,7 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
-    public int clearLeasesOfUnusableShardsAfterRestart(final String nodeName, final String instanceId) {
+    public int clearLeasesOfClosedShardsAfterRestart(final String nodeName, final String instanceId) {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
                 .setNull(INDEX_SHARD.LEASE_INSTANCE_ID)
@@ -655,6 +762,7 @@ class IndexShardDaoImpl implements IndexShardDao {
                 .where(INDEX_SHARD.NODE_NAME.eq(nodeName))
                 .and(INDEX_SHARD.LEASE_INSTANCE_ID.ne(instanceId))
                 .and(INDEX_SHARD.STATUS.in(
+                        IndexShardStatus.CLOSED.getPrimitiveValue(),
                         IndexShardStatus.DELETED.getPrimitiveValue(),
                         IndexShardStatus.CORRUPT.getPrimitiveValue()))
                 .execute());

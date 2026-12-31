@@ -20,17 +20,33 @@ import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.LuceneVersion;
 
+import java.util.Set;
+
 public interface IndexShardCreator {
 
-    /**
-     * Create a new Lucene index shard on the file system and record it in the DB.
-     *
-     * @param indexShardKey Info about the index and partition to create the shard for.
-     * @param ownerNodeName The node that will own the shard.
-     * @return The newly created index shard.
-     */
+    /// Makes a new shard, on a volume chosen as [#createIndexShard(IndexShardKey, String, Set, Set)] does with no
+    /// volumes suspect or avoided.
+    ///
+    /// @param indexShardKey The index and partition.
+    /// @param ownerNodeName The node that will own the shard.
+    /// @return The new shard.
+    default IndexShard createIndexShard(final IndexShardKey indexShardKey, final String ownerNodeName) {
+        return createIndexShard(indexShardKey, ownerNodeName, Set.of(), Set.of());
+    }
 
-    IndexShard createIndexShard(IndexShardKey indexShardKey, String ownerNodeName);
+    /// Makes a new shard, on a volume that is not suspect, and not one to avoid while another of its kind can
+    /// take it (D6, D7).
+    ///
+    /// @param indexShardKey    The index and partition.
+    /// @param ownerNodeName    The node that will own the shard.
+    /// @param suspectVolumeIds The volumes that get no new shards, as work on them has hung.
+    /// @param avoidedVolumeIds The volumes that get the shard only if no other of their kind can, e.g. those on
+    ///                         which a shard of the partition was marked CORRUPT in the last day.
+    /// @return The new shard.
+    IndexShard createIndexShard(IndexShardKey indexShardKey,
+                                String ownerNodeName,
+                                Set<Integer> suspectVolumeIds,
+                                Set<Integer> avoidedVolumeIds);
 
     /**
      * Set the Lucene version we want to create index shards for.

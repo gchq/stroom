@@ -28,4 +28,9 @@ public interface IndexRunTrackerFactory {
     /// @param runIndexing What is to be told of how the run went.
     /// @return The record keeping, which is the same for every indexing filter of the run's pipeline.
     IndexRunTracker create(ProcessorTask task, RunIndexing runIndexing);
+
+    /// Makes the record keeping for a pipeline run that has no processor task, e.g. one run by stepping.
+    ///
+    /// @return The record keeping, which commits the shards the run wrote to when it ends.
+    IndexRunTracker createUntracked();
 }

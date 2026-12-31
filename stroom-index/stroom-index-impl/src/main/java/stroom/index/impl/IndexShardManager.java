@@ -54,7 +54,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -86,6 +85,7 @@ public class IndexShardManager {
     private final Provider<Executor> executorProvider;
     private final IndexShardResponsibility indexShardResponsibility;
     private final IndexVolumeDao indexVolumeDao;
+    private final Provider<ActiveShardsCache> activeShardsCacheProvider;
 
     @Inject
     IndexShardManager(final IndexStore indexStore,
@@ -98,7 +98,8 @@ public class IndexShardManager {
                       final PathCreator pathCreator,
                       final Provider<Executor> executorProvider,
                       final IndexShardResponsibility indexShardResponsibility,
-                      final IndexVolumeDao indexVolumeDao) {
+                      final IndexVolumeDao indexVolumeDao,
+                      final Provider<ActiveShardsCache> activeShardsCacheProvider) {
         this.indexStore = indexStore;
         this.indexShardDao = indexShardDao;
         this.indexShardWriterCache = indexShardWriterCache;
@@ -110,6 +111,7 @@ public class IndexShardManager {
         this.executorProvider = executorProvider;
         this.indexShardResponsibility = indexShardResponsibility;
         this.indexVolumeDao = indexVolumeDao;
+        this.activeShardsCacheProvider = activeShardsCacheProvider;
     }
 
     // Finds the shards this node looks after: the ones it owns on local volumes, and its share of the ones
@@ -186,10 +188,10 @@ public class IndexShardManager {
                             final Iterator<IndexShard> iter = shards.getValues().iterator();
                             while (!Thread.currentThread().isInterrupted() && iter.hasNext()) {
                                 final IndexShard shard = iter.next();
-                                final Optional<IndexShardWriter> optional =
-                                        indexShardWriterCache.getIfPresent(shard.getId());
                                 try {
-                                    if (optional.isPresent()) {
+                                    // Not only an open writer: one closing may still be committing to the
+                                    // files.
+                                    if (indexShardWriterCache.hasWriter(shard.getId())) {
                                         LOGGER.debug(() ->
                                                 "deleteShardsFromDisk() - Unable to delete index " +
                                                 "shard " + shard.getId() + " as it is currently " +
@@ -342,7 +344,11 @@ public class IndexShardManager {
 
     private void flush(final IndexShard indexShard) {
         LOGGER.debug("flush() - indexShard: {}", indexShard);
-        indexShardWriterCache.flush(indexShard.getId());
+        if (!indexShardWriterCache.flush(indexShard.getId())) {
+            // Counted as an error, so the user is not told that it was flushed.
+            throw new IndexException("Unable to flush index shard " + indexShard.getId()
+                                     + " as its commit failed or had not finished within flushTimeout");
+        }
     }
 
     private void delete(final IndexShard indexShard) {
@@ -357,11 +363,22 @@ public class IndexShardManager {
             throw new PermissionException(
                     securityContext.getUserRef(),
                     "You do not have permission to delete index shard");
-        } else if (!indexShardWriterCache.delete(indexShard.getId())) {
+        } else if (!deleteAndChooseAgain(indexShard)) {
             // Counted as an error, so the user is not told that it was deleted. Retention tries again itself.
             throw new IndexException("Unable to delete index shard " + indexShard.getId()
                                      + " as another node is writing to it, or it no longer exists");
         }
+    }
+
+    // Deletes a shard, and has its partition's shards chosen again, so that e.g. a partition at its cap, whose
+    // CORRUPT shards an operator deletes, can make a shard at once (D6). Other nodes see the delete at their
+    // next refresh.
+    private boolean deleteAndChooseAgain(final IndexShard indexShard) {
+        final boolean deleted = indexShardWriterCache.delete(indexShard.getId());
+        if (deleted) {
+            activeShardsCacheProvider.get().chooseAgain(indexShard.getIndexUuid(), indexShard.getPartition());
+        }
+        return deleted;
     }
 
     public void checkRetention() {
@@ -380,7 +397,7 @@ public class IndexShardManager {
                     new DocRef(LuceneIndexDoc.TYPE, shard.getIndexUuid()));
             if (index == null) {
                 // If there is no associated index then delete the shard.
-                indexShardWriterCache.delete(shard.getId());
+                deleteAndChooseAgain(shard);
             } else {
                 final Integer retentionDayAge = index.getRetentionDayAge();
                 final Long partitionToTime = shard.getPartitionToTime();
@@ -395,13 +412,13 @@ public class IndexShardManager {
                             .toEpochMilli();
 
                     if (partitionToTime < retentionTime) {
-                        indexShardWriterCache.delete(shard.getId());
+                        deleteAndChooseAgain(shard);
                     }
                 }
             }
         } catch (final DocumentNotFoundException e) {
             // If there is no associated index then delete the shard.
-            indexShardWriterCache.delete(shard.getId());
+            deleteAndChooseAgain(shard);
 
         } catch (final RuntimeException e) {
             LOGGER.error(e::getMessage, e);

@@ -27,6 +27,7 @@ import stroom.security.shared.CreateHashedApiKeyRequest;
 import stroom.security.shared.FindApiKeyCriteria;
 import stroom.security.shared.HashedApiKey;
 import stroom.security.shared.User;
+import stroom.util.exception.DataChangedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.ResultPage;
@@ -156,6 +157,20 @@ class TestApiKeyDaoImpl {
 
         assertThat(apiKey4.getEnabled())
                 .isFalse();
+    }
+
+    @Test
+    void testUpdate_staleVersion() {
+        final HashedApiKey apiKey = apiKeyDao.fetch(user1ApiKey1.getId())
+                .orElseThrow();
+        apiKeyDao.update(apiKey.copy().name("first edit").build());
+
+        Assertions.assertThatThrownBy(() ->
+                        apiKeyDao.update(apiKey.copy().name("second edit").build()))
+                .isInstanceOf(DataChangedException.class);
+
+        assertThat(apiKeyDao.fetch(user1ApiKey1.getId()).orElseThrow().getName())
+                .isEqualTo("first edit");
     }
 
     @Test

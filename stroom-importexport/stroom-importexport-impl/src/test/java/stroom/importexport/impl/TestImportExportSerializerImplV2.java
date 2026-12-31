@@ -17,12 +17,15 @@
 package stroom.importexport.impl;
 
 import stroom.docref.DocRef;
+import stroom.docstore.shared.DocDataType;
 import stroom.explorer.api.ExplorerNodeService;
 import stroom.explorer.api.ExplorerService;
 import stroom.explorer.shared.ExplorerConstants;
 import stroom.explorer.shared.ExplorerNode;
+import stroom.importexport.api.ByteArrayImportExportAsset;
 import stroom.importexport.api.ExportSummary;
 import stroom.importexport.api.ImportExportActionHandler;
+import stroom.importexport.api.ImportExportAsset;
 import stroom.importexport.api.ImportExportDocument;
 import stroom.importexport.api.ImportExportDocumentEventLog;
 import stroom.importexport.api.ImportListener;
@@ -41,12 +44,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -498,6 +504,179 @@ class TestImportExportSerializerImplV2 {
 
         assertThat(createSerializer().read(exportDir, null, ImportSettings.auto())).isEqualTo(read);
         assertThat(told).containsExactly(read);
+    }
+
+    /// Path assets are written under the document's own asset directory.
+    @Test
+    void testPathAssetsAreWritten() {
+        givenPathAssets(
+                createAsset("/index.html", "index"),
+                createAsset("/css/main.css", "css"),
+                createAsset("/odd\\name..txt", "odd"),
+                createAsset("/empty/", null),
+                createAsset("/", null));
+
+        final ExportSummary summary = exportFolder();
+
+        assertThat(errorMessages(summary)).isEmpty();
+        verify(importExportDocumentEventLog).exportDocument(DOC_1.getDocRef(), null);
+        final Path assetDir = getAssetDir();
+        assertThat(assetDir.resolve("index.html")).hasContent("index");
+        assertThat(assetDir.resolve("css/main.css")).hasContent("css");
+        assertThat(assetDir.resolve("odd\\name..txt")).hasContent("odd");
+        assertThat(assetDir.resolve("empty/.gitkeep")).exists();
+        assertThat(assetDir.resolve(".gitkeep")).exists();
+    }
+
+    /// An asset that would be written outside the asset directory is skipped
+    /// and reported, and the document's other assets are still exported.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/../target.txt",
+            "../target.txt",
+            "/css/../../target.txt",
+            "/missing/../../target.txt"})
+    void testPathAssetOutsideAssetDirIsSkipped(final String key) throws IOException {
+        final Path target = getAssetDir().resolveSibling("target.txt");
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, "original");
+
+        assertAssetIsSkipped(key, "replaced");
+
+        assertThat(target).hasContent("original");
+        assertThat(getAssetDir().resolve("missing")).doesNotExist();
+    }
+
+    /// Only one leading slash is removed from an asset's path, so a path with
+    /// two is absolute.
+    @Test
+    void testAbsolutePathAssetIsSkipped() {
+        final Path target = exportDir.resolve("absolute/target.txt").toAbsolutePath();
+
+        assertAssetIsSkipped("/" + target, "content");
+
+        assertThat(target.getParent()).doesNotExist();
+    }
+
+    /// A folder asset can't be created outside the asset directory either.
+    @Test
+    void testFolderAssetOutsideAssetDirIsSkipped() {
+        assertAssetIsSkipped("/../folder/", null);
+
+        assertThat(getAssetDir().resolveSibling("folder")).doesNotExist();
+    }
+
+    /// A path that can't be used for a file only loses that one asset.
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "/css/..", "/nul\0name"})
+    void testUnusablePathAssetIsSkipped(final String key) {
+        assertAssetIsSkipped(key, "content");
+    }
+
+    /// A path that clashes with another asset, or has too long a name, only loses that one asset.
+    @ParameterizedTest
+    @ValueSource(strings = {"/first.txt/a.txt", "/folder", "/folder/first.txt/a/b.txt"})
+    void testClashingPathAssetIsSkipped(final String key) {
+        givenPathAssets(
+                createAsset("/first.txt", "first"),
+                createAsset("/folder/first.txt", "first"),
+                createAsset(key, "content"),
+                createAsset("/last.txt", "last"));
+
+        assertThat(errorMessages(exportFolder()))
+                .extracting(Message::getMessage)
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .contains(key);
+        assertThat(getAssetDir().resolve("first.txt")).hasContent("first");
+        assertThat(getAssetDir().resolve("folder/first.txt")).hasContent("first");
+        assertThat(getAssetDir().resolve("last.txt")).hasContent("last");
+    }
+
+    /// A folder can't be written where there is already a file.
+    @Test
+    void testFolderAssetClashingWithFileIsSkipped() {
+        assertAssetIsSkipped("/first.txt/", null);
+    }
+
+    /// File systems limit names to 255 bytes, which can be fewer than 255 characters.
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "é"})
+    void testPathAssetWithLongNameIsSkipped(final String character) {
+        final int bytes = character.getBytes(StandardCharsets.UTF_8).length;
+        assertAssetIsSkipped("/css/" + character.repeat(256 / bytes) + "/a.txt", "content");
+    }
+
+    /// An empty .gitkeep file only marks a folder, but one with content is an asset.
+    @Test
+    void testImportGitKeep(@TempDir final Path assetDir) throws IOException {
+        Files.createDirectories(assetDir.resolve("empty"));
+        Files.createFile(assetDir.resolve("empty/.gitkeep"));
+        Files.createDirectories(assetDir.resolve("full"));
+        Files.writeString(assetDir.resolve("full/.gitkeep"), "content");
+
+        final ImportExportDocument document = new ImportExportDocument();
+        createSerializer().importPathAssetsFromDisk(document, assetDir, "");
+
+        final Map<String, String> contents = new HashMap<>();
+        for (final ImportExportAsset asset : document.getPathAssets()) {
+            final byte[] data = asset.getInputData();
+            contents.put(asset.getKey(), data == null
+                    ? null
+                    : new String(data, StandardCharsets.UTF_8));
+        }
+        assertThat(contents)
+                .hasSize(2)
+                .containsEntry("/empty", null)
+                .containsEntry("/full/.gitkeep", "content");
+    }
+
+    private void assertAssetIsSkipped(final String key, final String content) {
+        givenPathAssets(
+                createAsset("/first.txt", "first"),
+                createAsset(key, content),
+                createAsset("/last.txt", "last"));
+
+        final ExportSummary summary = exportFolder();
+
+        assertThat(errorMessages(summary))
+                .extracting(Message::getMessage)
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .contains(DOC_1.getName())
+                .contains(key);
+        final ArgumentCaptor<Exception> exceptionCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(importExportDocumentEventLog).exportDocument(eq(DOC_1.getDocRef()), exceptionCaptor.capture());
+        assertThat(exceptionCaptor.getValue()).isNotNull();
+        verify(importExportDocumentEventLog).exportDocument(DOC_2.getDocRef(), null);
+        assertThat(getAssetDir().resolve("first.txt")).hasContent("first");
+        assertThat(getAssetDir().resolve("last.txt")).hasContent("last");
+    }
+
+    private void givenPathAssets(final ImportExportAsset... assets) {
+        final ImportExportDocument document = new ImportExportDocument();
+        for (final ImportExportAsset asset : assets) {
+            document.addPathAsset(asset);
+        }
+        when(docHandler.exportDocument(eq(DOC_1.getDocRef()), anyBoolean(), any()))
+                .thenReturn(document);
+    }
+
+    private static ImportExportAsset createAsset(final String key, final String content) {
+        final byte[] data = content == null
+                ? null
+                : content.getBytes(StandardCharsets.UTF_8);
+        return new ByteArrayImportExportAsset(key, DocDataType.BINARY, data);
+    }
+
+    private ExportSummary exportFolder() {
+        return createSerializer().write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+    }
+
+    private Path getAssetDir() {
+        return exportDir
+                .resolve(ImportExportFileNameUtil.createFilePrefix(FOLDER.getDocRef()))
+                .resolve(ImportExportFileNameUtil.createFilePrefix(DOC_1.getDocRef())
+                         + ImportExportSerializerImplV2.PATH_ASSETS_DIRECTORY_SUFFIX);
     }
 
     private void givenExportedFilter() {

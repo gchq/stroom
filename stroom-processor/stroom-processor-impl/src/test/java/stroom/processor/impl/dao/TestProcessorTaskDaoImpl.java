@@ -313,7 +313,7 @@ class TestProcessorTaskDaoImpl extends AbstractProcessorTest {
         processorFilter1a = createProcessorFilter(processor1);
         final long taskId = createProcessorTask(processorFilter1a, TaskStatus.QUEUED, NODE1, FEED);
         final ProcessorTask task = findTask(taskId);
-        final ProcessorTaskDaoImpl dao = Mockito.spy((ProcessorTaskDaoImpl) processorTaskDao);
+        final ProcessorTaskDaoImpl dao = spyWithoutRetryWait();
         Mockito.doAnswer(invocation -> {
             invocation.callRealMethod();
             throw new DataAccessException("Expected: connection lost after update");
@@ -338,7 +338,7 @@ class TestProcessorTaskDaoImpl extends AbstractProcessorTest {
         processor1 = createProcessor();
         processorFilter1a = createProcessorFilter(processor1);
         final long taskId = createProcessorTask(processorFilter1a, TaskStatus.PROCESSING, NODE1, FEED);
-        final ProcessorTaskDaoImpl dao = Mockito.spy((ProcessorTaskDaoImpl) processorTaskDao);
+        final ProcessorTaskDaoImpl dao = spyWithoutRetryWait();
         Mockito.doAnswer(invocation -> {
             // The update isn't made, and another node completes the task.
             processorTaskDao.changeTaskStatus(findTask(taskId), NODE2, TaskStatus.COMPLETE, 1L, 2L);
@@ -354,7 +354,7 @@ class TestProcessorTaskDaoImpl extends AbstractProcessorTest {
         processor1 = createProcessor();
         processorFilter1a = createProcessorFilter(processor1);
         final long taskId = createProcessorTask(processorFilter1a, TaskStatus.PROCESSING, NODE1, FEED);
-        final ProcessorTaskDaoImpl dao = Mockito.spy((ProcessorTaskDaoImpl) processorTaskDao);
+        final ProcessorTaskDaoImpl dao = spyWithoutRetryWait();
         Mockito.doThrow(new DataAccessException("Expected"))
                 .when(dao).updateProcessorTask(Mockito.any(), Mockito.any(), Mockito.any());
 
@@ -1284,6 +1284,17 @@ class TestProcessorTaskDaoImpl extends AbstractProcessorTest {
                 false);
         assertThat(createdTasks).isZero();
         return fetchTracker(filter);
+    }
+
+    // A spy on the dao that tries a failed status update again without waiting first.
+    private ProcessorTaskDaoImpl spyWithoutRetryWait() {
+        final ProcessorTaskDaoImpl dao = Mockito.spy((ProcessorTaskDaoImpl) processorTaskDao);
+        try {
+            Mockito.doNothing().when(dao).waitBeforeTryingStatusUpdateAgain();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e);
+        }
+        return dao;
     }
 
     private ProcessorFilterTracker fetchTracker(final ProcessorFilter filter) {

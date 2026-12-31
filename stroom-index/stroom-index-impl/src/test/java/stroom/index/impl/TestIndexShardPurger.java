@@ -25,10 +25,16 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -45,6 +51,7 @@ class TestIndexShardPurger {
     private HeldProcessorTaskService heldProcessorTaskService;
     private IndexRunRegistry runRegistry;
     private IndexShardWriter writer;
+    private IndexShardWriterCache writerCache;
     private IndexShardPurger purger;
 
     @BeforeEach
@@ -58,7 +65,9 @@ class TestIndexShardPurger {
         Mockito.when(purgeDao.fetch(SHARD, OWN_TASK)).thenReturn(Optional.empty());
         Mockito.when(purgeDao.markDeleted(any(), any())).thenAnswer(invocation -> Optional.of(
                 invocation.<IndexShardPurge>getArgument(0)));
-        purger = new IndexShardPurger(purgeDao, taskDao, heldProcessorTaskService, runRegistry);
+        writerCache = Mockito.mock(IndexShardWriterCache.class, Mockito.CALLS_REAL_METHODS);
+        purger = new IndexShardPurger(purgeDao, taskDao, heldProcessorTaskService, runRegistry,
+                () -> writerCache);
     }
 
     @Test
@@ -82,6 +91,44 @@ class TestIndexShardPurger {
         final InOrder inOrder = Mockito.inOrder(writer, purgeDao);
         inOrder.verify(writer).deleteTaskDocuments(STREAM, OWN_TASK);
         inOrder.verify(purgeDao).markDeleted(waiting, WRITER);
+    }
+
+    @Test
+    void testBeforeWriting_commitHoldsTheWriter_answersBusyWithoutWaitingForIt() throws Exception {
+        final IndexShardPurge waiting = purge(OWN_TASK, null, 1);
+        Mockito.when(purgeDao.fetch(SHARD, OWN_TASK)).thenReturn(Optional.of(waiting));
+        // The slot says a commit holds the writer.
+        Mockito.doThrow(new ShardBusyException("committing"))
+                .when(writerCache).runPurge(Mockito.eq(SHARD), any());
+        final CountDownLatch holding = new CountDownLatch(1);
+        final CountDownLatch endCommit = new CountDownLatch(1);
+        // A commit holds the writer's lock for as long as it syncs.
+        final Thread commit = new Thread(() -> {
+            synchronized (writer) {
+                holding.countDown();
+                try {
+                    endCommit.await();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        commit.start();
+        try {
+            assertThat(holding.await(10, TimeUnit.SECONDS)).isTrue();
+
+            final CompletableFuture<Void> purge = CompletableFuture.runAsync(() ->
+                    purger.purgeBeforeWriting(SHARD, OWN_TASK, writer));
+
+            assertThat(purge).failsWithin(Duration.ofSeconds(5))
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(ShardBusyException.class);
+        } finally {
+            endCommit.countDown();
+            commit.join();
+        }
+        Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(anyLong(), anyLong());
+        Mockito.verify(purgeDao, Mockito.never()).markDeleted(any(), any());
     }
 
     @Test
@@ -132,6 +179,32 @@ class TestIndexShardPurger {
         Mockito.verify(writer).deleteTaskDocuments(STREAM, 103);
         Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(STREAM, 102);
         Mockito.verify(purgeDao).markDeleted(third, WRITER);
+    }
+
+    @Test
+    void testPurgeWaitingInUse_eachThroughTheSlot() {
+        final IndexShardPurge first = purge(101, null, 1);
+        final IndexShardPurge done = purge(102, WRITER, 2);
+        Mockito.when(purgeDao.findByShard(SHARD)).thenReturn(List.of(first, done));
+        Mockito.when(purgeDao.fetch(SHARD, 101)).thenReturn(Optional.of(first));
+
+        purger.purgeWaitingInUse(SHARD, writer);
+
+        // So that a commit waits for it.
+        Mockito.verify(writerCache).runPurge(Mockito.eq(SHARD), any());
+        Mockito.verify(writer).deleteTaskDocuments(STREAM, 101);
+        Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(STREAM, 102);
+    }
+
+    @Test
+    void testPurgeWaitingInUse_commitHoldsTheWriter_busySoTheSweepTriesAgain() {
+        final IndexShardPurge first = purge(101, null, 1);
+        Mockito.when(purgeDao.findByShard(SHARD)).thenReturn(List.of(first));
+        Mockito.doThrow(new ShardBusyException("committing"))
+                .when(writerCache).runPurge(Mockito.eq(SHARD), any());
+
+        assertThatThrownBy(() -> purger.purgeWaitingInUse(SHARD, writer)).isInstanceOf(ShardBusyException.class);
+        Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(anyLong(), anyLong());
     }
 
     @Test

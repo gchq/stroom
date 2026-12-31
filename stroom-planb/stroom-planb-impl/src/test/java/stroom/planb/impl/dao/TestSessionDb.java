@@ -200,30 +200,22 @@ class TestSessionDb {
     }
 
     @TestFactory
-    Collection<DynamicTest> testMultiWrite() {
-        return createMultiKeyTest(1, false);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testMultiWritePerformance() {
-        return createMultiKeyTest(ITERATIONS, false);
-    }
-
-    @TestFactory
     Collection<DynamicTest> testMultiWriteRead() {
-        return createMultiKeyTest(1, true);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testMultiWriteReadPerformance() {
         return createMultiKeyTest(ITERATIONS, true);
     }
 
     Collection<DynamicTest> createMultiKeyTest(final int iterations, final boolean read) {
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
         final List<DynamicTest> tests = new ArrayList<>();
-        for (final ValueFunction valueFunction : StateKeyTestUtil.getValueFunctions()) {
+        final List<ValueFunction> keyFunctions = StateKeyTestUtil.getValueFunctions();
+        for (final ValueFunction valueFunction : keyFunctions) {
             for (final TemporalPrecision temporalPrecision : TemporalPrecision.values()) {
+                // The key serde and the precision of the session times are independent, so every
+                // key type is tested with one precision, and every precision with one key type.
+                if (valueFunction != keyFunctions.getFirst()
+                    && temporalPrecision != TemporalPrecision.values()[0]) {
+                    continue;
+                }
 
                 tests.add(DynamicTest.dynamicTest("Value type = " + valueFunction +
                                                   ", Temporal precision = " + temporalPrecision,

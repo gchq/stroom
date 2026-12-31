@@ -361,30 +361,23 @@ class TestTemporalStateDb {
     }
 
     @TestFactory
-    Collection<DynamicTest> testMultiWrite() {
-        return createMultiKeyTest(1, false);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testMultiWritePerformance() {
-        return createMultiKeyTest(ITERATIONS, false);
-    }
-
-    @TestFactory
     Collection<DynamicTest> testMultiWriteRead() {
-        return createMultiKeyTest(1, true);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testMultiWriteReadPerformance() {
         return createMultiKeyTest(ITERATIONS, true);
     }
 
     Collection<DynamicTest> createMultiKeyTest(final int iterations, final boolean read) {
         final List<DynamicTest> tests = new ArrayList<>();
+        final List<ValueFunction> valueFunctions = StateValueTestUtil.getValueFunctions();
         for (final KeyFunction keyFunction : keyFunctions) {
-            for (final ValueFunction valueFunction : StateValueTestUtil.getValueFunctions()) {
+            for (final ValueFunction valueFunction : valueFunctions) {
                 for (final TemporalPrecision temporalPrecision : TemporalPrecision.values()) {
+                    // Key and value serdes are independent, so every key type and precision is
+                    // tested with one value type, and every value type with one key type.
+                    if (valueFunction != valueFunctions.getFirst()
+                        && (keyFunction != keyFunctions.getFirst()
+                            || temporalPrecision != TemporalPrecision.values()[0])) {
+                        continue;
+                    }
                     tests.add(DynamicTest.dynamicTest("key type = " + keyFunction +
                                                       ", Value type = " + valueFunction +
                                                       ", Temporal precision = " + temporalPrecision,
@@ -489,18 +482,31 @@ class TestTemporalStateDb {
         final Path dbPath = rootDir.resolve("db");
         Files.createDirectory(dbPath);
 
+        // Keys longer than the length at which they are stored by UID rather than in full
+        final int keyCount = 500;
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
         try (final TemporalStateDb db = TemporalStateDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
             final String prefix = StringUtils.repeat('T', 400);
-            for (int i = 0; i < 10000; i++) {
+            for (int i = 0; i < keyCount; i++) {
                 insertData(db, refTime, KeyPrefix.create(prefix + i), "test", 100, 60 * 60 * 24);
                 insertData(db, refTime, KeyPrefix.create(prefix + i), "test2", 10, -60 * 60 * 24);
-
             }
+            // The two runs of each key share the reference time, so each key has 109 states
+            assertThat(db.count()).isEqualTo(keyCount * 109L);
 
-            db.condense(Instant.now());
+            // Each key condenses to one state per run of equal values. A pass that reaches the
+            // writer's commit limit in the middle of a run leaves that run in two states, so
+            // condense until there is nothing left to merge.
+            int passes = 0;
+            while (db.condense(Instant.now()) > 0) {
+                passes++;
+                assertThat(passes).isLessThan(10);
+            }
+            assertThat(db.count()).isEqualTo(keyCount * 2L);
+
             db.runRetention(Instant.now(), true);
             db.condense(Instant.now());
+            assertThat(db.count()).isZero();
         }
     }
 
@@ -509,65 +515,30 @@ class TestTemporalStateDb {
         final Path dbPath = rootDir.resolve("db");
         Files.createDirectory(dbPath);
 
+        // Key lengths from 1 to over 1,100 bytes, so keys are stored in full, by UID and by hash
+        final int maxPrefixLength = 1_100;
+        final int prefixLengthStep = 11;
+        final int keyCount = maxPrefixLength / prefixLengthStep + 1;
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
         try (final TemporalStateDb db = TemporalStateDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
-
-            for (int i = 0; i < 10000; i++) {
+            for (int i = 0; i <= maxPrefixLength; i += prefixLengthStep) {
                 final String prefix = StringUtils.repeat('T', i);
                 insertData(db, refTime, KeyPrefix.create(prefix + i), "test", 100, 60 * 60 * 24);
                 insertData(db, refTime, KeyPrefix.create(prefix + i), "test2", 100, -60 * 60 * 24);
             }
+            // The two runs of each key share the reference time, so each key has 199 states
+            assertThat(db.count()).isEqualTo(keyCount * 199L);
 
             for (int i = 0; i < 100; i++) {
                 final Instant effectiveTime = refTime.plusSeconds(i * 60 * 60 * 24);
                 db.runRetention(effectiveTime, true);
                 db.condense(Instant.now());
             }
+            // Retention up to the last state of the forward run removes every state
+            assertThat(db.count()).isZero();
         }
     }
-//
-//    @Test
-//    void testRepeatedCondense(@TempDir final Path rootDir) throws IOException {
-//        final Path dbPath = rootDir.resolve("db");
-//        Files.createDirectory(dbPath);
-//
-//        Instant refTime1 = Instant.parse("2000-01-01T00:00:00.000Z");
-//        final Path src = dbPath.resolve("src");
-//        Instant refTime2 = Instant.parse("2000-01-01T00:00:00.000Z");
-//        final Path dest = dbPath.resolve("dest");
-//        Files.createDirectory(dest);
-//
-//        for (int j = 0; j < 100; j++) {
-//            Files.createDirectories(src);
-//            try (final TemporalStateDb db = TemporalStateDb.create(src, BYTE_BUFFERS, DOC, false)) {
-//                for (int i = 100; i < 400; i++) {
-//                    final String prefix = StringUtils.repeat('T', i);
-//                    insertData(db, refTime1, KeyPrefix.create(prefix + i), prefix, 100, 60 * 60 * 24);
-//                    insertData(db, refTime1, KeyPrefix.create(prefix + i), prefix, 100, -60 * 60 * 24);
-//                }
-//                refTime1 = refTime1.plusSeconds(60 * 60 * 24);
-//            }
-//
-//            Files.createDirectories(dest);
-//            try (final TemporalStateDb db = TemporalStateDb.create(dest, BYTE_BUFFERS, DOC, false)) {
-//                db.merge(src);
-//
-//                for (int i = 0; i < 100; i++) {
-//                    long total = 0;
-//                    total += db.condense(refTime2);
-//                    total += db.runRetention(refTime2, true);
-//                    if (total > 0) {
-//                        // If we removed data then compact the shard.
 
-    /// /                        taskContext.info(() -> "Compacting shard");
-    /// /                        db.compact();
-//                    }
-//                }
-//
-//                refTime2 = refTime2.plusSeconds(60 * 60 * 24);
-//            }
-//        }
-//    }
     private void testWrite(final Path dbDir) {
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
         try (final TemporalStateDb db = TemporalStateDb.create(dbDir, BYTE_BUFFERS, DOC, false)) {

@@ -24,7 +24,10 @@ import jakarta.inject.Singleton;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 @Singleton
 public class MockIndexShardWriterCache implements IndexShardWriterCache {
@@ -32,6 +35,9 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     private final int maxDocumentCount;
 
     private final Map<Long, IndexShardWriter> openWritersByShardId = new ConcurrentHashMap<>();
+    // How many documents each shard holds, kept when its writer closes.
+    private final Map<Long, AtomicInteger> documentCounts = new ConcurrentHashMap<>();
+    private final Set<Long> flushedInBackground = ConcurrentHashMap.newKeySet();
 
     @Inject
     MockIndexShardWriterCache() {
@@ -48,29 +54,49 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     }
 
     @Override
-    public IndexShardWriter getOrOpenWriter(final long indexShardId) {
-        return openWritersByShardId.computeIfAbsent(indexShardId, k ->
-                new MockIndexShardWriter(indexShardId, maxDocumentCount));
+    public <T> T withWriter(final long indexShardId, final Function<IndexShardWriter, T> action) {
+        return action.apply(openWritersByShardId.computeIfAbsent(indexShardId, k ->
+                new MockIndexShardWriter(indexShardId, maxDocumentCount, documentCounts.computeIfAbsent(
+                        indexShardId, id -> new AtomicInteger()))));
     }
 
-    @Override
+    /// Flushes every open writer, as the sweep would once they had been idle long enough.
     public void flushAll() {
         openWritersByShardId.values().parallelStream().forEach(IndexShardWriter::flush);
     }
 
     @Override
-    public void flush(final long indexShardId) {
+    public boolean flush(final long indexShardId) {
         final IndexShardWriter indexShardWriter = openWritersByShardId.get(indexShardId);
         if (indexShardWriter != null) {
             indexShardWriter.flush();
         }
+        return true;
+    }
+
+    @Override
+    public boolean hasWriter(final long indexShardId) {
+        return openWritersByShardId.containsKey(indexShardId);
+    }
+
+    @Override
+    public void flushInBackground(final long indexShardId) {
+        // Tests want to see the commit at once.
+        flushedInBackground.add(indexShardId);
+        flush(indexShardId);
+    }
+
+    /// @return The shards a flush in the background was asked for, since writers were last closed.
+    public Set<Long> getFlushedInBackground() {
+        return Set.copyOf(flushedInBackground);
     }
 
     @Override
     public void sweep() {
     }
 
-    public void close(final IndexShardWriter indexShardWriter) {
+    @Override
+    public void closeIfCurrent(final IndexShardWriter indexShardWriter) {
         // Only the writer in use for its shard, as the real cache does.
         if (openWritersByShardId.remove(indexShardWriter.getIndexShardId(), indexShardWriter)) {
             indexShardWriter.close();
@@ -81,14 +107,21 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     public boolean delete(final long indexShardId) {
         openWritersByShardId.values().forEach(indexShardWriter -> {
             if (indexShardWriter.getIndexShardId() == indexShardId) {
-                close(indexShardWriter);
+                closeIfCurrent(indexShardWriter);
             }
         });
         return true;
     }
 
+    @Override
+    public void closeAll() {
+        flushedInBackground.clear();
+        openWritersByShardId.values().parallelStream().forEach(this::closeIfCurrent);
+    }
+
+    @Override
     public void shutdown() {
-        openWritersByShardId.values().parallelStream().forEach(this::close);
+        closeAll();
     }
 
     public Map<Long, IndexShardWriter> getWriters() {

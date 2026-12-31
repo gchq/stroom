@@ -54,7 +54,7 @@ public class DocumentAssetQuickUploadController extends Controller implements Do
             GWT.create(DocumentAssetResource.class);
 
     // Characters that cannot appear in an asset name (mirrors the Assets tab)
-    private static final String ILLEGAL_ASSET_NAME_CHARACTERS = "/:";
+    private static final String ILLEGAL_ASSET_NAME_CHARACTERS = "/\\:";
 
     private final RestFactory restFactory;
     private final Provider<DocumentAssetUploadFileController> uploadDialogProvider;

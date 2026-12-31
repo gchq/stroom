@@ -33,6 +33,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -100,32 +101,9 @@ class TestParallelExecutor {
     void pause() throws Exception {
         final int taskCount = 50;
         final int threadCount = 4;
-
-        final BlockingQueue<Integer> inputQueue = new LinkedBlockingQueue<>();
-        final BlockingQueue<Integer> outputQueue = new LinkedBlockingQueue<>();
-        for (int i = 0; i < taskCount; i++) {
-            inputQueue.add(i);
-        }
-        final AtomicBoolean areTasksSlow = new AtomicBoolean(true);
-        final Supplier<Runnable> taskSupplier = () -> {
-            return () -> {
-                try {
-                    final Integer item = inputQueue.take();
-                    // Slow down the tasks while we are pausing/releasing
-                    if (areTasksSlow.get()) {
-                        ThreadUtil.sleep(1_000);
-                    }
-                    outputQueue.add(item);
-                    LOGGER.debug("item: {}, inputQueue.size: {}, outputQueue.size: {}",
-                            item, inputQueue.size(), outputQueue.size());
-                } catch (final InterruptedException e) {
-                    throw new UncheckedInterruptedException(e);
-                }
-            };
-        };
-
+        final GatedTasks tasks = new GatedTasks(taskCount);
         final ParallelExecutor parallelExecutor = new ParallelExecutor(
-                "test-thread", taskSupplier, threadCount);
+                "test-thread", tasks::createTask, threadCount);
 
         assertThat(parallelExecutor.isStopped())
                 .isTrue();
@@ -134,24 +112,13 @@ class TestParallelExecutor {
 
         parallelExecutor.start();
 
-        TestUtil.waitForIt(
-                parallelExecutor::isStopped,
-                false,
-                "isStopped==false");
-
         assertThat(parallelExecutor.isStopped())
                 .isFalse();
         assertThat(parallelExecutor.isPaused())
                 .isFalse();
 
-        // Give some tasks a chance to have run
-        TestUtil.waitForIt(
-                () -> outputQueue.size() >= threadCount,
-                true,
-                () -> "output queue size to be >= " + threadCount,
-                Duration.ofSeconds(20),
-                Duration.ofMillis(100),
-                Duration.ofSeconds(1));
+        // Every thread is now in a task, held at the gate
+        tasks.awaitStarted(threadCount);
 
         // Do it twice to make sure it is happy with that
         LOGGER.debug("Pausing ----------------------------------------------------------------");
@@ -161,53 +128,25 @@ class TestParallelExecutor {
         assertThat(parallelExecutor.isPaused())
                 .isTrue();
 
-        final int outputsAfterPause1 = outputQueue.size();
-
-        ThreadUtil.sleep(5_000);
-
-        // There may have been up to threadCount tasks run at the time we paused,
-        // so up to that many may have completed
-
-        final int outputsAfterPause2 = outputQueue.size();
-        LOGGER.debug("outputsAfterPause1: {}, outputsAfterPause2: {}", outputsAfterPause1, outputsAfterPause2);
-        assertThat(outputsAfterPause2 - outputsAfterPause1)
-                .isLessThanOrEqualTo(threadCount);
+        // The running tasks finish, but no thread starts another while paused
+        tasks.openGate();
+        tasks.awaitFinished(threadCount);
+        ThreadUtil.sleep(100);
+        assertThat(tasks.getStartedCount())
+                .isEqualTo(threadCount);
 
         LOGGER.debug("Resuming ----------------------------------------------------------------");
         // Do it twice to make sure it is happy with that
         parallelExecutor.resume();
         parallelExecutor.resume();
 
-        ThreadUtil.sleep(1_000);
-
         // Pause/resume again
         parallelExecutor.pause();
-
-        ThreadUtil.sleep(1_000);
-
         parallelExecutor.resume();
 
-        // Now let it run at full speed to the end
-        areTasksSlow.set(false);
-
-        // Wait for all tasks to complete
-        TestUtil.waitForIt(
-                outputQueue::size,
-                taskCount,
-                () -> "output queue size to reach " + taskCount,
-                Duration.ofSeconds(20),
-                Duration.ofMillis(100),
-                Duration.ofSeconds(1));
+        tasks.awaitFinished(taskCount);
 
         parallelExecutor.stop();
-
-        TestUtil.waitForIt(
-                parallelExecutor::isStopped,
-                true,
-                () -> "isStopped==true",
-                Duration.ofSeconds(20),
-                Duration.ofMillis(100),
-                Duration.ofSeconds(1));
 
         assertThat(parallelExecutor.isStopped())
                 .isTrue();
@@ -219,79 +158,32 @@ class TestParallelExecutor {
     void stopWhilePaused() throws Exception {
         final int taskCount = 50;
         final int threadCount = 4;
-
-        final BlockingQueue<Integer> inputQueue = new LinkedBlockingQueue<>();
-        final BlockingQueue<Integer> outputQueue = new LinkedBlockingQueue<>();
-        for (int i = 0; i < taskCount; i++) {
-            inputQueue.add(i);
-        }
-        final AtomicBoolean areTasksSlow = new AtomicBoolean(true);
-        final Supplier<Runnable> taskSupplier = () -> {
-            return () -> {
-                try {
-                    final Integer item = inputQueue.take();
-                    // Slow down the tasks while we are pausing/releasing
-                    if (areTasksSlow.get()) {
-                        ThreadUtil.sleep(1_000);
-                    }
-                    outputQueue.add(item);
-                    LOGGER.debug("item: {}, inputQueue.size: {}, outputQueue.size: {}",
-                            item, inputQueue.size(), outputQueue.size());
-                } catch (final InterruptedException e) {
-                    throw new UncheckedInterruptedException(e);
-                }
-            };
-        };
-
+        final GatedTasks tasks = new GatedTasks(taskCount);
         final ParallelExecutor parallelExecutor = new ParallelExecutor(
-                "test-thread", taskSupplier, threadCount);
-
-        assertThat(parallelExecutor.isStopped())
-                .isTrue();
-        assertThat(parallelExecutor.isPaused())
-                .isFalse();
+                "test-thread", tasks::createTask, threadCount);
 
         parallelExecutor.start();
 
-        TestUtil.waitForIt(
-                parallelExecutor::isStopped,
-                false,
-                "isStopped==false");
-
         assertThat(parallelExecutor.isStopped())
                 .isFalse();
         assertThat(parallelExecutor.isPaused())
                 .isFalse();
 
-        // Give some tasks a chance to have run
-        TestUtil.waitForIt(
-                () -> outputQueue.size() >= threadCount,
-                true,
-                () -> "output queue size to be >= " + threadCount,
-                Duration.ofSeconds(20),
-                Duration.ofMillis(100),
-                Duration.ofSeconds(1));
+        // Every thread is now in a task, held at the gate
+        tasks.awaitStarted(threadCount);
 
-        // Do it twice to make sure it is happy with that
         LOGGER.debug("Pausing ----------------------------------------------------------------");
         parallelExecutor.pause();
 
-        ThreadUtil.sleep(1_000);
-
+        // stop() interrupts the tasks waiting at the gate
         parallelExecutor.stop();
-
-        TestUtil.waitForIt(
-                parallelExecutor::isStopped,
-                true,
-                () -> "isStopped==true",
-                Duration.ofSeconds(20),
-                Duration.ofMillis(100),
-                Duration.ofSeconds(1));
 
         assertThat(parallelExecutor.isStopped())
                 .isTrue();
         assertThat(parallelExecutor.isPaused())
                 .isFalse(); // Un-paused by calling stop
+        assertThat(tasks.getFinishedCount())
+                .isZero();
     }
 
     /**
@@ -358,4 +250,65 @@ class TestParallelExecutor {
         }
     }
 
+    // Tasks that each take an item from a queue once the test opens a gate, and count how many
+    // have started and finished.
+    private static class GatedTasks {
+
+        private final BlockingQueue<Integer> inputQueue = new LinkedBlockingQueue<>();
+        private final CountDownLatch gate = new CountDownLatch(1);
+        private final AtomicInteger startedCount = new AtomicInteger();
+        private final AtomicInteger finishedCount = new AtomicInteger();
+
+        private GatedTasks(final int taskCount) {
+            for (int i = 0; i < taskCount; i++) {
+                inputQueue.add(i);
+            }
+        }
+
+        private Runnable createTask() {
+            return () -> {
+                startedCount.incrementAndGet();
+                try {
+                    gate.await();
+                    final Integer item = inputQueue.take();
+                    finishedCount.incrementAndGet();
+                    LOGGER.debug("item: {}, finishedCount: {}", item, finishedCount);
+                } catch (final InterruptedException e) {
+                    throw new UncheckedInterruptedException(e);
+                }
+            };
+        }
+
+        private void openGate() {
+            gate.countDown();
+        }
+
+        private int getStartedCount() {
+            return startedCount.get();
+        }
+
+        private int getFinishedCount() {
+            return finishedCount.get();
+        }
+
+        private void awaitStarted(final int count) {
+            TestUtil.waitForIt(
+                    () -> startedCount.get() >= count,
+                    true,
+                    () -> "started count to reach " + count,
+                    Duration.ofSeconds(20),
+                    Duration.ofMillis(10),
+                    Duration.ofSeconds(1));
+        }
+
+        private void awaitFinished(final int count) {
+            TestUtil.waitForIt(
+                    finishedCount::get,
+                    count,
+                    () -> "finished count to reach " + count,
+                    Duration.ofSeconds(20),
+                    Duration.ofMillis(10),
+                    Duration.ofSeconds(1));
+        }
+    }
 }

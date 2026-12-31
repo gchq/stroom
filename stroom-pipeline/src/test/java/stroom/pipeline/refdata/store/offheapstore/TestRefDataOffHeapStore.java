@@ -1258,43 +1258,23 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
     }
 
     /**
-     * Make entryCount very big for manual performance testing or profiling
-     * 50_000 takes about 4mins and makes a 250Mb db file.
+     * Make entryCount very big (e.g. 50_000, which takes about 4mins and makes a 250Mb db file) for
+     * manual performance testing or profiling.
      */
     @Test
-    void testBigLoadForPerfTesting() {
+    void testLoad() {
 
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(0_000);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
-
-        doBigLoadGetAndPurgeForPerfTesting(5, true, false, false, true);
+        doLoadGetAndPurge(5, true, false, false, true);
     }
 
     @Test
-    void testBigLoadAndPurgeForPerfTesting() {
+    void testLoadAndPurge() {
 
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(0_000);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
-
-        doBigLoadGetAndPurgeForPerfTesting(5, true, false, true, true);
+        doLoadGetAndPurge(5, true, false, true, true);
     }
 
     @Test
-    void testConcurrentBigLoadAndGet() {
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(0);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
+    void testConcurrentLoadAndGet() {
 
         final int entryCount = 5;
         final int threads = 6;
@@ -1307,7 +1287,7 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
                     LOGGER.info("Creating future {}", i);
                     return CompletableFuture.runAsync(() -> {
                         LOGGER.info("Running load {} on thread {}", i, Thread.currentThread().getName());
-                        doBigLoadGetAndPurgeForPerfTesting(
+                        doLoadGetAndPurge(
                                 entryCount, true, true, false, false);
                     }, executorService);
                 })
@@ -1322,18 +1302,12 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
 
     @Test
     void testLoadAndConcurrentGets() {
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(0);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
 
         final int entryCount = 5;
         final int threads = 6;
 
         // Load the data
-        doBigLoadGetAndPurgeForPerfTesting(entryCount, true, false, false, true);
+        doLoadGetAndPurge(entryCount, true, false, false, true);
 
         final ExecutorService executorService = Executors.newFixedThreadPool(threads);
 
@@ -1344,7 +1318,7 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
                     return CompletableFuture.runAsync(() -> {
                         LOGGER.info("Running load {} on thread {}", i, Thread.currentThread().getName());
                         // Now query the data
-                        doBigLoadGetAndPurgeForPerfTesting(
+                        doLoadGetAndPurge(
                                 entryCount, false, true, false, true);
                     }, executorService);
                 })
@@ -1361,15 +1335,9 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
      * Make entryCount very big for manual performance testing or profiling
      */
     @Test
-    void testBigLoadAndGetForPerfTesting() {
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(00_000);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
+    void testLoadAndGet() {
 
-        doBigLoadGetAndPurgeForPerfTesting(5, true, true, false, true);
+        doLoadGetAndPurge(5, true, true, false, true);
 
     }
 
@@ -1419,7 +1387,7 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
     /**
      * Make entryCount very big for manual performance testing or profiling
      */
-    private void doBigLoadGetAndPurgeForPerfTesting(final int entryCount,
+    private void doLoadGetAndPurge(final int entryCount,
                                                     final boolean doLoad,
                                                     final boolean doGets,
                                                     final boolean doPurges,

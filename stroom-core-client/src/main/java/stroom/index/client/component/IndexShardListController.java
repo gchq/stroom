@@ -158,7 +158,11 @@ public class IndexShardListController extends Controller {
 
         tb
                 .row("Path", indexShard.getVolume().getPath())
-                .row("Status", indexShard.getStatus().getDisplayValue())
+                .row("Status", indexShard.getStatus().getDisplayValue());
+        if (indexShard.getCorruptReason() != null) {
+            tb.row("Corrupt Reason", indexShard.getCorruptReason());
+        }
+        tb
                 .row("Document Count", IndexShardList.intToString(indexShard.getDocumentCount()))
                 .row("File Size", indexShard.getFileSizeString())
                 .row("Bytes Per Document", IndexShardList.intToString(indexShard.getBytesPerDocument()))

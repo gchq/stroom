@@ -17,8 +17,34 @@
 package stroom.index.impl;
 
 import stroom.index.shared.IndexShardKey;
+import stroom.index.shared.LuceneIndexDoc;
 
 public interface ActiveShardsCache {
 
     ActiveShards get(IndexShardKey indexShardKey);
+
+    /// Drops the shards in use for every partition of an index, e.g. as its settings have changed, so that
+    /// they are loaded again with the new settings when next used.
+    ///
+    /// @param indexUuid The index.
+    void invalidate(String indexUuid);
+
+    /// Drops the shards in use for the partitions of an index whose settings for them have changed, e.g.
+    /// shards per partition or the most documents per shard, so that they are chosen again with the new ones.
+    /// Others are kept, with what they know, e.g. which shards have been found full.
+    ///
+    /// @param luceneIndexDoc The index, as it now is.
+    void invalidateIfChanged(LuceneIndexDoc luceneIndexDoc);
+
+    /// Drops the shards in use for every partition of every index.
+    void clear();
+
+    /// Has the shards of a partition chosen again soon, if it is in use, e.g. as one of its shards has been
+    /// deleted.
+    ///
+    /// @param indexUuid The index.
+    /// @param partition The partition's name.
+    default void chooseAgain(final String indexUuid, final String partition) {
+        // Nothing is in use.
+    }
 }

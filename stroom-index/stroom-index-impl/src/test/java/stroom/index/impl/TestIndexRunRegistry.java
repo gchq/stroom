@@ -77,7 +77,8 @@ class TestIndexRunRegistry {
                 Mockito.mock(HeldProcessorTaskService.class),
                 new MockSecurityContext(),
                 Mockito.mock(IndexShardPurger.class),
-                registry);
+                registry,
+                Mockito.mock(IndexShardWriterCache.class));
         final ProcessorTask task = ProcessorTask.builder().id(10).metaId(100L).runCount(1).build();
 
         final RunIndexing runIndexing = new RunIndexing();

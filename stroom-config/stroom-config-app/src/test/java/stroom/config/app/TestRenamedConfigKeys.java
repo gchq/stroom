@@ -64,6 +64,26 @@ class TestRenamedConfigKeys {
                 .hasMessageContaining("appConfig.documentAssetDb");
     }
 
+    /// A removed key fails the boot, saying what replaces it, rather than with a bare unknown field.
+    @Test
+    void testRemovedWriterCacheKeyIsRejectedAndNamesItsReplacement() throws IOException {
+        final Path file = write("""
+                appConfig:
+                  index:
+                    writer:
+                      indexShardWriterCache:
+                        maximumSize: 200
+                      cache:
+                        maxItems: 100
+                """);
+
+        assertThatThrownBy(() -> open(file))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("appConfig.index.writer.indexShardWriterCache' has been removed")
+                .hasMessageContaining("maxOpenWriters")
+                .hasMessageContaining("appConfig.index.writer.cache' has been removed");
+    }
+
     /** Both wrong is one error listing both, not the first one found. */
     @Test
     void testBothOldKeysAreReportedTogether() throws IOException {

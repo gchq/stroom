@@ -179,8 +179,9 @@ class TestDbClusterLock {
             dbClusterLock1.lock(lockName, () -> {
                 thread1Acquired.countDown();
                 try {
-                    // Hold the lock for 1 second. But the DB lease is only 200ms!
-                    Thread.sleep(1000);
+                    // Hold the lock until thread 2 has taken it, long after the 200ms DB lease
+                    // has expired. The timeout only stops a failing test from hanging.
+                    thread2Finished.await(5_000, TimeUnit.MILLISECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -211,7 +212,7 @@ class TestDbClusterLock {
         final boolean success = thread2Finished.await(5_000, TimeUnit.MILLISECONDS);
         assertThat(success).withFailMessage("Thread 2 failed to steal the lock after lease expired").isTrue();
 
-        // At this point thread 2 has finished; thread 1 may still be sleeping.
+        // At this point thread 2 has finished; thread 1 may still be holding its (expired) lock.
         // Only thread2's result should be present at this instant.
         assertThat(results).contains("thread2 acquired");
 

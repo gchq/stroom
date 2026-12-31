@@ -57,7 +57,8 @@ class TestIndexShardPoolImpl extends StroomUnitTest {
                 10,
                 1,
                 1,
-                10000);
+                10000,
+                0);
         // Make sure we only created one index shard.
         assertThat(maxShardId).isEqualTo(1);
     }
@@ -69,9 +70,11 @@ class TestIndexShardPoolImpl extends StroomUnitTest {
                 100,
                 2,
                 5,
-                10000);
-        // Because we are using many threads we should have created the maximum
-        // number of indexes for each index name, e.g. 2 * 5.
+                10000,
+                10);
+        // Each index has the shards it writes to at once, e.g. 2 * 5, and no more, however many threads made
+        // them. A document doesn't wait while another makes a shard, so the last are made by the documents
+        // that come after the many threads.
         assertThat(maxShardId).isEqualTo(10);
     }
 
@@ -83,7 +86,8 @@ class TestIndexShardPoolImpl extends StroomUnitTest {
                 1000,
                 10,
                 3,
-                10000);
+                10000,
+                0);
         assertThat(maxShardId).as("Expected more than 30 but was " + maxShardId).isEqualTo(30);
     }
 
@@ -94,16 +98,19 @@ class TestIndexShardPoolImpl extends StroomUnitTest {
                 995,
                 1,
                 5,
-                50);
-        assertThat(maxShardId >= 20 && maxShardId <= 22)
-                .as("Expected 20 to 22 but was " + maxShardId).isTrue();
+                50,
+                0);
+        // 19 full shards hold 950 documents, and the 5 written to at once as the run ends may be partly full.
+        assertThat(maxShardId >= 20 && maxShardId <= 24)
+                .as("Expected 20 to 24 but was " + maxShardId).isTrue();
     }
 
     private long doTest(final int threadSize,
                         final int jobSize,
                         final int numberOfIndexes,
                         final int shardsPerPartition,
-                        final int maxDocumentsPerIndexShard) throws InterruptedException {
+                        final int maxDocumentsPerIndexShard,
+                        final int laterJobsPerIndex) throws InterruptedException {
         final LuceneIndexField indexField = LuceneIndexField.createField("test");
         final List<LuceneIndexField> indexFields = IndexFields.createStreamIndexFields();
         indexFields.add(indexField);
@@ -143,6 +150,15 @@ class TestIndexShardPoolImpl extends StroomUnitTest {
 
         simpleExecutor.waitForComplete();
         simpleExecutor.stop(false);
+
+        // Documents that come one at a time after the many threads.
+        for (int i = 0; i < numberOfIndexes; i++) {
+            final IndexShardKey indexShardKey = IndexShardKey.createKey(
+                    luceneIndexDocCache.get(new DocRef(LuceneIndexDoc.TYPE, "uuid" + i)));
+            for (int j = 0; j < laterJobsPerIndex; j++) {
+                new IndexThread(indexer, indexShardKey, indexField, i).run();
+            }
+        }
 //            indexShardManager.shutdown();
 
         assertThat(failedThreads.get()).as("Not expecting any errored threads").isEqualTo(0);

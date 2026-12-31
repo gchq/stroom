@@ -22,8 +22,8 @@
 # 1. Prompt to select a dependabot PR.
 # 2. Prompt to select the change category.
 # 3. Checkout the dependabot branch.
-# 4. Create a new change entry, using log_change.sh.
-# 5. Git add, commit and push the new file.
+# 4. Create a new change entry, using log_change.sh (inc add, commit, push).
+# 5. Add a comment to the pull request.
 # **********************************************************************
 
 set -euo pipefail
@@ -240,6 +240,10 @@ main() {
   fi
 
   ./log_change.sh "${category}" 0 "${change_text}"
+
+  gh pr comment "${pull_request_number}" \
+    --repo "${GITHUB_REPOSITORY}" \
+    --body "Added change entry"
 
   local -a new_change_files=()
   while IFS= read -r -d '' change_file; do

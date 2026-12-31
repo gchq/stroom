@@ -30,7 +30,9 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Inject;
 
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.LongPredicate;
 import java.util.function.Predicate;
@@ -154,6 +156,18 @@ public class IndexShardResponsibility {
         hash = (hash ^ (hash >>> 30)) * 0xBF58476D1CE4E5B9L;
         hash = (hash ^ (hash >>> 27)) * 0x94D049BB133111EBL;
         return hash ^ (hash >>> 31);
+    }
+
+    /// Puts shards in the order this node takes them in, e.g. for the purge sweep: hashed by this node's name and
+    /// each shard's id, so that nodes sweeping at the same time start on different shards (D3).
+    ///
+    /// @param indexShardIds The ids of the shards.
+    /// @return The ids in this node's order.
+    public List<Long> inNodeOrder(final Collection<Long> indexShardIds) {
+        final String thisNodeName = nodeInfo.getThisNodeName();
+        return indexShardIds.stream()
+                .sorted(Comparator.comparingLong((Long id) -> score(id, thisNodeName)).thenComparing(id -> id))
+                .toList();
     }
 
     private Set<String> getRunningNodes() {

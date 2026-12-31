@@ -635,7 +635,7 @@ class TestRefDataOnHeapStore {
      * Make entryCount very big for manual performance testing or profiling
      */
     @Test
-    void testBigLoadForPerfTesting() {
+    void testLoad() {
 
         final MapNamFunc mapNamFunc = this::buildMapNameWithoutRefStreamDef;
 

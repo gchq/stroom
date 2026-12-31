@@ -16,6 +16,7 @@
 
 package stroom.index.impl;
 
+import stroom.index.shared.IndexException;
 import stroom.processor.api.HeldProcessorTaskService;
 import stroom.processor.api.ProcessorTaskState;
 import stroom.processor.api.RunIndexing;
@@ -126,10 +127,10 @@ class TestTaskIndexRunTracker {
         Mockito.when(taskDao.fetch(TASK, SHARD)).thenReturn(Optional.of(committed));
         Mockito.when(taskDao.update(committed, RUN, WRITER, IndexShardTaskState.WRITING))
                 .thenReturn(Optional.of(writing));
-        Mockito.doThrow(new WriterClosingException("closing"))
+        Mockito.doThrow(new IndexException("lease lost"))
                 .when(purger).purgeBeforeWriting(SHARD, TASK, writer);
 
-        assertThatThrownBy(() -> tracker.beforeAdd(SHARD, writer)).isInstanceOf(WriterClosingException.class);
+        assertThatThrownBy(() -> tracker.beforeAdd(SHARD, writer)).isInstanceOf(IndexException.class);
 
         Mockito.verify(taskDao).update(writing, RUN, OTHER_WRITER, IndexShardTaskState.COMMITTED);
         assertThat(tracker.hasWrittenTo(SHARD)).isFalse();

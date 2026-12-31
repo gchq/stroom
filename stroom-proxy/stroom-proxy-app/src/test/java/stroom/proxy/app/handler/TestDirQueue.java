@@ -57,10 +57,12 @@ class TestDirQueue extends StroomUnitTest {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestDirQueue.class);
 
     private static final long MAX = 10_000;
+    // Past 1,000, so the dir ids need a second level of dirs
+    private static final long DIR_COUNT = 1_100;
 
     @Test
-    void test() {
-        final Path dataDir = FileUtil.createTempDirectory("stroom").resolve("repo1");
+    void test(@TempDir final Path tempDir) {
+        final Path dataDir = tempDir.resolve("repo1");
         final DirQueue dirQueue = new DirQueue(dataDir,
                 new QueueMonitors(getMetrics()),
                 new FileStores(getMetrics()),
@@ -333,8 +335,8 @@ class TestDirQueue extends StroomUnitTest {
     }
 
     @Test
-    void testPerformance() {
-        final Path dataDir = FileUtil.createTempDirectory("stroom").resolve("repo1");
+    void testMaxDirIdAfterManyDirs(@TempDir final Path tempDir) {
+        final Path dataDir = tempDir.resolve("repo1");
         final DirQueue dirQueue = new DirQueue(
                 dataDir,
                 new QueueMonitors(getMetrics()),
@@ -342,26 +344,26 @@ class TestDirQueue extends StroomUnitTest {
                 1,
                 "test");
 
-        for (int i = 0; i < MAX; i++) {
+        for (int i = 0; i < DIR_COUNT; i++) {
             addTempDir(dirQueue);
         }
 
         long maxId = DirUtil.getMaxDirId(dataDir);
-        assertThat(maxId).isEqualTo(MAX);
+        assertThat(maxId).isEqualTo(DIR_COUNT);
 
         for (int i = 0; i < 5; i++) {
             addTempDir(dirQueue);
         }
 
         maxId = DirUtil.getMaxDirId(dataDir);
-        assertThat(maxId).isEqualTo(MAX + 5);
+        assertThat(maxId).isEqualTo(DIR_COUNT + 5);
     }
 
     @Test
-    void testMultiThreadedPerformance() {
+    void testMultiThreadedProduceAndConsume(@TempDir final Path tempDir) {
         final int threads = 10;
 
-        final Path dataDir = FileUtil.createTempDirectory("stroom").resolve("repo1");
+        final Path dataDir = tempDir.resolve("repo1");
         // Multiple rounds to simulate a proxy rebooting and picking up from where it left off.
         for (int round = 1; round <= 3; round++) {
             final DirQueue dirQueue = new DirQueue(
@@ -485,8 +487,8 @@ class TestDirQueue extends StroomUnitTest {
     }
 
     @Test
-    void testPerformanceWithData() {
-        final Path dataDir = FileUtil.createTempDirectory("stroom").resolve("repo1");
+    void testMaxDirIdAfterManyDirsWithData(@TempDir final Path tempDir) {
+        final Path dataDir = tempDir.resolve("repo1");
         final DirQueue dirQueue = new DirQueue(
                 dataDir,
                 new QueueMonitors(getMetrics()),
@@ -494,19 +496,19 @@ class TestDirQueue extends StroomUnitTest {
                 1,
                 "test");
 
-        for (int i = 0; i < MAX; i++) {
+        for (int i = 0; i < DIR_COUNT; i++) {
             addFile(dirQueue);
         }
 
         long maxId = DirUtil.getMaxDirId(dataDir);
-        assertThat(maxId).isEqualTo(MAX);
+        assertThat(maxId).isEqualTo(DIR_COUNT);
 
         for (int i = 0; i < 5; i++) {
             addFile(dirQueue);
         }
 
         maxId = DirUtil.getMaxDirId(dataDir);
-        assertThat(maxId).isEqualTo(MAX + 5);
+        assertThat(maxId).isEqualTo(DIR_COUNT + 5);
     }
 
     @Test

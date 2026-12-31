@@ -1258,6 +1258,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
      * Completed [Iteration (INTEGER_KEY)] in PT3.531630825S
      * </pre>
      */
+    @PerformanceTest
     @Test
     void testLoadOrderAndIntKeyPerformance() {
 
@@ -1387,6 +1388,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     /**
      * Intended for manual running at high iteration count to test lookup difference
      */
+    @PerformanceTest
     @Test
     void testGetVsCursorPerformance() {
 

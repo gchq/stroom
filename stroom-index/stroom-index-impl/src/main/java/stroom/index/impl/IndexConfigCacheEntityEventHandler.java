@@ -43,16 +43,19 @@ class IndexConfigCacheEntityEventHandler implements EntityEvent.Handler {
     private final LuceneIndexDocCacheImpl indexStructureCache;
     private final IndexShardDao indexShardDao;
     private final IndexShardWriterCache indexShardWriterCache;
+    private final ActiveShardsCache activeShardsCache;
 
     @Inject
     IndexConfigCacheEntityEventHandler(final NodeInfo nodeInfo,
                                        final LuceneIndexDocCacheImpl indexStructureCache,
                                        final IndexShardDao indexShardDao,
-                                       final IndexShardWriterCache indexShardWriterCache) {
+                                       final IndexShardWriterCache indexShardWriterCache,
+                                       final ActiveShardsCache activeShardsCache) {
         this.nodeInfo = nodeInfo;
         this.indexStructureCache = indexStructureCache;
         this.indexShardDao = indexShardDao;
         this.indexShardWriterCache = indexShardWriterCache;
+        this.activeShardsCache = activeShardsCache;
     }
 
     @Override
@@ -63,16 +66,41 @@ class IndexConfigCacheEntityEventHandler implements EntityEvent.Handler {
 
         if (LuceneIndexDoc.TYPE.equals(docRef.getType())) {
             switch (eventAction) {
-                case CLEAR_CACHE -> indexStructureCache.clear();
-                case DELETE -> indexStructureCache.remove(docRef);
+                case CLEAR_CACHE -> {
+                    indexStructureCache.clear();
+                    activeShardsCache.clear();
+                }
+                case DELETE -> {
+                    indexStructureCache.remove(docRef);
+                    activeShardsCache.invalidate(docRef.getUuid());
+                }
                 case UPDATE -> {
                     indexStructureCache.remove(docRef);
+                    // First, as what follows may fail.
+                    chooseShardsAgainIfChanged(docRef);
                     updateIndex(event.getDocRef());
                 }
                 default -> LOGGER.warn("Unexpected event action {}", eventAction);
             }
         } else {
             LOGGER.warn("Unexpected document type {}", docRef);
+        }
+    }
+
+    // The shards to write to are chosen again with the new settings, e.g. shards per partition or the most
+    // documents per shard, at once rather than when they expire. A change to anything else, e.g. the index's
+    // description, keeps them, with what they know.
+    private void chooseShardsAgainIfChanged(final DocRef indexRef) {
+        try {
+            final LuceneIndexDoc index = indexStructureCache.get(indexRef);
+            if (index == null) {
+                activeShardsCache.invalidate(indexRef.getUuid());
+            } else {
+                activeShardsCache.invalidateIfChanged(index);
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(e::getMessage, e);
+            activeShardsCache.invalidate(indexRef.getUuid());
         }
     }
 

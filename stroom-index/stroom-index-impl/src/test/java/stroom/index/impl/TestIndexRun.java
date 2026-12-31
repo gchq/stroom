@@ -37,6 +37,7 @@ class TestIndexRun {
     private final IndexDocument document = new IndexDocument();
     private Indexer indexer;
     private IndexRunTracker tracker;
+    private IndexRunTracker untrackedTracker;
     private IndexRunTrackerFactory factory;
     private RunIndexing runIndexing;
     private StreamProcessorHolder holder;
@@ -47,6 +48,8 @@ class TestIndexRun {
         tracker = Mockito.mock(IndexRunTracker.class);
         factory = Mockito.mock(IndexRunTrackerFactory.class);
         Mockito.when(factory.create(any(), any())).thenReturn(tracker);
+        untrackedTracker = Mockito.mock(IndexRunTracker.class);
+        Mockito.when(factory.createUntracked()).thenReturn(untrackedTracker);
         runIndexing = new RunIndexing();
         holder = new StreamProcessorHolder();
         holder.setStreamProcessor(
@@ -57,16 +60,38 @@ class TestIndexRun {
     }
 
     @Test
-    void testNotARunOfATask_recordsNothing() {
+    void testNotARunOfATask_usesUntrackedRecordKeeping() {
         final IndexRun indexRun = IndexRun.start(new StreamProcessorHolder(), factory);
 
         indexRun.addDocument(indexer, KEY, document);
 
-        Mockito.verify(indexer).addDocument(KEY, document, IndexRunTracker.NONE);
+        Mockito.verify(indexer).addDocument(KEY, document, untrackedTracker);
         Mockito.verify(factory, Mockito.never()).create(any(), any());
         // No task, so nothing could ever purge it.
         assertThat(document.getStreamId()).isNull();
         assertThat(document.getTaskId()).isNull();
+    }
+
+    @Test
+    void testNotARunOfATask_endCommitsWhatWasWritten() {
+        final IndexRun indexRun = IndexRun.start(new StreamProcessorHolder(), factory);
+        indexRun.addDocument(indexer, KEY, document);
+
+        indexRun.end();
+
+        // No task waits for the commit, so the run must make it.
+        Mockito.verify(untrackedTracker).end();
+    }
+
+    @Test
+    void testRunOfATask_endLeavesTheCommitToTheTask() {
+        final IndexRun indexRun = IndexRun.start(holder, factory);
+        indexRun.addDocument(indexer, KEY, document);
+
+        indexRun.end();
+
+        Mockito.verify(tracker).end();
+        Mockito.verify(factory, Mockito.never()).createUntracked();
     }
 
     @Test

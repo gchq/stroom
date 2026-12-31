@@ -161,8 +161,23 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
 
     @Override
     public void endProcessing() {
-        flushFields();
-        super.endProcessing();
+        try {
+            try {
+                flushFields();
+            } finally {
+                // Even if the fields could not be saved, so that what the run wrote is committed.
+                endIndexRun();
+            }
+        } finally {
+            super.endProcessing();
+        }
+    }
+
+    private void endIndexRun() {
+        if (indexRun != null) {
+            indexRun.end();
+            indexRun = null;
+        }
     }
 
     private void flushFields() {
@@ -190,6 +205,7 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
     protected void processFields(final List<FieldValue> fieldValues) {
         final IndexDocument document = new IndexDocument();
         final Set<String> repeatedNames = repeatedNames(fieldValues);
+        document.setDynamicFields(true);
         for (final FieldValue fieldValue : fieldValues) {
             final IndexField indexField = fieldValue.field();
             if (IndexConstants.isInternalFieldName(indexField.getFldName())) {

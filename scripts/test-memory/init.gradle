@@ -1,0 +1,47 @@
+// Gradle init script used by profile-tests.sh. Adds the memory profiling JUnit listener to
+// every project's tests and, optionally, changes how the test JVMs are forked.
+//
+// Project properties (-P...):
+//   memProfileJar       the listener jar (required, else this script does nothing)
+//   memProfileDir       where the listener writes its CSV files
+//   memProfileForkEvery fork a new test JVM after this many test classes (1 = one class per JVM)
+//   memProfileForks     max parallel test JVMs per test task
+//   memProfileHeap      max heap for each test JVM, e.g. 2g
+//   memProfileNmt       true to turn on native memory tracking in the test JVMs
+//   memProfileTmpDir    java.io.tmpdir for the test JVMs (e.g. a disk dir instead of a tmpfs /tmp)
+
+allprojects {
+    afterEvaluate { project ->
+        def props = gradle.startParameter.projectProperties
+        def jar = props.memProfileJar
+        if (!jar) {
+            return
+        }
+        // afterEvaluate, so this runs after the build script's own test { } settings
+        project.tasks.withType(Test).configureEach { Test t ->
+            t.classpath += project.files(jar)
+            t.systemProperty 'memprofile.dir', props.memProfileDir
+            if (props.memProfileForkEvery) {
+                t.forkEvery = props.memProfileForkEvery as long
+            }
+            if (props.memProfileForks) {
+                t.maxParallelForks = props.memProfileForks as int
+            }
+            if (props.memProfileHeap) {
+                t.maxHeapSize = props.memProfileHeap
+            }
+            if (props.memProfileNmt == 'true') {
+                t.jvmArgs '-XX:NativeMemoryTracking=summary'
+                t.systemProperty 'memprofile.nmt', 'true'
+            }
+            if (props.memProfileTmpDir) {
+                t.systemProperty 'java.io.tmpdir', props.memProfileTmpDir
+            }
+            // Always run, so a profile covers every test even when outputs are up to date
+            t.outputs.upToDateWhen { false }
+            t.outputs.cacheIf { false }
+            // A --tests filter that matches nothing in a module is not an error here
+            t.filter.failOnNoMatchingTests = false
+        }
+    }
+}

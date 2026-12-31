@@ -345,7 +345,8 @@ class TestSearchResultCreation {
         // Perform final payload transfer.
         while (!coprocessors.getCompletionState().isComplete()) {
             transferPayloads(coprocessors, coprocessors2);
-            ThreadUtil.sleep(500);
+            // Short, as completion usually comes within milliseconds of the last transfer
+            ThreadUtil.sleep(10);
         }
 
         // Ensure the target coprocessors get a chance to add the data from the payloads.
@@ -427,7 +428,8 @@ class TestSearchResultCreation {
         // Perform final payload transfer.
         while (!coprocessors.getCompletionState().isComplete()) {
             transferPayloads(coprocessors, coprocessors2);
-            ThreadUtil.sleep(500);
+            // Short, as completion usually comes within milliseconds of the last transfer
+            ThreadUtil.sleep(10);
         }
 
         // Ensure the target coprocessors get a chance to add the data from the payloads.

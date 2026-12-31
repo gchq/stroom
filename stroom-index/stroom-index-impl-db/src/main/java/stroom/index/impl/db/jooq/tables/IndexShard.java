@@ -146,6 +146,16 @@ public class IndexShard extends TableImpl<IndexShardRecord> {
      */
     public final TableField<IndexShardRecord, String> WRITER_ID = createField(DSL.name("writer_id"), SQLDataType.VARCHAR(255), this, "");
 
+    /**
+     * The column <code>stroom.index_shard.corrupt_reason</code>.
+     */
+    public final TableField<IndexShardRecord, String> CORRUPT_REASON = createField(DSL.name("corrupt_reason"), SQLDataType.VARCHAR(1000), this, "");
+
+    /**
+     * The column <code>stroom.index_shard.corrupt_time_ms</code>.
+     */
+    public final TableField<IndexShardRecord, Long> CORRUPT_TIME_MS = createField(DSL.name("corrupt_time_ms"), SQLDataType.BIGINT, this, "");
+
     private IndexShard(Name alias, Table<IndexShardRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -182,7 +192,7 @@ public class IndexShard extends TableImpl<IndexShardRecord> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.INDEX_SHARD_INDEX_SHARD_INDEX_UUID, Indexes.INDEX_SHARD_INDEX_SHARD_LEASE_INSTANCE_ID);
+        return Arrays.asList(Indexes.INDEX_SHARD_INDEX_SHARD_INDEX_UUID, Indexes.INDEX_SHARD_INDEX_SHARD_INDEX_UUID_PARTITION_NAME, Indexes.INDEX_SHARD_INDEX_SHARD_LEASE_INSTANCE_ID, Indexes.INDEX_SHARD_INDEX_SHARD_PRUNE_COMMITS_AFTER_MS);
     }
 
     @Override

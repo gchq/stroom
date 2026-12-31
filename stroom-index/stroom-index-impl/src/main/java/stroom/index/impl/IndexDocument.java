@@ -27,6 +27,7 @@ public class IndexDocument {
     private final List<FieldValue> values = new ArrayList<>();
     private Long streamId;
     private Long taskId;
+    private boolean dynamicFields;
 
     public void add(final stroom.search.extraction.FieldValue value) {
         values.add(value);
@@ -59,5 +60,19 @@ public class IndexDocument {
     /// @return The id, or null if no task indexed it.
     public Long getTaskId() {
         return taskId;
+    }
+
+    /// Says that the document's fields, and their types, come from the document itself rather than from the
+    /// index, as they do with dynamic indexing. Such documents can change a field's type at any time, so a
+    /// clash of types is refused once the partition has as many shards as clashes may make (D6).
+    ///
+    /// @param dynamicFields True if the fields come from the document.
+    public void setDynamicFields(final boolean dynamicFields) {
+        this.dynamicFields = dynamicFields;
+    }
+
+    /// @return True if the document's fields, and their types, come from the document itself.
+    public boolean hasDynamicFields() {
+        return dynamicFields;
     }
 }

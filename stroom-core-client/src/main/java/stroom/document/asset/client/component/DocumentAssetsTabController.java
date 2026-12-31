@@ -81,7 +81,7 @@ public class DocumentAssetsTabController<D extends AbstractDoc>
     public static final String ASSET_SERVLET_PATH_PREFIX = "/assets/";
 
     // Illegal asset name characters - not allowed in any file or folder name
-    private static final String ILLEGAL_ASSET_NAME_CHARACTERS = "/:";
+    private static final String ILLEGAL_ASSET_NAME_CHARACTERS = "/\\:";
 
     private static final DocumentAssetResource DOCUMENT_ASSET_RESOURCE =
             GWT.create(DocumentAssetResource.class);

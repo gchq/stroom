@@ -17442,6 +17442,11 @@ components:
         commitMs:
           type: integer
           format: int64
+        corruptReason:
+          type: string
+        corruptTimeMs:
+          type: integer
+          format: int64
         documentCount:
           type: integer
           format: int32

@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 // by its workbench stories (App/Editors/VisualisationEditor)
 class TestDocumentAssetAddItemController {
 
-    private static final String ILLEGAL = "/:";
+    private static final String ILLEGAL = "/\\:";
 
     @ParameterizedTest
     @NullAndEmptySource
@@ -45,9 +45,16 @@ class TestDocumentAssetAddItemController {
     @Test
     void illegalCharacter() {
         assertThat(DocumentAssetAddItemController.problemWith("a/b.css", ILLEGAL, DialogType.FILE_DIALOG))
-                .isEqualTo("File names must not contain the character '/'");
+                .isEqualTo("The name must not contain the character '/'");
         assertThat(DocumentAssetAddItemController.problemWith("a:b", ILLEGAL, DialogType.FOLDER_DIALOG))
-                .isEqualTo("Folder names must not contain the character ':'");
+                .isEqualTo("The name must not contain the character ':'");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {".", ".."})
+    void dotName(final String name) {
+        assertThat(DocumentAssetAddItemController.problemWith(name, ILLEGAL, DialogType.FILE_DIALOG))
+                .isEqualTo("The name must not be '" + name + "'");
     }
 
     @Test

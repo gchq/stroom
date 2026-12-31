@@ -56,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestStoredQueryDao {
 
     private static final String QUERY_COMPONENT = "Test Component";
+    private static final String SAME_TIME_COMPONENT = "Same Time Component";
     private static final Logger LOGGER = LoggerFactory.getLogger(TestStoredQueryDao.class);
 
     @Mock
@@ -116,6 +117,9 @@ class TestStoredQueryDao {
                         .expression(ExpressionOperator.builder().build())
                         .build())
                 .owner(owner)
+                // Created a second before testQuery, so a sort on time doesn't depend on both
+                // being created in different milliseconds
+                .createTimeMs(System.currentTimeMillis() - 1_000)
                 .stampAudit(securityContext)
                 .build();
         storedQueryDao.create(refQuery);
@@ -337,6 +341,30 @@ class TestStoredQueryDao {
     }
 
     @Test
+    void testFind_sameCreateTime_newestFirstWhenTimeDescending() {
+        createWithSameCreateTime("Same time 1", "Same time 2");
+
+        final FindStoredQueryCriteria criteria = sameTimeCriteria();
+        criteria.setSort(FindStoredQueryCriteria.FIELD_TIME, true, false);
+
+        assertThat(storedQueryDao.find(criteria).getValues())
+                .extracting(StoredQuery::getName)
+                .containsExactly("Same time 2", "Same time 1");
+    }
+
+    @Test
+    void testFind_sameCreateTime_oldestFirstWhenTimeAscending() {
+        createWithSameCreateTime("Same time 1", "Same time 2");
+
+        final FindStoredQueryCriteria criteria = sameTimeCriteria();
+        criteria.setSort(FindStoredQueryCriteria.FIELD_TIME, false, false);
+
+        assertThat(storedQueryDao.find(criteria).getValues())
+                .extracting(StoredQuery::getName)
+                .containsExactly("Same time 1", "Same time 2");
+    }
+
+    @Test
     void delete() {
         ResultPage<StoredQuery> list = storedQueryDao.find(new FindStoredQueryCriteria());
         assertThat(list.size())
@@ -350,6 +378,33 @@ class TestStoredQueryDao {
         list = storedQueryDao.find(new FindStoredQueryCriteria());
         assertThat(list.size())
                 .isZero();
+    }
+
+    private void createWithSameCreateTime(final String... names) {
+        final long createTimeMs = System.currentTimeMillis();
+        for (final String name : names) {
+            storedQueryDao.create(StoredQuery
+                    .builder()
+                    .name(name)
+                    .dashboardUuid(dashboardRef.getUuid())
+                    .componentId(SAME_TIME_COMPONENT)
+                    .favourite(false)
+                    .query(Query.builder()
+                            .dataSource(indexRef)
+                            .expression(ExpressionOperator.builder().build())
+                            .build())
+                    .owner(owner)
+                    .createTimeMs(createTimeMs)
+                    .stampAudit(securityContext)
+                    .build());
+        }
+    }
+
+    private FindStoredQueryCriteria sameTimeCriteria() {
+        final FindStoredQueryCriteria criteria = new FindStoredQueryCriteria();
+        criteria.setDashboardUuid(dashboardRef.getUuid());
+        criteria.setComponentId(SAME_TIME_COMPONENT);
+        return criteria;
     }
 
     //    @Test

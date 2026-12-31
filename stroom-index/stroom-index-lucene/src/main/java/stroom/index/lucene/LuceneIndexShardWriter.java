@@ -16,16 +16,18 @@
 
 package stroom.index.lucene;
 
+import stroom.index.impl.FileCalls;
+import stroom.index.impl.FileCalls.InFlight;
 import stroom.index.impl.IndexConfig;
 import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardCommitListener;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
-import stroom.index.impl.IndexShardWriterCloseUtil;
+import stroom.index.impl.ShardBrokenException;
+import stroom.index.impl.ShardCorruptException;
 import stroom.index.impl.ShardFullException;
 import stroom.index.impl.UncheckedLockObtainException;
-import stroom.index.impl.WriterClosingException;
 import stroom.index.lucene.analyser.AnalyzerFactory;
 import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexException;
@@ -49,7 +51,11 @@ import org.apache.lucene.analysis.miscellaneous.PerFieldAnalyzerWrapper;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field;
 import org.apache.lucene.document.LongPoint;
+import org.apache.lucene.index.CheckIndex;
+import org.apache.lucene.index.CorruptIndexException;
 import org.apache.lucene.index.DirectoryReader;
+import org.apache.lucene.index.IndexFormatTooNewException;
+import org.apache.lucene.index.IndexFormatTooOldException;
 import org.apache.lucene.index.IndexNotFoundException;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
@@ -59,7 +65,7 @@ import org.apache.lucene.search.BooleanQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.LockObtainFailedException;
-import org.apache.lucene.store.NIOFSDirectory;
+import org.apache.lucene.util.IOSupplier;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -118,6 +124,8 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     private final AtomicInteger documentCount;
 
     private final long creationTime;
+    // Whether the last flush failed to commit.
+    private volatile boolean lastFlushFailed;
     private volatile int maxDocumentCount;
 
     private final AtomicBoolean open = new AtomicBoolean();
@@ -130,8 +138,6 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     private volatile String writerId;
     // Told about each commit made while open. Null if nothing is to be told.
     private volatile IndexShardCommitListener commitListener;
-    // Set as a close begins, after which no document can be added.
-    private volatile boolean closing;
     // Set once a close has committed everything it was given while the lease was held.
     private volatile boolean closedCleanly;
     // Set when documents have been deleted since the last commit, after which the document count is read again.
@@ -139,36 +145,44 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     // Set once this writer has found that the lease is no longer held. It then never writes again, even if
     // a late renewal makes the lease look held once more.
     private volatile boolean leaseLost;
-    private final AtomicInteger adding = new AtomicInteger();
+    // What the second look at the shard's files found, once the corruption Lucene found as it wrote to the
+    // shard has been looked for again. Null until then.
+    private volatile SecondLook secondLook;
     private final FieldFactory fieldFactory;
+    private final FileCalls fileCalls;
 
-    /**
-     * Convenience constructor used in tests.
-     */
     LuceneIndexShardWriter(final IndexShardDao indexShardDao,
                            final IndexConfig indexConfig,
                            final IndexShard indexShard,
                            final PathCreator pathCreator,
                            final int maxDocumentCount,
-                           final FieldFactory fieldFactory) {
+                           final FieldFactory fieldFactory,
+                           final FileCalls fileCalls) {
         this(indexShardDao,
                 indexConfig,
                 indexShard,
                 DEFAULT_RAM_BUFFER_MB_SIZE,
                 pathCreator,
                 maxDocumentCount,
-                fieldFactory);
+                fieldFactory,
+                fileCalls);
     }
 
+    // fileCalls: where every call to the shard's files is recorded while in flight, so that its slot sees one
+    // that hangs.
     LuceneIndexShardWriter(final IndexShardDao indexShardDao,
                            final IndexConfig indexConfig,
                            final IndexShard indexShard,
                            final int ramBufferSizeMB,
                            final PathCreator pathCreator,
                            final int maxDocumentCount,
-                           final FieldFactory fieldFactory) {
+                           final FieldFactory fieldFactory,
+                           final FileCalls fileCalls) {
         try {
             this.indexShardDao = indexShardDao;
+            this.fileCalls = fileCalls;
+            // Before Lucene opens, as it deletes files it doesn't know about as it does (D8).
+            this.leaseHeld = fileCalls.getLeaseHeld();
             this.slowIndexWriteWarningThreshold = NullSafe.getOrElse(
                     indexConfig,
                     IndexConfig::getIndexWriterConfig,
@@ -179,40 +193,47 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             this.maxDocumentCount = maxDocumentCount;
             this.fieldFactory = fieldFactory;
 
-            // Find the index shard dir.
-            dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
-            LOGGER.debug(() -> LogUtil.message("Creating index shard writer for dir {} {}", dir, this));
-
             final Directory directory;
 
             // Open the index writer.
             // If we already have a directory then this is an existing index.
-            final String path = FileUtil.getCanonicalPath(dir);
-            if (Files.isDirectory(dir)) {
-                final long count = FileUtil.count(dir);
-                LOGGER.debug(() -> dir + " exists, file count: " + count + " " + this);
-                // The directory of a shard that nothing has been committed to can be empty, e.g. if its node
-                // died as it was being created, in which case there is nothing to find.
-                if (count == 0 && indexShard.getDocumentCount() > 0) {
-                    throw new IndexException("Unable to find any index shard data in directory: " + path);
-                }
+            // The checks of the volume and the shard's directory, and its making, are timed like the directory's
+            // own calls, so that a volume that hangs is seen.
+            try (final InFlight ignored = fileCalls.begin(false)) {
+                // Find the index shard dir, which fails if the volume can't be found.
+                dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+                LOGGER.debug(() -> LogUtil.message("Creating index shard writer for dir {} {}", dir, this));
+                final String path = FileUtil.getCanonicalPath(dir);
+                if (Files.isDirectory(dir)) {
+                    final long count = FileUtil.count(dir);
+                    LOGGER.debug(() -> dir + " exists, file count: " + count + " " + this);
+                    // The directory of a shard that nothing has been committed to can be empty, e.g. if its node
+                    // died as it was being created, in which case there is nothing to find.
+                    if (count == 0 && indexShard.getDocumentCount() > 0) {
+                        // Not marked as corrupt, as the volume may only be missing for a while, e.g. while it is
+                        // mounted again.
+                        throw new ShardBrokenException("Unable to find any index shard data in directory: " + path);
+                    }
 
-            } else {
-                // Make sure the index hasn't been deleted.
-                LOGGER.debug(() ->
-                        dir + " doesn't exist, doc count: " + indexShard.getDocumentCount() + " " + this);
-                if (indexShard.getDocumentCount() > 0) {
-                    throw new IndexException("Unable to find any index shard data in directory: " + path);
-                }
+                } else {
+                    // Make sure the index hasn't been deleted.
+                    LOGGER.debug(() ->
+                            dir + " doesn't exist, doc count: " + indexShard.getDocumentCount() + " " + this);
+                    if (indexShard.getDocumentCount() > 0) {
+                        // Not marked as corrupt, as the volume may only be missing for a while, e.g. while it is
+                        // mounted again.
+                        throw new ShardBrokenException("Unable to find any index shard data in directory: " + path);
+                    }
 
-                // Try and make all required directories.
-                try {
-                    Files.createDirectories(dir);
-                } catch (final IOException e) {
-                    LOGGER.error(() ->
-                                    buildErrorMessage("Error creating path " + dir, e),
-                            e);
-                    throw new IndexException("Unable to create directories for new index in \"" + path + "\"");
+                    // Try and make all required directories.
+                    try {
+                        Files.createDirectories(dir);
+                    } catch (final IOException e) {
+                        LOGGER.error(() ->
+                                        buildErrorMessage("Error creating path " + dir, e),
+                                e);
+                        throw new IndexException("Unable to create directories for new index in \"" + path + "\"", e);
+                    }
                 }
             }
 
@@ -256,23 +277,32 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             // Create lucene directory object.
             // Lucene will refuse to change any file of the shard once the lease on it is no longer held.
             directory = new LeaseCheckedDirectory(
-                    new NIOFSDirectory(dir, LuceneLockFactory.get()),
+                    UninterruptibleFSDirectory.open(dir, LuceneLockFactory.get(), fileCalls),
                     () -> !leaseLost && leaseHeld.getAsBoolean());
 
             // IndexWriter to use for adding data to the index.
-            final IndexWriter indexWriter = new IndexWriter(directory, luceneIndexWriterConfig);
+            IndexWriter indexWriter = null;
+            final int numDocs;
+            try {
+                indexWriter = new IndexWriter(directory, luceneIndexWriterConfig);
+                final LiveIndexWriterConfig liveIndexWriterConfig = indexWriter.getConfig();
+                // Refused if it is not more than zero.
+                liveIndexWriterConfig.setRAMBufferSizeMB(ramBufferSizeMB);
+
+                // TODO : We might still want to write separate segments I'm not sure on pros/cons?
+                liveIndexWriterConfig.setUseCompoundFile(false);
+                liveIndexWriterConfig.setMaxBufferedDocs(Integer.MAX_VALUE);
+
+                // Check the number of committed docs in this shard.
+                numDocs = indexWriter.getDocStats().numDocs;
+            } catch (final IOException | RuntimeException | Error e) {
+                // Nothing else will have this writer. Left open it would keep Lucene's lock on the shard, so this
+                // process could not open it again.
+                closeAfterFailedOpen(indexWriter, directory, e);
+                throw e;
+            }
             LOGGER.debug("Marking shard writer as open. {}", this);
             open.set(true);
-
-            final LiveIndexWriterConfig liveIndexWriterConfig = indexWriter.getConfig();
-            liveIndexWriterConfig.setRAMBufferSizeMB(ramBufferSizeMB);
-
-            // TODO : We might still want to write separate segments I'm not sure on pros/cons?
-            liveIndexWriterConfig.setUseCompoundFile(false);
-            liveIndexWriterConfig.setMaxBufferedDocs(Integer.MAX_VALUE);
-
-            // Check the number of committed docs in this shard.
-            final int numDocs = indexWriter.getDocStats().numDocs;
             final AtomicInteger documentCount = new AtomicInteger(numDocs);
 
             if (indexShard.getDocumentCount() != numDocs) {
@@ -291,8 +321,130 @@ class LuceneIndexShardWriter implements IndexShardWriter {
         } catch (final LockObtainFailedException e) {
             throw new UncheckedLockObtainException(e);
         } catch (final IOException e) {
+            if (hasCause(e, IndexFormatTooNewException.class)) {
+                // Written by a newer version of Stroom, e.g. on another node of a cluster being upgraded, which
+                // can read it.
+                throw new ShardBrokenException("Unable to open index shard " + indexShard.getId()
+                                               + " as it was written by a newer version: " + e.getMessage(), e);
+            }
+            final Throwable corruption = findCorruption(e);
+            if (corruption != null) {
+                // Lucene found the index itself to be unusable, which no node can put right.
+                throw new ShardCorruptException("Unable to open index shard " + indexShard.getId() + ": "
+                                                + corruption.getMessage(), e);
+            }
+            // E.g. a disk that is failing, which is no fault of the shard's.
             throw new UncheckedIOException(e);
         }
+    }
+
+    // Lucene found the index corrupt as it was written to, but a read that failed for a moment, e.g. of a
+    // network volume, looks the same, and a shard marked as corrupt is never written to again. So once the
+    // writer has closed, the shard's files are read again, and the shard is taken to be corrupt only if that
+    // finds it so too.
+    private void checkCorruptionAgain() {
+        final Throwable corruption = findCorruption(indexWriter.getTragicException());
+        if (corruption != null) {
+            final SecondLook look = lookAgain(dir, fileCalls);
+            secondLook = look;
+            if (!look.read()) {
+                LOGGER.warn(() -> LogUtil.message("Index shard {} was found to be corrupt as it was written to, "
+                                                  + "but could not be read again, so it is neither marked as "
+                                                  + "corrupt nor cleared: {}", indexShardId,
+                        corruption.getMessage()));
+            } else if (look.corruptReason() == null) {
+                LOGGER.warn(() -> LogUtil.message("Index shard {} was found to be corrupt as it was written to, "
+                                                  + "but not when it was read again, so it is not marked as "
+                                                  + "corrupt: {}", indexShardId, corruption.getMessage()));
+            }
+        }
+    }
+
+    /// Reads every file of the index in a directory, checking their checksums, as one way of finding whether
+    /// it is corrupt. The index must have no writer open.
+    ///
+    /// @param dir       The directory of the index.
+    /// @param fileCalls Where each read is recorded while in flight, so that a read that hangs is seen.
+    /// @return Why the index is corrupt, or null if it was not found to be, or if it could not be read for
+    /// another reason, e.g. a failing disk, which is no fault of the index.
+    static String findCorruptionAgain(final Path dir, final FileCalls fileCalls) {
+        return lookAgain(dir, fileCalls).corruptReason();
+    }
+
+    /// Reads every file of the index in a directory, checking their checksums, as one way of finding whether
+    /// it is corrupt. The index must have no writer open.
+    ///
+    /// @param dir       The directory of the index.
+    /// @param fileCalls Where each read is recorded while in flight, so that a read that hangs is seen.
+    /// @return Whether the files could be read, and if so why the index is corrupt, if it is.
+    static SecondLook lookAgain(final Path dir, final FileCalls fileCalls) {
+        try (final Directory checkDirectory = UninterruptibleFSDirectory.open(
+                dir, LuceneLockFactory.get(), fileCalls);
+                final CheckIndex checkIndex = new CheckIndex(checkDirectory)) {
+            checkIndex.setLevel(CheckIndex.Level.MIN_LEVEL_FOR_CHECKSUM_CHECKS);
+            // Throws the first failure, rather than report every failure as a fault of the index, so that a
+            // read that fails, e.g. of a failing disk, is told from corruption below.
+            checkIndex.setFailFast(true);
+            // Read on this thread, where its file calls are timed with the slot's work.
+            checkIndex.setThreadCount(1);
+            final CheckIndex.Status status = checkIndex.checkIndex();
+            return new SecondLook(true, status.clean
+                    ? null
+                    : "The checksums of its files do not match");
+        } catch (final IOException | RuntimeException e) {
+            final Throwable corruption = findCorruption(e);
+            if (corruption != null) {
+                return new SecondLook(true, corruption.getMessage());
+            }
+            LOGGER.error(() -> LogUtil.message("Unable to check index {} for corruption: {}",
+                    dir, LogUtil.exceptionMessage(e)), e);
+            // Neither corrupt nor cleared: what was found as it was written to is looked for again at the
+            // next open, if found again then.
+            return new SecondLook(false, null);
+        }
+    }
+
+    // Closes what a constructor that failed part way had opened, without committing, adding any failure to the
+    // one that stopped it.
+    private static void closeAfterFailedOpen(final IndexWriter indexWriter,
+                                             final Directory directory,
+                                             final Throwable failure) {
+        if (indexWriter != null) {
+            try {
+                indexWriter.rollback();
+            } catch (final IOException | RuntimeException e) {
+                failure.addSuppressed(e);
+            }
+        }
+        try {
+            directory.close();
+        } catch (final IOException | RuntimeException e) {
+            failure.addSuppressed(e);
+        }
+    }
+
+    // The exception that says an index is corrupt, or of a format too old for Lucene to read, if it is that or
+    // one of its causes. Other IO exceptions, e.g. of a failing disk, are no fault of the index.
+    private static Throwable findCorruption(final Throwable e) {
+        Throwable cause = e;
+        while (cause != null) {
+            if (cause instanceof CorruptIndexException || cause instanceof IndexFormatTooOldException) {
+                return cause;
+            }
+            cause = cause.getCause();
+        }
+        return null;
+    }
+
+    private static boolean hasCause(final Throwable e, final Class<? extends Throwable> type) {
+        Throwable cause = e;
+        while (cause != null) {
+            if (type.isInstance(cause)) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     @Override
@@ -337,12 +489,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             throw new IndexException("Unable to add to index shard " + indexShardId
                                      + " as this node no longer holds the lease on it");
         }
-        adding.incrementAndGet();
         try {
-            if (closing) {
-                throw new WriterClosingException("Unable to add to index shard " + indexShardId
-                                                 + " as its writer is closing");
-            }
             // An Exception might be thrown here if the index
             // has been deleted. If this happens log the error
             // and return false so that the pool can return a
@@ -353,7 +500,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                 }
 
                 final Instant startTime = Instant.now();
-                indexWriter.addDocument(document);
+                withoutPendingInterrupt(() -> indexWriter.addDocument(document));
 
                 if (!slowIndexWriteWarningThreshold.isZero()) {
                     final Duration duration = Duration.between(startTime, Instant.now());
@@ -370,15 +517,13 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                                 + " stroom.index.writer.slowIndexWriteWarningThreshold)");
                     }
                 }
-            } catch (final RuntimeException e) {
+            } catch (final IOException | RuntimeException e) {
+                // Nothing was added.
                 documentCount.decrementAndGet();
                 throw e;
             }
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
-
-        } finally {
-            adding.decrementAndGet();
         }
     }
 
@@ -395,12 +540,16 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             LOGGER.debug(() -> "Starting flush " + this);
 
             try {
-                if (commit("commit")) {
+                final boolean committed = withoutPendingInterrupt(() -> commit("commit"));
+                if (committed) {
                     // Only once committed, as the count includes every document added so far.
                     updateShardInfo(startTime);
                 }
+                // Not committed if the lease had gone, when the documents were given up with the writer.
+                lastFlushFailed = !committed;
             } catch (final IOException | RuntimeException e) {
                 // Nothing is recorded, as the shard holds no more than it did at the last commit.
+                lastFlushFailed = true;
                 LOGGER.error(buildErrorMessage("Error while committing writer.", e), e);
             }
 
@@ -485,21 +634,35 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             throw new IndexException("Unable to delete documents from index shard " + indexShardId
                                      + " as this node no longer holds the lease on it");
         }
-        if (!open.get() || closing) {
-            // The shard is fine, so it is opened again by whoever tries next.
-            throw new WriterClosingException("Unable to delete documents from index shard " + indexShardId
-                                             + " as its writer is closing");
+        if (!open.get()) {
+            throw new IndexException("Unable to delete documents from index shard " + indexShardId
+                                     + " as its writer is closed");
         }
         try {
             final Query query = new BooleanQuery.Builder()
                     .add(LongPoint.newExactQuery(IndexConstants.INTERNAL_STREAM_ID, streamId), Occur.FILTER)
                     .add(LongPoint.newExactQuery(IndexConstants.INTERNAL_TASK_ID, taskId), Occur.FILTER)
                     .build();
-            indexWriter.deleteDocuments(query);
+            withoutPendingInterrupt(() -> indexWriter.deleteDocuments(query));
             documentsDeleted = true;
         } catch (final IOException | RuntimeException e) {
             throw new IndexException("Unable to delete the documents of processor task " + taskId
                                      + " from index shard " + indexShardId + ": " + e.getMessage(), e);
+        }
+    }
+
+    // Runs a call to Lucene with no interrupt pending, giving any back afterwards. The writer's files are safe
+    // from interrupts, but Lucene also waits in some calls, e.g. when adds stall behind a flush, and an
+    // interrupt that is already pending would stop the wait with an error. One that arrives during the call
+    // can still stop a wait, which fails the call but leaves the writer open.
+    private static <T> T withoutPendingInterrupt(final IOSupplier<T> call) throws IOException {
+        final boolean interrupted = Thread.interrupted();
+        try {
+            return call.get();
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -529,10 +692,72 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     }
 
     @Override
+    public boolean isLeaseLost() {
+        return leaseLost || !leaseHeld.getAsBoolean();
+    }
+
+    @Override
+    public boolean isLastFlushFailed() {
+        return lastFlushFailed;
+    }
+
+    @Override
+    public String getCorruptReason() {
+        final IndexWriter writer = indexWriter;
+        return writer == null
+                ? null
+                : corruptReason(secondLook, writer.getTragicException());
+    }
+
+    @Override
+    public String getClearedCorruption() {
+        final IndexWriter writer = indexWriter;
+        return writer == null
+                ? null
+                : clearedCorruption(secondLook, writer.getTragicException());
+    }
+
+    /// Why a shard is corrupt, from what broke its writer and what a second look at its files found.
+    ///
+    /// @param look   What the second look found, or null if none has been taken.
+    /// @param tragic What broke the writer, or null if nothing did.
+    /// @return Why the shard is corrupt, or null if it is not. Only once a second look that read the files found
+    /// the corruption too, or before one has been taken.
+    static String corruptReason(final SecondLook look, final Throwable tragic) {
+        if (look != null && look.corruptReason() == null) {
+            return null;
+        }
+        return messageOf(findCorruption(tragic));
+    }
+
+    /// The corruption that broke a shard's writer, which a second look at its files did not find.
+    ///
+    /// @param look   What the second look found, or null if none has been taken.
+    /// @param tragic What broke the writer, or null if nothing did.
+    /// @return The corruption that was cleared, or null if none was. Only once a second look read the files and
+    /// did not find it, not when it could not read them.
+    static String clearedCorruption(final SecondLook look, final Throwable tragic) {
+        if (look == null || !look.read() || look.corruptReason() != null) {
+            return null;
+        }
+        return messageOf(findCorruption(tragic));
+    }
+
+    private static String messageOf(final Throwable e) {
+        return e == null
+                ? null
+                : e.getMessage();
+    }
+
+    @Override
     public boolean isBrokenBy(final Throwable e) {
         // Lucene throws the exception that broke its writer from the call that broke it. Later calls throw an
         // exception of their own that only has it as the cause.
-        return e != null && e == indexWriter.getTragicException();
+        // An IO exception is thrown wrapped.
+        final Throwable thrown = e instanceof UncheckedIOException
+                ? e.getCause()
+                : e;
+        return thrown != null && thrown == indexWriter.getTragicException();
     }
 
     @Override
@@ -558,12 +783,9 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             boolean interrupted = false;
             try {
                 // Perform close.
-                // Nothing can be added from now on, so a commit made once the adds under way have finished
-                // holds everything this writer was given.
-                closing = true;
-                // Wait for us to stop adding docs, as Lucene must not close while docs are being added.
-                // This clears any interrupt, which would make the close fail and lose documents.
-                interrupted = IndexShardWriterCloseUtil.waitForAddsToFinish(adding, this);
+                // No document is being added, as the writer's shard slot closes it only once every use has
+                // ended. Any interrupt is cleared, as it would make the close fail and lose documents.
+                interrupted = Thread.interrupted();
 
                 try {
                     // Commit in two steps as when flushing, with the lease checked again after the slow
@@ -597,6 +819,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
 
                     open.set(false);
                 }
+                checkCorruptionAgain();
 
             } catch (final RuntimeException e) {
                 LOGGER.error(buildErrorMessage("Error closing shard writer.", e), e);
@@ -613,6 +836,50 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                                ModelStringUtil.formatDurationString((System.currentTimeMillis() - startTime))
                                + ") "
                                + this);
+        }
+    }
+
+    @Override
+    public synchronized void rollback() {
+        if (open.get()) {
+            final long startTime = System.currentTimeMillis();
+            LOGGER.debug(() -> "Rolling back " + this);
+            // Any interrupt is cleared, as it would make the rollback fail and leave Lucene's lock held.
+            final boolean interrupted = Thread.interrupted();
+            try {
+                if (!leaseHeld.getAsBoolean()) {
+                    // The directory refuses the rollback's deletes once the lease isn't held, as a close does.
+                    discardUncommitted("roll back");
+                } else {
+                    final int documentCountBefore = documentCount.get();
+                    final int committedDocumentCount = rollBack(false);
+                    LOGGER.info(() -> LogUtil.message("Rolled back index shard {}, discarding about {} documents "
+                                                      + "that had not been committed",
+                            indexShardId, Math.max(0, documentCountBefore - committedDocumentCount)));
+                }
+            } catch (final IOException | RuntimeException e) {
+                LOGGER.error(buildErrorMessage("Error rolling back writer.", e), e);
+            } finally {
+                try {
+                    if (directory != null) {
+                        directory.close();
+                    }
+                } catch (final IOException | RuntimeException e) {
+                    LOGGER.error(buildErrorMessage("Error closing directory.", e), e);
+                } finally {
+                    open.set(false);
+                    // A writer that found the shard corrupt reads its files again, as at a close (D3).
+                    try {
+                        checkCorruptionAgain();
+                    } catch (final RuntimeException e) {
+                        LOGGER.error(buildErrorMessage("Error checking the shard for corruption.", e), e);
+                    }
+                    updateShardInfo(startTime);
+                    if (interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }
         }
     }
 
@@ -740,7 +1007,9 @@ class LuceneIndexShardWriter implements IndexShardWriter {
         try {
             if (dir != null) {
                 final AtomicLong totalSize = new AtomicLong();
-                try (final DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+                // Timed like the directory's own calls, as it runs after each commit.
+                try (final InFlight ignored = fileCalls.begin(false);
+                        final DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
                     stream.forEach(file -> {
                         try {
                             totalSize.getAndAdd(Files.size(file));
@@ -805,5 +1074,17 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                + NullSafe.getOrElse(throwable, Throwable::getMessage, "null")
                + " "
                + this;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a second look at a shard's files found.
+    ///
+    /// @param read          True if the files could be read, false if not, e.g. as a disk is failing.
+    /// @param corruptReason Why the index is corrupt, or null if it was not found to be, or could not be read.
+    record SecondLook(boolean read, String corruptReason) {
+
     }
 }

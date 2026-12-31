@@ -30,6 +30,7 @@ class IndexRunTrackerFactoryImpl implements IndexRunTrackerFactory {
     private final SecurityContext securityContext;
     private final IndexShardPurger purger;
     private final IndexRunRegistry runRegistry;
+    private final IndexShardWriterCache indexShardWriterCache;
 
     /// Creates the factory.
     ///
@@ -38,17 +39,20 @@ class IndexRunTrackerFactoryImpl implements IndexRunTrackerFactory {
     /// @param securityContext          Records as the processing user.
     /// @param purger                   Purges a task's documents before a run of it first writes to a shard.
     /// @param runRegistry              Holds the runs on this node, so that replaced ones can be stopped.
+    /// @param indexShardWriterCache    Commits what runs without a task wrote.
     @Inject
     IndexRunTrackerFactoryImpl(final IndexShardTaskDao taskDao,
                                final HeldProcessorTaskService heldProcessorTaskService,
                                final SecurityContext securityContext,
                                final IndexShardPurger purger,
-                               final IndexRunRegistry runRegistry) {
+                               final IndexRunRegistry runRegistry,
+                               final IndexShardWriterCache indexShardWriterCache) {
         this.taskDao = taskDao;
         this.heldProcessorTaskService = heldProcessorTaskService;
         this.securityContext = securityContext;
         this.purger = purger;
         this.runRegistry = runRegistry;
+        this.indexShardWriterCache = indexShardWriterCache;
     }
 
     @Override
@@ -57,5 +61,10 @@ class IndexRunTrackerFactoryImpl implements IndexRunTrackerFactory {
                 taskDao, heldProcessorTaskService, securityContext, task, runIndexing, purger);
         // A pipeline with more than one indexing filter shares the run's tracker between them.
         return runRegistry.addIfAbsent(tracker);
+    }
+
+    @Override
+    public IndexRunTracker createUntracked() {
+        return new UntrackedIndexRunTracker(indexShardWriterCache);
     }
 }

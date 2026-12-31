@@ -70,4 +70,10 @@ public interface IndexRunTracker {
     ///
     /// @return True if it has.
     boolean hasWritten();
+
+    /// Called when the pipeline run ends, however it ends. A run of a processor task is finished by the task,
+    /// once every shard it wrote to has committed, so this does nothing unless the run has no task.
+    default void end() {
+        // Nothing to do.
+    }
 }
