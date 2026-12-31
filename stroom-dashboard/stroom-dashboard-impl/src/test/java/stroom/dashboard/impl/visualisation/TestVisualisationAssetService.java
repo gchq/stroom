@@ -19,9 +19,13 @@ package stroom.dashboard.impl.visualisation;
 import stroom.resource.api.ResourceStore;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.entityevent.EntityAction;
+import stroom.util.entityevent.EntityEvent;
+import stroom.util.entityevent.EntityEventBus;
 import stroom.util.shared.PermissionException;
 import stroom.util.shared.ResourceKey;
 import stroom.util.shared.UserRef;
+import stroom.visualisation.shared.VisualisationDoc;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -37,6 +42,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -59,6 +65,10 @@ class TestVisualisationAssetService {
     private ResourceStore resourceStore;
     @Mock
     private SecurityContext securityContext;
+    @Mock
+    private EntityEventBus entityEventBus;
+    @Mock
+    private VisualisationStore visualisationStore;
 
     private VisualisationAssetService service;
 
@@ -68,7 +78,8 @@ class TestVisualisationAssetService {
                 .thenReturn(true);
         lenient().when(securityContext.getUserRef())
                 .thenReturn(UserRef.builder().uuid(USER_UUID).build());
-        service = new VisualisationAssetService(dao, resourceStore, securityContext);
+        service = new VisualisationAssetService(
+                dao, resourceStore, securityContext, entityEventBus, () -> visualisationStore);
     }
 
     /// Ordinary paths, as sent by the UI, are passed on unchanged.
@@ -168,6 +179,45 @@ class TestVisualisationAssetService {
         assertThatThrownBy(() -> service.updateNewUploadedFile(DOC_UUID, "/a.txt", RESOURCE_KEY))
                 .isInstanceOf(PermissionException.class);
         verify(resourceStore, Mockito.times(5)).deleteTempFile(RESOURCE_KEY);
+    }
+
+    /// Saving fires an event, including the document's name, so that every node clears its cached assets.
+    @Test
+    void testSaveFiresEvent() throws IOException {
+        when(visualisationStore.readDocument(any()))
+                .thenReturn(VisualisationDoc.builder().uuid(DOC_UUID).name("My vis").build());
+
+        service.saveDraftToLive(DOC_UUID);
+
+        final ArgumentCaptor<EntityEvent> eventCaptor = ArgumentCaptor.forClass(EntityEvent.class);
+        verify(entityEventBus).fire(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().getAction()).isEqualTo(EntityAction.UPDATE);
+        assertThat(eventCaptor.getValue().getDocRef().getUuid()).isEqualTo(DOC_UUID);
+        assertThat(eventCaptor.getValue().getDocRef().getName()).isEqualTo("My vis");
+    }
+
+    /// Save As changes the assets of the destination, not the source.
+    @Test
+    void testSaveAsFiresEventForDestination() throws IOException {
+        when(securityContext.hasDocumentPermission(any(), eq(DocumentPermission.VIEW))).thenReturn(true);
+        when(visualisationStore.readDocument(any()))
+                .thenReturn(VisualisationDoc.builder().uuid("other-uuid").name("Other vis").build());
+
+        service.saveAs(DOC_UUID, "other-uuid", null, null);
+
+        final ArgumentCaptor<EntityEvent> eventCaptor = ArgumentCaptor.forClass(EntityEvent.class);
+        verify(entityEventBus).fire(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().getDocRef().getUuid()).isEqualTo("other-uuid");
+    }
+
+    /// The assets have been saved by the time the event is fired, so its failure isn't an error for the user.
+    @Test
+    void testSaveSucceedsIfEventFails() throws IOException {
+        when(visualisationStore.readDocument(any())).thenThrow(new RuntimeException("Not found"));
+
+        service.saveDraftToLive(DOC_UUID);
+
+        verify(dao).saveDraftToLive(USER_UUID, DOC_UUID);
     }
 
     /// Permission is checked before the path.

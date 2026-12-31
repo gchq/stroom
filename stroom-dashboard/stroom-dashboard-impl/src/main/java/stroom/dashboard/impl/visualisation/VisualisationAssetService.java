@@ -5,15 +5,20 @@ import stroom.importexport.api.ImportExportAsset;
 import stroom.resource.api.ResourceStore;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.entityevent.EntityAction;
+import stroom.util.entityevent.EntityEvent;
+import stroom.util.entityevent.EntityEventBus;
 import stroom.util.io.PathSegmentUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.PermissionException;
 import stroom.util.shared.ResourceKey;
 import stroom.visualisation.shared.VisualisationAssets;
 import stroom.visualisation.shared.VisualisationDoc;
 
 import com.google.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.io.BufferedInputStream;
 import java.io.FileInputStream;
@@ -21,7 +26,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -42,14 +50,24 @@ public class VisualisationAssetService {
     /** Security checks */
     private final SecurityContext securityContext;
 
+    /** Tells every node that assets have changed */
+    private final EntityEventBus entityEventBus;
+
+    /** Finds the names of documents. A provider as the store uses this service. */
+    private final Provider<VisualisationStore> visualisationStoreProvider;
+
     @SuppressWarnings("unused")
     @Inject
     public VisualisationAssetService(final VisualisationAssetDao dao,
                                      final ResourceStore resourceStore,
-                                     final SecurityContext securityContext) {
+                                     final SecurityContext securityContext,
+                                     final EntityEventBus entityEventBus,
+                                     final Provider<VisualisationStore> visualisationStoreProvider) {
         this.dao = dao;
         this.resourceStore = resourceStore;
         this.securityContext = securityContext;
+        this.entityEventBus = entityEventBus;
+        this.visualisationStoreProvider = visualisationStoreProvider;
     }
 
     /**
@@ -284,6 +302,7 @@ public class VisualisationAssetService {
         final DocRef docRef = new DocRef(VisualisationDoc.TYPE, ownerDocId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
             dao.saveDraftToLive(securityContext.getUserRef().getUuid(), ownerDocId);
+            fireUpdate(docRef);
         } else {
             LOGGER.warn("User does not have permission to save assets");
             throw new PermissionException(securityContext.getUserRef(),
@@ -329,6 +348,7 @@ public class VisualisationAssetService {
                         toOwnerDocId,
                         updatedContentPath,
                         updatedContent);
+                fireUpdate(toDocRef);
             } else {
                 LOGGER.warn("User does not have permission to saveAs this document");
                 throw new PermissionException(securityContext.getUserRef(),
@@ -404,42 +424,81 @@ public class VisualisationAssetService {
      * Sets assets for this visualisation during import.
      * @param docRef The document that owns these assets.
      * @param pathAssets The assets associated with the doc.
+     * @param isNewDoc true if this import has just created the document. Nobody has any permissions on
+     *                 it until it is added to the explorer, so they can't be checked.
      * @throws IOException If something goes wrong.
-     * @throws PermissionException If the user doesn't have EDIT permission.
+     * @throws PermissionException If the document isn't new and the user doesn't have EDIT permission.
      */
     void setAssetsFromImport(final DocRef docRef,
-                             final Collection<ImportExportAsset> pathAssets)
+                             final Collection<ImportExportAsset> pathAssets,
+                             final boolean isNewDoc)
         throws IOException, PermissionException {
 
-        if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+        if (isNewDoc || securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
             dao.setAssetsFromImport(docRef.getUuid(), pathAssets);
+            // A document that was deleted and is now imported again could still have cached assets
+            fireUpdate(docRef);
         } else {
             throw new PermissionException(securityContext.getUserRef(),
                     "You do not have permission to import these assets");
         }
     }
 
+    /// Finds out whether an import would change the assets of an existing visualisation.
+    ///
+    /// @param docRef     The document that owns the existing assets.
+    /// @param pathAssets The assets that would be imported.
+    /// @return true if any asset would be added, removed or changed.
+    /// @throws IOException         If something goes wrong.
+    /// @throws PermissionException If the user doesn't have VIEW permission.
+    boolean isChangedByImport(final DocRef docRef,
+                              final Collection<ImportExportAsset> pathAssets)
+            throws IOException, PermissionException {
+
+        final Map<String, byte[]> existingContent = getContentByPath(getAssetsForExport(docRef));
+        final Map<String, byte[]> importedContent = getContentByPath(pathAssets);
+        return !existingContent.keySet().equals(importedContent.keySet())
+               || existingContent.entrySet()
+                       .stream()
+                       .anyMatch(entry ->
+                               !Arrays.equals(entry.getValue(), importedContent.get(entry.getKey())));
+    }
+
+    private static Map<String, byte[]> getContentByPath(final Collection<ImportExportAsset> assets)
+            throws IOException {
+        final Map<String, byte[]> contentByPath = new HashMap<>();
+        for (final ImportExportAsset asset : assets) {
+            final byte[] content = asset.getInputData();
+            String path = asset.getKey();
+            // Use the same form as the stored paths. Imported folders have no trailing slash.
+            if (!path.startsWith("/")) {
+                path = "/" + path;
+            }
+            if (content == null && !path.endsWith("/")) {
+                path = path + "/";
+            }
+            contentByPath.put(path, content);
+        }
+        return contentByPath;
+    }
+
     /**
-     * Copies assets from the source document into the destination document.
-     * Any assets already in the destination document won't be deleted.
+     * Copies assets from the source document into a copy of it that has just been created.
+     * Nobody has any permissions on the copy until it is added to the explorer, so only the
+     * permission on the source is checked.
      * @param fromDocRef Where the assets are coming from.
-     * @param toDocRef Where the assets are going.
+     * @param toDocRef The new document where the assets are going.
      * @throws IOException If something goes wrong
-     * @throws PermissionException If the user doesn't have EDIT permission
+     * @throws PermissionException If the user doesn't have VIEW permission on the source
      */
-    void copyAssetsToDoc(final DocRef fromDocRef,
-                         final DocRef toDocRef)
+    void copyAssetsToNewDoc(final DocRef fromDocRef,
+                            final DocRef toDocRef)
         throws IOException, PermissionException {
 
         LOGGER.info("Copying assets from {} to {}", fromDocRef, toDocRef);
 
-        if (securityContext.hasDocumentPermission(fromDocRef, DocumentPermission.EDIT)) {
-            if (securityContext.hasDocumentPermission(toDocRef, DocumentPermission.EDIT)) {
-                dao.copyLiveAssets(fromDocRef.getUuid(), toDocRef.getUuid());
-            } else {
-                throw new PermissionException(securityContext.getUserRef(),
-                        "You do not have permission to copy to the destination document");
-            }
+        if (securityContext.hasDocumentPermission(fromDocRef, DocumentPermission.VIEW)) {
+            dao.copyLiveAssets(fromDocRef.getUuid(), toDocRef.getUuid());
         } else {
             throw new PermissionException(securityContext.getUserRef(),
                     "You do not have permission to copy the source document");
@@ -478,6 +537,22 @@ public class VisualisationAssetService {
         } else {
             throw new PermissionException(securityContext.getUserRef(),
                     "You do not have permission to view these assets");
+        }
+    }
+
+    private void fireUpdate(final DocRef docRef) {
+        try {
+            // Other handlers of this event, e.g. the content index, need the name
+            final DocRef namedDocRef = docRef.getName() != null
+                    ? docRef
+                    : docRef.copy()
+                            .name(visualisationStoreProvider.get().readDocument(docRef).getName())
+                            .build();
+            EntityEvent.fire(entityEventBus, namedDocRef, EntityAction.UPDATE);
+        } catch (final RuntimeException e) {
+            // The assets have already been changed so don't tell the user that it failed
+            LOGGER.error(() -> LogUtil.message("Error firing update event for {}: {}",
+                    docRef, e.getMessage()), e);
         }
     }
 

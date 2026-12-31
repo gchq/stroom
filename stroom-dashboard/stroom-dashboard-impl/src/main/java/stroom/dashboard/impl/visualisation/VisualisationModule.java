@@ -46,7 +46,8 @@ public class VisualisationModule extends AbstractModule {
                 .addBinding(VisualisationDocCacheImpl.class);
 
         GuiceUtil.buildMultiBinder(binder(), EntityEvent.Handler.class)
-                .addBinding(VisualisationDocCacheImpl.class);
+                .addBinding(VisualisationDocCacheImpl.class)
+                .addBinding(VisualisationAssetServlet.class);
 
         ServletBinder.create(binder()).bind(VisualisationAssetServlet.class);
     }

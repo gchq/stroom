@@ -3,6 +3,9 @@ package stroom.dashboard.impl.visualisation;
 import stroom.docref.DocRef;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.entityevent.EntityAction;
+import stroom.util.entityevent.EntityEvent;
+import stroom.util.entityevent.EntityEventHandler;
 import stroom.util.io.FileUtil;
 import stroom.util.io.PathCreator;
 import stroom.util.logging.LambdaLogger;
@@ -38,6 +41,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.stream.Stream;
 
 /**
  * Allows access to the visualisation assets over HTTP, so that the UI can pull in assets as necessary.
@@ -56,7 +61,10 @@ import java.util.concurrent.locks.Lock;
  * </p>
  */
 @Singleton
-public class VisualisationAssetServlet extends HttpServlet implements IsServlet {
+@EntityEventHandler(
+        type = VisualisationDoc.TYPE,
+        action = {EntityAction.DELETE, EntityAction.UPDATE, EntityAction.CLEAR_CACHE})
+public class VisualisationAssetServlet extends HttpServlet implements IsServlet, EntityEvent.Handler {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(VisualisationAssetServlet.class);
 
@@ -144,6 +152,11 @@ public class VisualisationAssetServlet extends HttpServlet implements IsServlet 
      * Google utility for creating striped locks from hashed paths
      */
     private final Striped<Lock> locks = Striped.lazyWeakLock(NUMBER_OF_LOCKS);
+
+    /**
+     * Locks for each document. Requests share the lock, but clearing the document's cache is exclusive.
+     */
+    private final Striped<ReadWriteLock> docLocks = Striped.lazyWeakReadWriteLock(NUMBER_OF_LOCKS);
 
     @Inject
     public VisualisationAssetServlet(final VisualisationAssetService service,
@@ -295,54 +308,113 @@ public class VisualisationAssetServlet extends HttpServlet implements IsServlet 
 
         final DocRef docRef = new DocRef(VisualisationDoc.TYPE, docId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.VIEW)) {
-            // Lock on the metaPath
-            final Path metaPath = getCachePathForMetadata(docId, path);
-            final Lock lock = locks.get(metaPath);
-            lock.lock();
+            final CachedAsset asset;
             try {
-                final Instant initialCacheTimestamp = getCacheTimestamp(metaPath);
-                final Instant cacheTimestamp = ensureCacheUpToDate(docId, path, metaPath, initialCacheTimestamp);
-                final String cacheVersion = String.valueOf(cacheTimestamp.toEpochMilli());
-                final String eTag = "\"" + cacheVersion + "\"";
+                asset = getCachedAsset(docId, path, request.getHeader(ETAG_VALID_HEADER));
+            } catch (final FileNotFoundException e) {
+                LOGGER.error("Asset {}/{} does not exist", docId, path);
+                response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+                return;
+            }
 
-                // Is the client asking for cache validation?
-                final String etagValid = request.getHeader(ETAG_VALID_HEADER);
-
-                if (etagValid != null && (etagValid.equals(eTag))) {
-                    response.setStatus(HttpServletResponse.SC_NOT_MODIFIED);
-                    response.setHeader(CACHE_CONTROL_HEADER, CACHE_CONTROL_VALUE_2S);
-                    response.setHeader(ETAG_HEADER, eTag);
-                } else {
-                    try (final InputStream dataStream = getInputStreamForAsset(docId, path)) {
-                        response.setContentType(getMimetype(path));
-                        response.setStatus(HttpServletResponse.SC_OK);
-                        response.setHeader(CACHE_CONTROL_HEADER, CACHE_CONTROL_VALUE_2S);
-                        response.setHeader(ETAG_HEADER, eTag);
-                        try (final ServletOutputStream responseStream = response.getOutputStream()) {
-                            dataStream.transferTo(responseStream);
-                        }
-                    } catch (final FileNotFoundException e) {
-                        LOGGER.error("Asset {}/{} does not exist", docId, path);
-                        response.setStatus(HttpServletResponse.SC_NOT_FOUND);
-                    } catch (final IOException e) {
-                        LOGGER.error("Error retrieving asset for docId {}, path '{}': {}",
-                                docId,
-                                path,
-                                e.getMessage(),
-                                e);
-                        response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
-                    } catch (final PermissionException e) {
-                        LOGGER.warn("Service does not permit access to asset");
-                        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            // No locks are held here so a slow client can't hold up other requests
+            response.setHeader(CACHE_CONTROL_HEADER, CACHE_CONTROL_VALUE_2S);
+            response.setHeader(ETAG_HEADER, asset.eTag());
+            if (asset.dataStream() == null) {
+                response.setStatus(HttpServletResponse.SC_NOT_MODIFIED);
+            } else {
+                try (final InputStream dataStream = asset.dataStream()) {
+                    response.setContentType(getMimetype(path));
+                    response.setStatus(HttpServletResponse.SC_OK);
+                    try (final ServletOutputStream responseStream = response.getOutputStream()) {
+                        dataStream.transferTo(responseStream);
                     }
+                } catch (final IOException e) {
+                    LOGGER.error("Error retrieving asset for docId {}, path '{}': {}",
+                            docId,
+                            path,
+                            e.getMessage(),
+                            e);
+                    response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
                 }
-            } finally {
-                lock.unlock();
             }
         } else {
             LOGGER.warn("User does not have permission to view assets");
             throw new PermissionException(securityContext.getUserRef(),
                     "You do not have permission to edit this asset");
+        }
+    }
+
+    /**
+     * Brings the cache up to date for an asset and opens the cached file.
+     *
+     * @param docId         The document that owns the asset.
+     * @param path          The path of the asset within the document.
+     * @param requestedETag The version that the client already has, or null if it has none.
+     * @return The asset, with no data if the client already has this version.
+     * @throws FileNotFoundException If the asset doesn't exist.
+     * @throws IOException           If something goes wrong.
+     */
+    private CachedAsset getCachedAsset(final String docId,
+                                       final String path,
+                                       final String requestedETag) throws IOException {
+        final Path metaPath = getCachePathForMetadata(docId, path);
+        // Stops the document's cache being cleared part way through
+        final Lock docLock = docLocks.get(docId).readLock();
+        docLock.lock();
+        try {
+            final Lock lock = locks.get(metaPath);
+            lock.lock();
+            try {
+                final Instant initialCacheTimestamp = getCacheTimestamp(metaPath);
+                final Instant cacheTimestamp = ensureCacheUpToDate(docId, path, metaPath, initialCacheTimestamp);
+                final String eTag = "\"" + cacheTimestamp.toEpochMilli() + "\"";
+                return new CachedAsset(eTag, eTag.equals(requestedETag)
+                        ? null
+                        : getInputStreamForAsset(docId, path));
+            } finally {
+                lock.unlock();
+            }
+        } finally {
+            docLock.unlock();
+        }
+    }
+
+    /// Clears cached assets when a visualisation changes, as assets may have been renamed or deleted.
+    ///
+    /// @param event The change.
+    @Override
+    public void onChange(final EntityEvent event) {
+        LOGGER.debug("Received event {}", event);
+        switch (event.getAction()) {
+            case UPDATE, DELETE -> clearCacheForDoc(event.getDocRef().getUuid());
+            case CLEAR_CACHE -> {
+                try (final Stream<Path> docDirs = Files.list(assetCacheDir)) {
+                    docDirs.forEach(docDir -> clearCacheForDoc(docDir.getFileName().toString()));
+                } catch (final IOException e) {
+                    LOGGER.error("Error clearing visualisation asset cache: {}", e.getMessage(), e);
+                }
+            }
+            default -> LOGGER.warn("Unexpected event action {}", event.getAction());
+        }
+    }
+
+    private void clearCacheForDoc(final String docId) {
+        final Lock docLock = docLocks.get(docId).writeLock();
+        docLock.lock();
+        try {
+            final Path docPath = getCachePathForDoc(docId);
+            // Make sure this can't clear the cache of every document
+            if (docPath.normalize().equals(assetCacheDir.normalize())) {
+                LOGGER.error("Not clearing visualisation asset cache for document ID '{}'", docId);
+            } else if (!FileUtil.deleteDir(docPath)) {
+                LOGGER.error("Unable to clear all of the visualisation asset cache in '{}'", docPath);
+            }
+        } catch (final IOException e) {
+            LOGGER.error("Error clearing visualisation asset cache for document '{}': {}",
+                    docId, e.getMessage(), e);
+        } finally {
+            docLock.unlock();
         }
     }
 
@@ -507,6 +579,16 @@ public class VisualisationAssetServlet extends HttpServlet implements IsServlet 
      * Record class to return from parsing the path given in the request from the client.
      */
     private record DocIdAndPath(String docId, String path) {
+
+    }
+
+    /**
+     * An asset to return to the client.
+     *
+     * @param eTag       The version of the asset.
+     * @param dataStream The content, or null if the client already has this version.
+     */
+    private record CachedAsset(String eTag, InputStream dataStream) {
 
     }
 
