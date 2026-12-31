@@ -55,16 +55,17 @@ Each row has:
 | Kind | Can be fixed, Error or Warning |
 | Type | Dashboard |
 | Document | `Login failures` (its name; Open goes to it) |
-| Part | `component 'Query', expression` (the checker's `part`) |
+| Part | `Pane 'Query', expression` (the checker's `part`). A pane is named by its name, or by its ID where it has none |
+| Owner | the document's owner |
+| Severity | a warning's severity, which the compiler gives it and the finding keeps |
 | Problem | the checker's message; for a fix, `day() - 1w becomes startOfDay('UTC') - 1w` (its `was` and `now`); for a rewrite that warned, both |
 
 A finding of a whole provider (one whose documents couldn't all be read) is a row with no document, of kind Error.
 
 The rows are sorted by kind (Can be fixed, then Error, then Warning), then by type and document, as the checker sorts
-its findings. A filter above the list keeps the rows that every word of it is in, in any column, ignoring case;
-a word with a column's name before it (`kind:`, `type:`, `document:`, `part:`, `problem:`) must be in that column, so
-`kind:error type:dashboard` narrows it. It is simpler than Stroom's other quick filters: no quotes, negation or
-regular expressions.
+its findings. The filter above the list is a standard quick filter, as every other of Stroom's is, with quotes,
+negation, regular expressions and wildcards. Its fields are `kind`, `type`, `document`, `part`, `problem`, `owner`
+and `severity`, as each is a column of the list, so `kind:error type:dashboard` narrows it.
 
 
 ## The screen
@@ -73,21 +74,27 @@ A content tab, opened from **Administration > Saved Query Problems**, like Prope
 (`ToolsContentPlugin`), with its own `TAB_TYPE`.
 
 ```
-┌ Saved Query Problems ───────────────────────────────────────────────────────────────┐
-│ [ Filter, e.g. kind:error type:dashboard                                          ] │
-│ Last checked 21 Dec 2026 14:05 by admin, in 2m 3s: 12 can be fixed, 3 errors and 27  │
-│ warnings                                                                             │
-│ [▶ Check] [✔ Fix] [✔ Fix All] [✖ Dismiss] [↗ Open]              ‹ 1-100 of 42 › [⟳]  │
-├────────────┬───────────┬──────────────────┬───────────────────────┬──────────────────┤
-│ Kind       │ Type      │ Document         │ Part                  │ Problem          │
-├────────────┼───────────┼──────────────────┼───────────────────────┼──────────────────┤
-│ Can be     │ Dashboard │ Login failures   │ component 'Query',    │ day() - 1w       │
-│ fixed      │           │                  │ expression            │ becomes start…   │
-│ Error      │ Query     │ Hourly counts    │                       │ '1M' isn't a     │
-│            │           │                  │                       │ duration: P1M …  │
-│ Warning    │ Query     │ Logon to export  │                       │ within 1M became │
-│            │           │                  │                       │ within P1M, …    │
-└────────────┴───────────┴──────────────────┴───────────────────────┴──────────────────┘
+┌ Saved Query Problems ──────────────────────────────────────────────────────────────────────────────────────┐
+│ [ Filter, e.g. kind:error type:dashboard owner:asmith                                                    ] │
+│ Last checked 21 Dec 2026 14:05 by admin, in 2m 3s: 12 can be fixed, 3 errors and 27 warnings               │
+│ [▶ Check] [✔ Fix] [✔ Fix All] [✖ Dismiss] [↗ Open] [⇩ Download]                         ‹ 1-42 of 42 › [⟳] │
+├────────────┬───────────┬──────────────────┬────────────────────────┬──────────────────┬─────────┬──────────┤
+│ Kind       │ Type      │ Document         │ Part                   │ Problem          │ Owner   │ Severity │
+├────────────┼───────────┼──────────────────┼────────────────────────┼──────────────────┼─────────┼──────────┤
+│ Can be     │ Dashboard │ Login failures   │ Pane 'Query',          │ day() - 1w       │ jbloggs │          │
+│ fixed      │           │                  │ expression             │ becomes start…   │         │          │
+│ Error      │ Query     │ Hourly counts    │                        │ '1M' isn't a     │ asmith  │          │
+│            │           │                  │                        │ duration: P1M …  │         │          │
+│ Warning    │ Query     │ Logon to export  │                        │ within 1M became │ asmith  │ Meaning  │
+│            │           │                  │                        │ within P1M, …    │         │          │
+├────────────┴───────────┴──────────────────┴────────────────────────┴──────────────────┴─────────┴──────────┤
+│ Rewrites made                                                                                    [✖ Clear] │
+├──────────────────┬───────────┬──────────────────┬────────────────────────┬─────────────────────────────────┤
+│ When, by         │ Type      │ Document         │ Part                   │ Was, and now                    │
+├──────────────────┼───────────┼──────────────────┼────────────────────────┼─────────────────────────────────┤
+│ 21 Dec 14:05,    │ Dashboard │ Login failures   │ Pane 'Query',          │ day() - 1w                      │
+│ start-up         │           │                  │ expression             │ startOfDay('UTC') - 1w          │
+└──────────────────┴───────────┴──────────────────┴────────────────────────┴─────────────────────────────────┘
 ```
 
 * **Check** (titled "Check Every Saved Query") starts the check. While it runs, the status line says what it is
@@ -110,6 +117,14 @@ A content tab, opened from **Administration > Saved Query Problems**, like Prope
 * **Open** opens the selected row's document in its editor, and is enabled when exactly one row with a document is
   selected; a double-click on a row does the same. The editor opens at the document, not at the part; the row's
   Part says where to look.
+* **Download** saves the list as it is filtered, every page of it, so that it can be shared out among the owners.
+  It is enabled when the list has rows.
+* **Rewrites made** is a list of its own, under the problems: each rewrite that has been made, at start-up, by the
+  command, at an import or from the screen, with when and by what, the document, the part, the old text and the new,
+  and the warning that it carries, if it has one. Its rows stay until an administrator clears them with **Clear**,
+  after a confirmation, so that a rewrite can be put back by hand.
+* The rows of enabled analytic rules, reports and processor filters are first, as those are what has stopped, or
+  runs unattended with another meaning.
 * Before any check has run, the list says "Not checked yet: Check looks at every saved query" in place of "No
   items", and "No problems found" when a check found none.
 * Why the last check or fix failed, if it did, is shown under the status line, in the error colour.

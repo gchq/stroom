@@ -20,11 +20,13 @@ import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.SearchResponse;
 import stroom.query.api.SearchTaskProgress;
+import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.util.io.StreamUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.ErrorMessage;
+import stroom.util.shared.Severity;
 import stroom.util.shared.UserRef;
 
 import com.esotericsoftware.kryo.KryoException;
@@ -197,7 +199,8 @@ public class ResultStore {
     }
 
     public List<ErrorMessage> getErrors() {
-        if (errors.isEmpty() && !coprocessors.getErrorConsumer().hasErrors()) {
+        final List<String> hints = compileHints();
+        if (errors.isEmpty() && !coprocessors.getErrorConsumer().hasErrors() && hints.isEmpty()) {
             return Collections.emptyList();
         }
 
@@ -213,8 +216,24 @@ public class ResultStore {
         }
         // Add any errors from the coprocessors
         err.addAll(coprocessors.getErrorConsumer().getErrorMessages());
+        // Add the hints that were given when the expressions of the search were compiled here, each once. Those of
+        // the other nodes of the search are the same hints, so they aren't sent.
+        for (final String hint : hints) {
+            final ErrorMessage warning = new ErrorMessage(Severity.WARNING, hint);
+            if (!err.contains(warning)) {
+                err.add(warning);
+            }
+        }
 
         return err;
+    }
+
+    // The hints that were given when the expressions of this search were compiled on this node.
+    private List<String> compileHints() {
+        final ExpressionContext expressionContext = coprocessors.getExpressionContext();
+        return expressionContext == null
+                ? Collections.emptyList()
+                : expressionContext.getHints().list();
     }
 
     public List<String> getHighlights() {

@@ -182,7 +182,9 @@ select windowStart() as Day, UserId, count() as Events
 - `advance` makes windows that overlap: `window EventTime by 1h advance 10m` starts a window of an hour every 10
   minutes, and each row is counted in every window that covers it. An advance is of the same kind as its size, as in
   `by P1W advance P1D`. `by P1D advance 1h` is refused: write `by 24h advance 1h`. For now, the size must be a whole
-  number of advances, and a row can be in at most 100 windows.
+  number of advances, and a row can be in at most 100 windows. A window then ends where a later window starts, the
+  one that is the size divided by the advance further on, so `windowEnd()` is a multiple of the advance too, every
+  row is in the same number of windows, and no moment is in none.
 - `offset` moves where windows start. Beside a duration size it is a duration: `by 1h offset 15m` starts each window
   at a quarter past the hour. Beside a period size it is a period, or a time on the clock of less than 24 hours:
   `by P1D offset 6h` runs each day from 06:00 to 06:00 on the local clock, `by P1M offset P14D` runs each month from
@@ -323,7 +325,8 @@ that is also a keyword, is written in `${…}`:
 select ${Event Time}, ${annotation:Status}, ${from}
 ```
 
-A name that looks like a period or an ISO 8601 duration, such as `P1D` or `PT1H`, is written so too: `${P1D}`.
+A name that looks like a period or an ISO 8601 duration, such as `P1D` or `PT1H`, is written so too: `${P1D}`. That
+is so whatever its case: a bare `p1d` or `pt1h` is refused, and a field of that name is written `${p1d}`.
 
 Quotes make a name only after `from`, `join`, `as` and `dictionary`. Anywhere else they make text, so
 `where 'UserId' = 'bob'` compares two pieces of text and is refused, and `UserId = bob` compares the field `UserId`
@@ -916,7 +919,8 @@ duration or a period, and is more than zero.
 `floorClock(x, size[, start][, zone])` and `ceilingClock()` count times on the local clock, the same every day:
 
 ```stroomql
-group by floorClock(EventTime, 8h, 6h)
+eval Shift = floorClock(EventTime, 8h, 6h)
+group by Shift
 ```
 
 gives shifts that start at 06:00, 14:00 and 22:00, and the night shift is 9 hours long on the night the clocks go
@@ -1205,8 +1209,8 @@ alone.
   java -jar stroom-app-all.jar stroomql config.yml --fix
   ```
 
-  `--check` lists what it finds and each fix it would make, and changes nothing. `--fix` makes the fixes and lists
-  them, with what is still found. Use it for content that is imported after the upgrade.
+  `--check` lists what it finds and each fix it would make, and changes nothing. It can be run before the upgrade,
+  against the old database, of 7.13 or later. `--fix` makes the fixes and lists them, with what is still found. Use it for content that is imported after the upgrade.
 - **System Info's `stroomql-checker`**, with `check=true`, lists what it finds and changes nothing.
 - **Administration > Saved Query Problems**, for administrators, lists what the last check found: a row for each
   part that can be fixed, each that doesn't read or would fail on every row (an error) and each that may mean
@@ -1232,11 +1236,12 @@ In the tables below a rewrite is silent unless it says that it is a warning.
 
 | Before | After |
 | --- | --- |
-| `a and b or c` | `(a and b) or c`, which is how it was read |
+| `a and b or c` | Not rewritten. It is read as it always was, `(a and b) or c`, and is listed as a warning that advises the brackets |
 | `x = null()`, `x == null()` | `x is null` |
 | `x != null()` | `x is not null` |
 | An old term of a number, ID, datetime, duration, boolean or IP address field, whose value reads as that type | A typed term of that value, where it finds the same rows |
-| A field with a name like a period, as `P1D` or `PT1H` | `${P1D}`, `${PT1H}` |
+| A field with a name like a period, in any case, as `P1D`, `PT1H` or `p1d` | `${P1D}`, `${PT1H}`, `${p1d}` |
+| A word with no quotes that was read as text, and is the name of a field: `where UserId = user5`, where there is a field `user5` | `where UserId = 'user5'`, so that it is still text |
 
 A column of a query that was named by its text, and whose text is rewritten, is given its old text as its name, so
 that the settings saved with the query still find it.
@@ -1264,7 +1269,8 @@ that the settings saved with the query still find it.
   as its zone, so its results don't change, and it never takes the zone of the user it runs as. Set a zone on its
   Settings tab to change it.
 - A zone in a column's Date Time format is rewritten in the same way. So is the zone of a user's preference, which is
-  logged and not listed.
+  logged and not listed. The date pattern of a user's preference is converted as any old pattern is, and logged; one
+  with no new form becomes the default, with a warning in the log.
 
 #### Functions
 
@@ -1436,7 +1442,7 @@ These aren't fixed, but a query that no longer reads is listed by the checker.
 
 | Was | Now |
 | --- | --- |
-| `where UserId = user5` compared with text | `user5` is a field: write `'user5'` |
+| `where UserId = user5` compared with text | `user5` is a field: write `'user5'`. The upgrade adds the quotes where there is a field `user5`; where there is none, the query doesn't read |
 | `select "Event Time"`, `where 'my.name' = 'x'` | Quotes make text: write `${Event Time}`, `${my.name}` |
 | A field named as a keyword, or with a symbol, as `annotation:Status` | Write `${annotation:Status}` |
 | `sort Name` | `sort by Name` |

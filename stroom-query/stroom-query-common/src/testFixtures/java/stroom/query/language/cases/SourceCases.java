@@ -101,6 +101,8 @@ public final class SourceCases {
     public static List<SourceRow> rows() {
         final List<SourceRow> rows = new ArrayList<>();
         for (final Case c : CaseTable.read(FILE)) {
+            // Every source is given its rows and its conditions in UTC.
+            c.requireNoZone();
             if (ROWS_HEADING.equals(c.heading())) {
                 final Map<String, Val> values = new LinkedHashMap<>();
                 for (final QueryField field : FIELDS) {
@@ -112,7 +114,8 @@ public final class SourceCases {
         return rows;
     }
 
-    /// Gets the cases, each with the tree that StroomQL makes of its `where`.
+    /// Gets the cases, each with the tree that StroomQL makes of its `where`. A case that is not due is not read,
+    /// as its rule may not be built, so it has no tree.
     ///
     /// @return The cases, in the order of the file.
     public static List<SourceCase> cases() {
@@ -123,8 +126,13 @@ public final class SourceCases {
                 MockSecurityContext.getInstance());
         final List<SourceCase> cases = new ArrayList<>();
         for (final Case c : CaseTable.read(FILE)) {
+            c.requireNoZone();
             if (!ROWS_HEADING.equals(c.heading())) {
-                cases.add(new SourceCase(c, expression(factory, c), expectedRows(c)));
+                // A case that is not due may be in a form that isn't read yet.
+                final ExpressionOperator expression = c.isDue()
+                        ? expression(factory, c)
+                        : null;
+                cases.add(new SourceCase(c, expression, expectedRows(c)));
             }
         }
         return cases;
@@ -264,7 +272,7 @@ public final class SourceCases {
     /// A case: a condition and the rows that it finds.
     ///
     /// @param c          The row of the table.
-    /// @param expression The tree that StroomQL makes of the condition.
+    /// @param expression The tree that StroomQL makes of the condition, or null if the case is not due.
     /// @param rows       The numbers of the rows that it finds.
     public record SourceCase(Case c, ExpressionOperator expression, Set<Integer> rows) {
 

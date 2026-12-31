@@ -102,7 +102,8 @@ class TestTextReader {
     }
 
     private static void test(final Case c) {
-        Assumptions.assumeThat(c.isDue()).as("Holds from stage %s", c.stage()).isTrue();
+        c.requireNoZone();
+        Assumptions.assumeThat(c.isDue()).as(c.due()).isTrue();
         final String[] type = c.get("Type").split(" ");
         final String text = c.get("Text");
         final Object value = switch (type[0]) {

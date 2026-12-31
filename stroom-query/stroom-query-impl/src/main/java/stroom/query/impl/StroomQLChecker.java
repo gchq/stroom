@@ -45,6 +45,7 @@ import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.ExpressionParser;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ParamFactory;
+import stroom.query.language.functions.ref.CompileHints;
 import stroom.security.api.SecurityContext;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
@@ -372,20 +373,23 @@ public class StroomQLChecker {
         if (NullSafe.isBlankString(query)) {
             return;
         }
+        // The hints that are given while the query is compiled: what is probably a mistake, though it still runs.
+        final CompileHints hints = new CompileHints();
         try {
             if (AndOrWithoutBrackets.usesParam(query)) {
                 // It reads by the grammar, as usesParam says, and the rest can only be read with the values of its
                 // parameters, which a dashboard or a query document gives when it is run.
                 LOGGER.debug("Only the grammar of a query that uses param() is checked");
             } else {
-                final SearchRequest request = read(query);
-                typeRefusals(request, fieldsOfDataSources)
+                final SearchRequest request = read(query, hints);
+                typeRefusals(request, fieldsOfDataSources, hints)
                         .forEach(refusal -> findings.add(Finding.error(content, refusal)));
             }
         } catch (final RuntimeException e) {
             findings.add(Finding.error(content, e.getMessage()));
             return;
         }
+        hints.list().forEach(hint -> findings.add(Finding.warning(content, hint)));
         AndOrWithoutBrackets.inQuery(query).forEach(warning -> findings.add(Finding.warning(content, warning)));
     }
 
@@ -393,7 +397,8 @@ public class StroomQLChecker {
     // fields, as a search compiles it. A column that is refused without the types too is left to the search, as it
     // may only compile with what the search gives it.
     private List<String> typeRefusals(final SearchRequest request,
-                                      final Map<DocRef, DataSourceFields> fieldsOfDataSources) {
+                                      final Map<DocRef, DataSourceFields> fieldsOfDataSources,
+                                      final CompileHints hints) {
         final List<String> refusals = new ArrayList<>();
         final DocRef dataSource = NullSafe.get(request, SearchRequest::getQuery, Query::getDataSource);
         if (dataSource == null) {
@@ -408,7 +413,7 @@ public class StroomQLChecker {
                 for (final Column column : NullSafe.list(NullSafe.get(table, TableSettings::getColumns))) {
                     final String expression = NullSafe.get(column, Column::getExpression);
                     if (!NullSafe.isBlankString(expression) && compiles(expression, Map.of())) {
-                        final String refusal = refusal(expression, types);
+                        final String refusal = refusal(expression, types, hints);
                         if (refusal != null) {
                             refusals.add("Column '" + column.getName() + "': " + refusal);
                         }
@@ -420,27 +425,45 @@ public class StroomQLChecker {
     }
 
     private static boolean compiles(final String expression, final Map<String, FieldType> types) {
-        return refusal(expression, types) == null;
+        // The hints are those of compiling with the types, so these are not kept.
+        return refusal(expression, types, new CompileHints()) == null;
     }
 
-    // Why an expression is refused when it is compiled with the given types of fields, or null if it isn't.
-    private static String refusal(final String expression, final Map<String, FieldType> types) {
+    // Why an expression is refused when it is compiled with the given types of fields, or null if it isn't. The
+    // hints of compiling it are given to the given hints.
+    private static String refusal(final String expression,
+                                  final Map<String, FieldType> types,
+                                  final CompileHints hints) {
         final FieldIndex fieldIndex = new FieldIndex();
         types.forEach(fieldIndex::setFieldType);
         try {
             new ExpressionParser(new ParamFactory(new HashMap<>()))
-                    .parse(new ExpressionContext(), fieldIndex, expression);
+                    .parse(contextWith(hints), fieldIndex, expression);
             return null;
         } catch (final ParseException | RuntimeException e) {
             return Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName());
         }
     }
 
+    // The context that an expression is compiled with here, which gives its hints to the given hints.
+    private static ExpressionContext contextWith(final CompileHints hints) {
+        return new ExpressionContext().copy().hints(hints).build();
+    }
+
     // Reads a query as a search does, with no parameters, so throws why it doesn't read.
     private SearchRequest read(final String query) {
+        return read(query, new CompileHints());
+    }
+
+    // Reads a query as a search does, with no parameters, so throws why it doesn't read. The hints of compiling it
+    // are given to the given hints.
+    private SearchRequest read(final String query, final CompileHints hints) {
         final SearchRequest sampleRequest = new SearchRequest(
                 null, null, Query.builder().build(), null, null, false, null);
-        final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);
+        final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest)
+                .copy()
+                .hints(hints)
+                .build();
         return searchRequestFactory.create(query, sampleRequest, expressionContext);
     }
 
@@ -477,13 +500,15 @@ public class StroomQLChecker {
                     .types()
                     .forEach(fieldIndex::setFieldType);
         }
+        final CompileHints hints = new CompileHints();
         try {
             new ExpressionParser(new ParamFactory(new HashMap<>()))
-                    .parse(new ExpressionContext(), fieldIndex, expression);
+                    .parse(contextWith(hints), fieldIndex, expression);
         } catch (final ParseException | RuntimeException e) {
             findings.add(Finding.error(content, e.getMessage()));
             return;
         }
+        hints.list().forEach(hint -> findings.add(Finding.warning(content, hint)));
         AndOrWithoutBrackets.inExpression(expression)
                 .forEach(warning -> findings.add(Finding.warning(content, warning)));
     }

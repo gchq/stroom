@@ -346,7 +346,7 @@ class TestLuceneMemoryIndex {
     }
 
     private static void testCase(final SourceCase sourceCase, final List<SourceRow> rows, final LuceneIndexField text) {
-        Assumptions.assumeThat(sourceCase.isDue()).as("Holds from stage %s", sourceCase.c().stage()).isTrue();
+        Assumptions.assumeThat(sourceCase.isDue()).as(sourceCase.c().due()).isTrue();
         // Has of an analysed field finds the words that its analyser makes, which for these rows are has's own
         // words only if it lowers case and splits at what isn't a letter, as hasFindsTheAnalysersWords shows.
         Assumptions.assumeThat(!usesHas(sourceCase.expression()) || splitsAsHasDoes(text))

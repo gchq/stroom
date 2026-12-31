@@ -118,7 +118,7 @@ class TestExpressionMapper {
     }
 
     private static void test(final SourceCase sourceCase) throws SQLException {
-        Assumptions.assumeThat(sourceCase.isDue()).as("Holds from stage %s", sourceCase.c().stage()).isTrue();
+        Assumptions.assumeThat(sourceCase.isDue()).as(sourceCase.c().due()).isTrue();
         final ExpressionMapper mapper = new ExpressionMapper(
                 new TermHandlerFactory(() -> null, () -> null, () -> null), null);
         mapper.map(SourceCases.FIELDS.get(0), NAME, value -> value);

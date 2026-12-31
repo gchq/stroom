@@ -25,6 +25,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.StringReader;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
@@ -147,7 +149,7 @@ class TestCaseTable {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"-1", "10", "two", ""})
+    @ValueSource(strings = {"-1", "26", "two", "", "Follow-up"})
     void stageThatIsNotOne(final String stage) {
         assertThatThrownBy(() -> read("| Expression | Stage |\n| --- | --- |\n| a | " + stage + " |\n"))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -171,13 +173,17 @@ class TestCaseTable {
 
     @Test
     void casesOfLaterStagesAreOnlyRunWhenAllAre() throws IOException {
-        final List<Case> cases = read("| Expression | Stage |\n| --- | --- |\n| a | 0 |\n| b | 9 |\n");
+        final List<Case> cases = read("| Expression | Stage |\n| --- | --- |\n| a | 0 |\n| b | "
+                                      + CaseTable.CURRENT_STAGE + " |\n| c | " + CaseTable.LAST_STAGE + " |\n");
         final String before = System.getProperty(CaseTable.RUN_ALL_PROPERTY);
         try {
             System.clearProperty(CaseTable.RUN_ALL_PROPERTY);
-            assertThat(cases).extracting(Case::isDue).containsExactly(true, CaseTable.CURRENT_STAGE == 9);
+            assertThat(cases)
+                    .extracting(Case::isDue)
+                    .containsExactly(true, true, CaseTable.CURRENT_STAGE == CaseTable.LAST_STAGE);
+            assertThat(cases.getLast().due()).isEqualTo("Holds from stage " + CaseTable.LAST_STAGE);
             System.setProperty(CaseTable.RUN_ALL_PROPERTY, "true");
-            assertThat(cases).extracting(Case::isDue).containsExactly(true, true);
+            assertThat(cases).extracting(Case::isDue).containsExactly(true, true, true);
         } finally {
             if (before == null) {
                 System.clearProperty(CaseTable.RUN_ALL_PROPERTY);
@@ -185,6 +191,81 @@ class TestCaseTable {
                 System.setProperty(CaseTable.RUN_ALL_PROPERTY, before);
             }
         }
+    }
+
+    // No stage of this plan builds the rule of such a case, so running every case doesn't run it.
+    @Test
+    void caseOfTheFollowUpIssueIsNeverRun() throws IOException {
+        final Case c = read("| Expression | Stage |\n| --- | --- |\n| a | follow-up |\n").getFirst();
+        final String before = System.getProperty(CaseTable.RUN_ALL_PROPERTY);
+        try {
+            System.clearProperty(CaseTable.RUN_ALL_PROPERTY);
+            assertThat(c.followUp()).isTrue();
+            assertThat(c.stage()).isGreaterThan(CaseTable.LAST_STAGE);
+            assertThat(c.isDue()).isFalse();
+            assertThat(c.due()).isEqualTo("Left to the follow-up issue");
+            System.setProperty(CaseTable.RUN_ALL_PROPERTY, "true");
+            assertThat(c.isDue()).isFalse();
+        } finally {
+            if (before == null) {
+                System.clearProperty(CaseTable.RUN_ALL_PROPERTY);
+            } else {
+                System.setProperty(CaseTable.RUN_ALL_PROPERTY, before);
+            }
+        }
+    }
+
+    @Test
+    void caseOfAStageIsNotOfTheFollowUpIssue() throws IOException {
+        final Case c = read("| Expression | Stage |\n| --- | --- |\n| a | 25 |\n").getFirst();
+        assertThat(c.followUp()).isFalse();
+        assertThat(c.stage()).isEqualTo(25);
+    }
+
+    @Test
+    void zoneOfACase() throws IOException {
+        final List<Case> cases = read("""
+                | Expression | Zone | Stage |
+                | --- | --- | --- |
+                | a | Europe/London | 0 |
+                | b | | 0 |
+                | c | `+05:30` | 0 |
+                """);
+        assertThat(cases)
+                .extracting(Case::zone)
+                .containsExactly(ZoneId.of("Europe/London"), ZoneOffset.UTC, ZoneOffset.ofHoursMinutes(5, 30));
+    }
+
+    @Test
+    void tableWithNoZoneIsInUtc() throws IOException {
+        final Case c = read("| Expression | Stage |\n| --- | --- |\n| a | 0 |\n").getFirst();
+        assertThat(c.zone()).isEqualTo(ZoneOffset.UTC);
+    }
+
+    // A runner that works every case out in UTC refuses a table that gives zones, and doesn't pass over them.
+    @Test
+    void runnerThatTakesNoZoneRefusesATableOfZones() throws IOException {
+        final Case withZones = read("| Expression | Zone | Stage |\n| --- | --- | --- |\n| a | | 0 |\n").getFirst();
+        assertThatThrownBy(withZones::requireNoZone)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("test.md:3: The cases of this table are run in UTC, so it can't have a column 'Zone'");
+        read("| Expression | Stage |\n| --- | --- |\n| a | 0 |\n").getFirst().requireNoZone();
+    }
+
+    @Test
+    void zoneThatIsNotOne() {
+        assertThatThrownBy(() -> read("| Expression | Zone | Stage |\n| --- | --- | --- |\n| a | Mars/Base | 0 |\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("test.md:3: The zone 'Mars/Base' is not a time zone");
+    }
+
+    // Each new table is read, so that a row that is not well made is found before its stage is built.
+    @ParameterizedTest
+    @ValueSource(strings = {"windows.md", "patterns.md", "upgrade.md"})
+    void tablesOfLaterStagesAreWellMade(final String fileName) {
+        assertThat(CaseTable.read(fileName))
+                .isNotEmpty()
+                .allSatisfy(c -> assertThat(c.stage()).as(c.where()).isGreaterThan(11));
     }
 
     private static List<Case> read(final String text) throws IOException {

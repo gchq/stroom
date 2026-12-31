@@ -66,6 +66,7 @@ import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.UserTimeZoneUtil;
+import stroom.query.language.functions.ref.CompileHints;
 import stroom.query.language.token.QueryHelpTokens;
 import stroom.query.shared.DownloadQueryResultsRequest;
 import stroom.query.shared.QueryColumnValuesRequest;
@@ -458,6 +459,11 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
 //    }
 
     private SearchRequest mapRequest(final QuerySearchRequest searchRequest) {
+        return mapRequest(searchRequest, new CompileHints());
+    }
+
+    // Compiles the query of a request, and gives the hints of compiling it to the given hints.
+    private SearchRequest mapRequest(final QuerySearchRequest searchRequest, final CompileHints hints) {
         final QueryKey queryKey = searchRequest.getQueryKey();
         final String query = searchRequest.getQuery();
         final QueryContext queryContext = searchRequest.getQueryContext();
@@ -483,7 +489,10 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
                 dateTimeSettings,
                 searchRequest.isIncremental(),
                 searchRequest.getTimeout());
-        final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);
+        final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest)
+                .copy()
+                .hints(hints)
+                .build();
         SearchRequest mappedRequest = searchRequestFactory.create(query, sampleRequest, expressionContext);
 
         // Mutate expression with selection expression.
@@ -533,6 +542,46 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
         return mappedRequest;
     }
 
+    /// Adds the hints that were given when a query was compiled to the messages of its search, as warnings. A hint
+    /// that the search already has among its messages, as one of an expression that the search compiled again, is
+    /// not added twice.
+    ///
+    /// @param response The response of the search, or null if there is none.
+    /// @param hints    The hints, in the order that they were given.
+    /// @return The response with the hints among its messages, which is the response itself if there is no hint to
+    ///         add.
+    static DashboardSearchResponse withHints(final DashboardSearchResponse response, final List<String> hints) {
+        if (response == null || hints.isEmpty()) {
+            return response;
+        }
+        final List<ErrorMessage> messages = new ArrayList<>(response.getErrorMessages());
+        final Set<String> warnings = messages.stream()
+                .filter(message -> Severity.WARNING.equals(message.getSeverity()))
+                .map(ErrorMessage::getMessage)
+                .collect(Collectors.toSet());
+        boolean added = false;
+        for (final String hint : hints) {
+            if (warnings.add(hint)) {
+                messages.add(new ErrorMessage(Severity.WARNING, hint));
+                added = true;
+            }
+        }
+        if (!added) {
+            return response;
+        }
+        return new DashboardSearchResponse(
+                response.getNode(),
+                response.getQueryKey(),
+                response.getHighlights(),
+                response.getErrors().isEmpty()
+                        ? null
+                        : response.getErrors(),
+                response.getTokenError(),
+                response.isComplete(),
+                response.getResults(),
+                messages);
+    }
+
     private DashboardSearchResponse processRequest(final QuerySearchRequest searchRequest) {
         LOGGER.trace(() -> "processRequest() " + searchRequest);
         DashboardSearchResponse result = null;
@@ -544,12 +593,16 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
 
         if (query != null) {
             try {
-                mappedRequest = mapRequest(searchRequest);
+                // The hints of compiling the query, which the search doesn't see, as it is given what is compiled.
+                final CompileHints hints = new CompileHints();
+                mappedRequest = mapRequest(searchRequest, hints);
                 LOGGER.debug("searchRequest:\n{}\nmappedRequest:\n{}", searchRequest, mappedRequest);
 
                 // Perform the search or update results.
                 final SearchResponse searchResponse = searchResponseCreatorManager.search(mappedRequest);
-                result = new SearchResponseMapper().mapResponse(nodeInfo.getThisNodeName(), searchResponse);
+                result = withHints(
+                        new SearchResponseMapper().mapResponse(nodeInfo.getThisNodeName(), searchResponse),
+                        hints.list());
 
                 if (queryKey == null) {
                     // If the query doesn't have a key then this is new.

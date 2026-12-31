@@ -1314,3 +1314,411 @@ Left for later, in no stage yet:
   (`Millis.cutOff()` in `ValSerdeUtil`, `GetState` and `CurrentDbStateFactory`), and its time keys come back as
   milliseconds. Plan B should take the value at the resolution of its key, nanoseconds included, and give it back as it
   was stored, rather than going through milliseconds. Noted 2026-11-27.
+
+
+## Stages 11 to 25: dates, datetimes, durations and periods
+
+Planned 2026-12-30, against commit `1a10b29be4`, after the rules of dates, datetimes, durations and periods were
+rewritten. Stages 0 to 10 built the forms that the rewrite replaced, and never shipped. These stages bring the code
+and the tables of cases to [the rules](types-and-comparisons.md) as they now are. The rules are the spec; where this
+plan and the rules differ, the rules win. Statements about the code are from reading it, and each is to be confirmed
+when its stage is planned in detail.
+
+Short paths: `F/` is `stroom-query-language/…/functions/`, `QL/` is `stroom-query-language/…/language/`, `G4/` its
+grammars, `C/` is `stroom-query-common/…/common/v2/`, `L/` is `stroom-query-common/…/language/`, `QA/` is
+`stroom-query-api/…/query/api/`, `QI/` is `stroom-query-impl/…/query/impl/`, `CC/` is
+`stroom-core-client/…/stroom/`, and `cases/` is the folder of the tables of cases.
+
+What shapes the work:
+
+- **Some of it is built.** Values hold nanoseconds, the range of a datetime and its storage match the rules, the
+  Meta `Duration`, the task manager's `Age` and SQL `TIME` are durations, `HoppingWindow` has no origin, both ends of
+  `within` are included, and a window with an advance ends at the start of a later window. Each gets a case row and
+  no stage.
+- **There was never an old grammar.** Before this branch, at `3d7f4ca611`, StroomQL was read by a hand-written
+  tokeniser, `StructureBuilder` and `ExpressionParser`. Today's grammar is the form of stages 0 to 10, so the fixes
+  that parse with it have never read old text as it was read. The upgrade needs the old reader itself (stage 21).
+- **Field types do not reach the compiler.** Constant text beside a named field of a time is read by that field's
+  type, which needs the types of fields when a query, a condition item and a tree are compiled. It is the largest
+  single prerequisite (stage 17).
+- **The test harness comes first.** Every case row is already due, a row that is not built breaks the tests of four
+  sources, and no test reads the user's guide (stage 11).
+
+What holds for every stage:
+
+- **Each stage is reviewed and committed on its own, with the whole test run passing.** A stage with lettered parts
+  (16a, 19a, 20a, 22a) is reviewed and committed part by part, on the same terms. The review is by an independent
+  reader of the diff, before the stage is reported as ready.
+- **The gate** is `./gradlew compile{,Test}Java`, checkstyle for main and test, and the whole test run for stages 12
+  to 22 and each of their parts, and for stage 25. A list of modules made by hand is not enough: 48 `build.gradle`
+  files name `stroom-query-language` or `stroom-query-common`. Stages 11, 23 and 24 run the tests of the modules
+  that they touch. The GWT compile is added where shared or client code changes. No second Gradle run is started in
+  the worktree while one is running.
+- **The branch is not run against real content until after stage 24.** From stage 12 to stage 22, saved content in
+  old forms does not compile, is not rewritten, and no fix is applied to it. From stage 22 to stage 24, an old
+  document that the start-up did not upgrade is still opened in its editor as it is.
+- **A case row carries the number of the stage that builds its rule.** A row of a rule of the follow-up issue has a
+  mark of its own and is never due in this change.
+- **Help and the changelog.** Each stage updates the `@FunctionDef` help of what it changes, and nothing else, and
+  each change that a user would see gets an entry by `./log_change.sh`. The rules, the user's guide and
+  `BREAKING_CHANGES.md` are already written, and a stage changes them only where a decision below says so.
+- **Two guard tests** are added in stage 12 and kept to the end. *What Stroom writes, Stroom reads*: every piece of
+  StroomQL held in main code (the presets of `TimeRanges`, the floor map's queries, the examples of `TermLiterals`,
+  `Structures` and the tooltips) compiles in the language as it is at that commit. *What a fix writes compiles*:
+  so does every rewrite that the checker can make.
+- **The fixes that exist** are switched off in stage 12 and return, on the old reader, in stages 21 and 22.
+
+The stages:
+
+11. **Groundwork, with no change of behaviour.**
+    - Scope: `CaseTable` takes stages to 25, a mark for rows of the follow-up issue and an optional `Zone` column;
+      `SourceCases` skips rows that are not due before it parses them; a channel for hints given at compile, carried
+      to the search's messages and to the checker; `TestUserGuideExamples`, which runs each fenced example of
+      `stroom_ql.md`, with a list of those not yet due.
+    - A test oracle of the old arithmetic, in test fixtures and on JDK types only: the window arithmetic and the
+      rounding to a unit and to a size as they were at `3d7f4ca611`, pinned by that commit's own expected values.
+      Nothing is copied into main code.
+    - Main files: `cases/CaseTable.java`, `SourceCases.java`; for the hints, new `F/ref/CompileHints`, carried by
+      `F/ExpressionContext` and read by `C/ResultStore`, `QI/QueryServiceImpl` and `QI/StroomQLChecker`, so that
+      `F/ExpressionParser` and `L/SearchRequestFactory` need no change of code; new fixtures
+      `…/language/old/oracle/*`.
+    - Case files: new tables `windows.md`, `patterns.md` and `upgrade.md` (saved text, rewritten text and its
+      outcome), with their runners, and all rows not due.
+    - Tests: `TestCaseTable`, the tests of the oracle, `TestUserGuideExamples`.
+    - Stays broken: nothing new.
+
+12. **Readers of text, literals, constructors, what Stroom writes; the old fixes switched off.** One stage, as a
+    literal can't go before what Stroom writes in its place is read again.
+    - Scope: `TextReader` is the one reader of each of the four types, and gives a reason. The lexer has the
+      duration token (whole numbers, lower case, largest unit first), the ISO period token, and tokens for the
+      shapes that are refused with a hint: bare dates and datetimes, `1M`, `1y`, `1H`, `1.5h`, `PT1H`. The ISO shape
+      is told whatever its case, so `p1d` is refused bare and a field of that name is written `${p1d}`. `date()`,
+      `datetime()`, `duration()` and `period()` are built, and `makeDate`, `makeDateTime` and `makePeriod` refused
+      with hints. Every writer of StroomQL writes the new forms. `1d` and `1w` become durations.
+    - One helper makes a date and a time of day in a zone an instant where the clocks skip or repeat. It is the
+      only such code; stages 15, 16 and 18 call it.
+    - Until stage 18 a `window` and a `within` take a period, mapped by unit onto today's arithmetic, or a duration
+      of hours or less. `1d` and `1w` are refused there, with `P1D` and `P1W` as hints, so that no test keeps the
+      local-day meaning under a spelling that stage 18 makes 24 hours.
+    - The time range presets with steps of days, weeks, months and years become `day() - P1D` and the like. Both
+      copies of `mode-stroom_query.js` take the new tokens; this change to the Ace folder is approved, and no other
+      file of it is touched.
+    - The fixes: `addBrackets`, `castMultiple`, `cast`, `readDuration` and the fix that took quotes off date terms
+      are deleted, and `a and b or c` moves to the warnings of `BREAKING_CHANGES.md`. `StroomQLTermTyping.type()`,
+      `keepName` and `compareWithNull` stay as code and are not applied. `fix()` changes nothing, the start-up
+      leaves its task due, and `--fix` and the screen's Fix say that the upgrade is not in this build. The check
+      still lists findings.
+    - Main files: `G4/StroomQLLexer.g4`, `StroomQLParser.g4`; `QL/types/TextReader`, `QL/token/TimeLiteral`;
+      `F/ExpressionBuilder`, `ValDate`, `ValDateTime`, `ValDuration`, `ValPeriod` and the four new functions;
+      `F/TimeWindows` (its reader of sizes), `L/JoinLineParser`, `L/ConditionReader`, `C/FieldParamLiterals`;
+      `QA/…/StroomQLLiterals`, `TermLiterals`, `StroomQLNames`, `TimeRanges`; `TextInputValidator`; the `QI/` fix
+      classes.
+    - Case files: `stroomql-lexer.md` (about 25 rows, and new ones), `reading.md` (about 50), the literal rows of
+      `expressions.md`, and the bare datetimes of `sources.md`.
+    - Tests: `TestStroomQLLexer`, `TestStroomQueryMode`, `TestTextReader`, `TestTimeLiteral`,
+      `TestStroomQLLiterals`, a test of the presets and of the clock helper, and the two guard tests. Every test
+      that writes a bare date or `1M` is rewritten by hand, and the window and join tests are converted to periods.
+      The tests of the deleted fixes go; `TestStroomQLChecker` shows that `fix()` changes nothing and
+      `TestStroomQLFixStartup` that the task stays due.
+    - Stays broken: saved content in old literals doesn't compile and isn't rewritten (stage 22). A period of days
+      is still compared with a duration (13). Windows count the old way (18). Stored text in forms that are now bad
+      reads as null with no count (19b).
+
+13. **The values: periods apart from durations, the range of a duration, storage.**
+    - Scope: every days-only path goes. A period has equality only; `min`, `max` and a sort refuse or place it by
+      the rules. A date is a datetime in a comparison only, and a date joined or grouped with a datetime is
+      refused, naming `date(x)`. `ValDuration` holds seconds and nanoseconds. The stored form and the JSON of a
+      duration are as decided below, written by one helper that `ValSerialiser` and Plan B's `ValSerdeUtil` share.
+      Default text is `0s`, the exact short form and ISO periods. `P1D` and `24h` are two group keys. A Lucene
+      duration beyond a `long` of nanoseconds is not stored, and is reported. The type numbers 14 to 19 are pinned.
+    - Main files: `F/ValDuration`, `ValPeriod`, `ValDurationUtil`, `ValComparators`, `Compare`, `SortOrder`,
+      `StaticTypes`, `OneType`, `GroupValues`, `Millis`, `CompactTime`, `ValSerialiser`, `Min`, `Max`,
+      `hll/UniqueValHasher`, `Type`; `C/ValHasher`, `GroupKeyPart`, `TypedFieldKeys`, the join keys;
+      `stroom-planb/…/ValSerdeUtil`.
+    - Case files: the rows of `expressions.md` that compare a period with a duration, and new rows for the range.
+    - Tests: `TestValDuration`, `TestValPeriod`, `TestValSerialiser`, `TestValSerdeUtil`, `TestCompactTime`,
+      `TestCompare`, `TestSortOrder`, `TestGroupValues`, `TestOneType`, `TestUniqueValHasher`, `TestTypedFieldKeys`,
+      `TestJoinKeys`; new tests that a whole-millisecond duration keeps its old 8 bytes, that the long form is
+      never written for a value that fits the short one, and that the hash is of the same bytes.
+    - Stays broken: arithmetic and rounding go by the old rules (15).
+
+14. **Zones.**
+    - Scope: one strict reader of a zone as an author writes it, and one wide reader for data. The context zone and
+      its order; Local with no zone of a browser is UTC, logged. An optional last argument is told apart by its
+      type, and a zone is refused where it can't apply. The `timezone '<zone>'` clause: grammar, compile, what
+      Stroom writes, completion and colouring. `timezone param('tz')` is worked out when the search starts; an
+      absent parameter leaves the clause out, and the search reports it. A rule or a report never takes a user's
+      zone, and its query run in its editor is in the zone that it would use. The context zone of a matcher that
+      outlives a search is UTC.
+    - Main files: `F/UserTimeZoneUtil`, `QueryZone`, `ExpressionContext`, `AbstractCalendarFunction`,
+      `AbstractRoundingFunction`; `G4/StroomQLParser.g4`; `L/SearchRequestFactory`; `QA/…/DateTimeSettings`;
+      `stroom-analytics/…/RuleTimeZones`, `AnalyticScheduleTimeZones`; `QI/Structures`; both
+      `mode-stroom_query.js`.
+    - Case files: rows of `expressions.md` with a `Zone`; a `timezone` table in `TestConditionReader`.
+    - Tests: `TestUserTimeZoneUtil`, `TestRuleTimeZones`, `TestAnalyticScheduleTimeZones`,
+      `TestSearchRequestFactory*`, `TestDateFunctionInputs`; a test that a rule and a report with no zone set run,
+      and write, in UTC, whatever the zone of the run-as user and of the server. A rule's zone is new on this
+      branch, so its absence is the whole record that a saved rule keeps UTC.
+    - Stays broken: saved zones in old spellings are refused (22). What a rule with a zone set writes is still in
+      UTC (20b).
+
+15. **Arithmetic, the time now, rounding.**
+    - Scope: `today()`, `startOfDay/Week/Month/Quarter/Year([x][, zone])`, `addPeriod()`; the rules of `+`, `-`,
+      `*` and `/` for the four types; one counting engine in nanoseconds, for a duration on the timeline and a
+      period on the local calendar, used by `floor()`, `ceiling()`, `round()` and, in stage 18, by windows;
+      `floorClock()`, `ceilingClock()`. Removed, each refused through one table of names and hints: the 21 unit
+      rounders, `floorTime`, `ceilingTime`, `roundTime`, the date points with no argument, and `ago()`.
+    - The presets, `TextInputValidator`'s date points, the messages of `TermLiterals`, the picker's help and the
+      help of `FieldType` take the new forms. The floor map's `floorTime(…)` becomes
+      `floor(EffectiveTime, parseDuration(param(…)))`, with a test that every bucket width it can send is read.
+      The sample dashboards are converted by hand.
+    - Main files: `F/DateArithmetic`, `Add`, `Subtract`, `Multiply`, `Divide`, `Negate`, `TimeRounder`,
+      `AbstractRoundingFunction`, `Floor`, `Ceiling`, `Round`, `Now`, `ExpressionBuilder`; the deleted rounders,
+      `Ago` and date points; `QA/…/TimeRanges`; `CC/floormap/…/FloorMapQueryBuilder`; the samples under
+      `stroom-core/src/test/resources/samples/`.
+    - Case files: `expressions.md`, with new rows for each rule of arithmetic and rounding, some in Europe/London
+      and in a zone of a half hour.
+    - Tests: `TestDateArithmetic`, `TestDayArithmetic`, `TestTimeRounder`, `TestAbstractRoundingFunction`,
+      `TestDateFunctionInputs`, the tests of the presets and the bucket widths; the tests of the unit rounders are
+      deleted and their cases moved to the table.
+    - Stays broken: windows count the old way (18). Saved content with old names is listed as errors.
+
+16. **Calendar functions, casts, tests of type (16a); patterns (16b).**
+    - 16a: the parts `year()` to `nanosecond()` and `weekYear()`, `timeOfDay()`, `atTime()`, `sinceEpoch()`,
+      `fromEpoch(d)`, `daysBetween()`, `periodBetween()`, `least()`, `greatest()`; casts of times refused, each
+      with the function to write; `typeOf()` gives `datetime`. Nothing is refused for its case, so `isDateTime()`
+      is `isDatetime()`. The floor map's `toEpoch(…, 'ms')` becomes `floor(sinceEpoch(EffectiveTime) / 1ms)`, with
+      a test that the text of its cell is bare digits, as the client reads it by `Long.parseLong`.
+    - 16b: the pattern engine of braces, in `stroom-query-api` and safe for GWT, so that the client can check a
+      pattern; `formatDate`, `formatDatetime`, `parseDate`, `parseDatetime`, `formatDuration` with styles,
+      `formatPeriod`, `parseDuration`, `parsePeriod`; the reference for a missing year. The ISO functions go.
+    - Main files: the part functions, `F/DatePart`, `DateDiff`, `DateTimeDiff`, `ToEpoch`, `FromEpoch`,
+      `PeriodBetween`, `TimeOfDay`, `Casts`, `ToDate`, `ToDateTime`, `ToDuration`, `ToPeriod`, `TypeOf`,
+      `StaticTypes`, `ArgTypes`; `FormatDate`, `ParseDate`, `FormatDuration`, `FormatPeriod`, `ParseDuration`,
+      `ParsePeriod`, `FormatterCache`; `QA/…/DurationPattern` and the new pattern classes.
+    - Case files: `expressions.md`; `patterns.md` (pattern, value, text, and whether it reads back).
+    - Tests: the tests of each function above, `TestCasts`, `TestDurationPattern`, `TestFormatterCache`, and the
+      test of the floor map's cell.
+    - Stays broken: column formats and preferences hold Java patterns (20b, 20d, 22c).
+
+17. **Field types at compile, constant text by type, no date term.**
+    - Scope: field types are given to the compile of a query, a condition item and a tree. One step reads constant
+      text, and a parameter, by the type of the named field or column, for `=`, order, `between`, `in` and `case`.
+      A field that is not known at compile is `any`: text beside it stays text, and the comparison is an error for
+      the row. `DateExpressionParser` and the date-term entry of the grammar go: a term's value is constant text
+      read by its type, or a constant expression, to the nanosecond. A bare number is refused for a datetime and a
+      duration. A matcher that outlives a search works `today()`, `now()` and `startOf…()` out again when it is
+      used.
+    - Main files: `L/SearchRequestFactory`, `ConditionReader`; `C/ConditionEvaluator`, `DataSourceFieldTypes`,
+      `DateExpressionParser` (removed), `DateTermResolver`, `TypedFieldKeys`, `ExpressionPredicateFactory`,
+      `WhereCheck`; `ExpressionMatcher`; `LuceneMemoryIndex`; `MetaTermValues`; `QI/StroomQLTermTyping`. What is
+      left of `StroomQLFixes` goes or moves with the date term.
+    - Case files: `expressions.md` (its runner needs fields); `sources.md` gains Date and Duration fields, typed
+      and untyped terms, and a field of no declared type.
+    - Tests: `TestDateExpressionParser` (replaced), `TestDateTermResolver`, `TestExpressionPredicateFactory`,
+      `TestExpressionMatcher`, `TestConditionReader`, `TestMetaTermValues`, `TestTypedFieldKeys`,
+      `TestStroomQLTermTyping`.
+    - Stays broken: index queries cut a finer constant to the millisecond, and `date(Time) = date('…')` is not
+      narrowed by a source (19b). Saved terms with a bare number of milliseconds are refused (22).
+
+18. **`window` and `within`.**
+    - Scope: size, advance and offset are typed constants or constant expressions, so `1d` and `1w` are taken
+      again, as 24 and 168 hours. `HoppingWindow` holds them as written, and `TimeWindows` is on the engine of
+      stage 15. The rules of an offset and an advance; starts where the clocks change are instants. With an
+      advance, a window ends at the start of the window that is size ÷ advance later, as now. `within` is typed
+      and positive, steps a period by `addPeriod()` in the context zone, and checks a date anchor.
+    - Keys are unchanged for every window that could be saved before; only a duration with a part of a
+      millisecond takes a new key of seconds and nanoseconds.
+    - Main files: `G4/StroomQLParser.g4`; `L/SearchRequestFactory`, `JoinLineParser`; `F/TimeWindows`,
+      `AbstractWindowFunction`, `WindowStart`, `WindowEnd`, `WindowKey`, `Lag`, `Lead`; `QA/…/HoppingWindow`;
+      `C/WindowedJoin`, `LmdbDataStore`, `StoredValueKeyFactoryImpl`; `QI/Structures`.
+    - Case files: `windows.md`: size, advance, offset, zone and a time give a start, an end and a key; refusals
+      with their messages.
+    - Tests: `TestTimeWindows`, `TestSearchRequestFactoryWindow`, `TestLag`, `TestWindowFunctions`,
+      `TestWindowedJoin`, `TestSearchRequestFactoryJoin`, the table builder tests of `stroom-app`; a new test that
+      the keys of whole-millisecond windows are those of the oracle.
+    - Stays broken: saved windows are not rewritten (22b).
+
+19. **Totals and text functions (19a); data sources (19b).**
+    - 19a: `stDev()` and `variance()` of a sample, `stDevP()` and `varianceP()` of a population, null with no
+      values; of times the deviation is a duration and the variance refused. Exact state for `average` and `stDev`
+      of times, with old state carried on. `average()` of dates is a date; `sum()` refuses dates and datetimes;
+      `min()` and `max()` go by the order of a sort. The text functions, `concat`, `joining`, `distinct`, `top`,
+      `bottom`, `+` and `toString` refuse the four types, with the `format…()` hints.
+    - 19a files and tests: `F/Statistics`, `StDev`, `Variance`, new `StDevP`, `VarianceP`, `Sum`, `Average`, `Min`,
+      `Max`, `ArgTypes`, `Concat`, `Joining`, `Distinct`, `Top`, `Bottom`; `TestExpressionParserAggregates`,
+      `TestArgTypes`, `TestSum`, `TestMin`, `TestMax`, new `TestStDevP`, `TestVarianceP`, and a test that state
+      stored before is read and carried on.
+    - 19b: one builder of bounds from a value and the precision of its store, for Lucene, lucene553, Elasticsearch,
+      Solr, SQL and the plan, with the warning of a constant of `=` or `in` finer than its store.
+      `date(Field) = constant` on a datetime field is narrowed by the source to that day's range. Stored text is
+      read by the one reader, in the source's declared zone or UTC, with bad text null, counted and warned of.
+      `FieldType` gets a name in configuration apart from the name that is shown.
+    - 19b files and tests: `C/IndexSearchPlan`, `TypedFieldKeys`; the four `SearchExpressionQueryBuilder`s;
+      `MetaTermValues`; `FieldValueExtractor`, `IndexFieldUtil`, `SolrIndexingFilter`, `SqlTypeMapper`,
+      `AthenaTypeMapper`; `QA/datasource/FieldType`, `QueryField`; the Data Connection document; the builders'
+      tests, `TestIndexSearchPlan`, `TestFieldType` (with a pinned list of names), `TestSqlTypeMapper`.
+    - Case files: `sources.md` (parts of a millisecond, `date(Time) =`, stored text with no offset, bad stored
+      text); `expressions.md` gains rows of totals.
+    - Stays broken: column filters, formats and downloads (20).
+
+20. **Column filters, ticks, formats, display, downloads.**
+    - 20a: the box's reader takes constant text of the column's type, and relative times. A datetime typed with
+      equals covers the span typed, and `in` and `between` take spans. No number is a time. Ticks stay text.
+      Files: `C/ColumnConditions`, `RowValueFilter`, `QL/filter/FilterReader`, `G4/Filter*.g4`. Cases: `filters.md`
+      and a new table of column filters.
+    - 20b: the column's type goes from the compiler to formatters, filters, the flat result and the client. The
+      default form of each type is in the context zone, with its offset. The Date Time format is on the brace
+      engine, the Duration format has five styles, and the Number format never reads a time. A rule or a report
+      writes datetimes in its own zone. Files: `C/format/*`, `FlatResultCreator`, `FlatResult`, the format
+      settings of `QA/`, `DetectionConsumerProxy`, `ReportExecutor`.
+    - 20c: typed cells of Excel, and a download as shown or of values. Files: `ExcelTarget`, `SearchResultWriter`,
+      `DownloadSearchResultsController`.
+    - 20d: the client's `DateTimeFormatter`, the column format editor and the time preferences read, check and
+      save brace patterns, so that nothing saves a Java pattern once the upgrade has converted them. Files:
+      `CC/query/client/result/component/ColumnFormat*`, `CC/preferences/client/…`, and their stories.
+    - Tests: `TestColumnConditions`, `TestRowValueFilter`, `TestFilterReader`, `TestDurationFormatter`,
+      `TestNumberFormatter`, `TestFlatResultCreator`, `TestExcelTarget`, tests of a detection's values and a
+      report's file name in a zone and with none, and the stories of 20d with screenshots before and after.
+    - Stays broken: a saved tick whose shown text changed, and a saved Java pattern, which is shown by the default
+      form, until stage 22c.
+
+21. **The upgrade's frame, and the old reader.**
+    - Scope: the stamp of the language's version, set on create, on a fix and at an import's own save, and read by
+      the checker so that nothing new is rewritten. The converted samples and fixtures are stamped, and a test
+      fails for a sample that holds a query and has no stamp. The old copies of the samples are taken from
+      `3d7f4ca611` into test resources, unstamped, as the corpus of stage 22.
+    - The old reader is copied from `3d7f4ca611` into `stroom.query.language.old`: the tokeniser,
+      `StructureBuilder`, the token classes, and the precedence, sign and equality half of the old
+      `ExpressionParser`, changed only to give plain nodes. With it are a table of the old names of functions and
+      the old static type of each, and the old readers of constants. The package imports nothing of `functions/`
+      or of today's tokens, which a test enforces.
+    - A writer of rewrites that works on the tree, so that one rewrite can be inside another. A fix that carries
+      its outcome; the records of what each fix replaced; kept rows; dismissals; the start-up result kept and
+      audited. New Flyway migrations for `stroom-docstore`, with its jOOQ code, and the fix task queued again.
+    - The server's half of "an old document that is opened in its editor is upgraded first". The start-up fix
+      stays off behind one switch until stage 22d, as a stamp set early would hide a document from later rewrites.
+    - Main files: new `QL/old/*`; `QI/StroomQLChecker`, `StroomQLTextFixes`, `StroomQLFixStartup`,
+      `SavedQueryProblemsService`; the content providers; the document classes that take the stamp;
+      `stroom-docstore` (`UpgradeTasks`, `SavedQueryCheckStore`, migrations); `StroomQLCommand`;
+      `SAVED_QUERY_PROBLEMS_DESIGN.md`.
+    - Case files: `upgrade.md`, with rows that pin how old text was read, and not yet their rewrites.
+    - Tests: the old reader's own tests from `3d7f4ca611`; the test of its imports; the checker's and the
+      service's tests; tests of the stamp on each kind of document, of upgrade on open, and of what a stamp-only
+      save writes.
+    - Stays broken: no rewrite is made, so old content is listed as errors.
+
+22. **The rewrites**, in four commits. Each has rows in `upgrade.md`, and a test that evaluates the old text by the
+    old meaning and the new text by the new language, over many values and zones, and requires the same result
+    wherever the rule says exact.
+    - 22a, StroomQL and expressions: literals and old date text; names, date points and steps; `now() - 1M` to
+      `addPeriod()`; `Z` by the kind of source; zones; rounding to a unit and to a size; numbers as times; Java
+      patterns in functions; `stDev` to `stDevP`; `typeOf`. A field name of the ISO shape is written `${…}`. An
+      unquoted word that was text and is now a field's name is put in quotes. `true`, `.5`, `5` and `'a\nb'` are
+      not rewritten and not listed, and the writer changes only the text that it rewrites.
+    - 22b, windows, `within`, time ranges and trees, with the typing of terms. The window arithmetic is tested
+      against the oracle for every size, advance and offset up to a bound. No store's keys change, which a test
+      proves.
+    - 22c, columns, dashboards and preferences: filter boxes, ticks (rewritten to the new shown text, always with
+      a warning), include and exclude, formats, conditional formatting, parameters and inputs, and a user's zone
+      and date pattern.
+    - 22d, the other rewrites and findings: `like`, `contains_cs`, Number places, casts of text fields,
+      millisecond columns, `null()`; `keepName` and `compareWithNull` on the old reader; rules listed for old state
+      of totals; the log of API requests that send an old term or a refused query. The start-up fix is switched on
+      in this commit.
+    - Main files: `QI/StroomQLTextFixes` and new classes of rewrites beside it, `StroomQLChecker`,
+      `StroomQLFixStartup`, the content providers; `QL/old/*` is read only.
+    - Tests: the above, the guard test that every rewrite compiles, a corpus test that upgrades each old sample,
+      compiles it and lists its outcome in a file that is reviewed, a test that the stamped samples are offered no
+      rewrite, and a test of the log of API requests.
+    - Stays broken: nothing of the language. The editors do not yet upgrade an old document that they open, so the
+      branch is still not run against real content.
+
+23. **`--check` on a database that has not been migrated.**
+    - Scope: `stroomql <config> --check` opens the databases by plain JDBC, read-only, injects no connection
+      provider and no DAO, runs no migration and writes nothing. It reads the migration history module by module,
+      and refuses a database older than 7.13, with the reason. A second read path feeds the same checker:
+      documents in the one layout of 7.13 (`doc` with `doc_data`, deleted ones left out), processor filters, and
+      the fields of Lucene indexes from `index_field`. What can't be read unmigrated, as the fields of
+      Elasticsearch, is listed as not read. `--fix` is refused until the database has been migrated.
+    - Main files: `stroom-app/…/StroomQLCommand`, `AbstractStroomAppCommand`, new classes for the JDBC reads,
+      `QI/StroomQLChecker`.
+    - Tests: a database test on the schema of 7.13 that asserts the findings, that no history and no row has
+      changed; tests of the refusal of an older database, of `--fix` refused, and of "not read".
+    - Stays broken: nothing.
+
+24. **The user interface.** `stroom-gwt/UI-GUIDE.md` is read first.
+    - Scope: Saved Query Problems gets the standard quick filter, owner and severity, Dismiss and put back, the
+      download and the list of rewrites made. Each editor of a document that holds a query calls the upgrade of
+      stage 21 before it shows an old document, and says what was rewritten. Term editor inputs and messages, the
+      time range picker, the conditional formatting editor with typed values, the choice of download, text input
+      validation and tooltips.
+    - Main files: `CC/query/client/component/SavedQueryProblems*`, `TermEditor`, `TimeRangePicker`,
+      `ColumnFilterEditor*`, `ConditionalFormattingRulesController`, the editors' controllers, and their stories.
+    - Tests: `TestSavedQueryProblemRows`; a test for each editor that an old document is upgraded before it is
+      shown; the stories, with screenshots before and after.
+    - Stays broken: nothing. After this stage, and not before, the branch can be run against real content.
+
+25. **Help, the guide, the final sweep.**
+    - Scope: every `@FunctionDef`, `Structures`, the help of `FieldType` and each message of this change's rules is
+      checked against the rules. Every case row is due but those marked for the follow-up, and the guide test's
+      list holds only examples of follow-up rules. `TestDateFunctionInputs` is rewritten; swagger and
+      `expected.yaml` are regenerated where the API or the configuration changed; `BREAKING_CHANGES.md` is checked
+      against the decisions; the pages of the Stroom docs site for the renamed functions are listed for a person.
+    - Tests: checkstyle for main and test, and the whole test run.
+    - Stays broken: the rules of the follow-up issue, by design.
+
+Decided, 2026-12-30:
+
+- **Names ignore case**, so `isDateTime()` and `parseDateTime()` are taken; Stroom writes the lower-case `t`.
+- **The ISO shape is told whatever its case.** `p1d` and `pt1h` are refused bare, and such a field is `${p1d}`.
+- **`a and b or c` is a warning with no rewrite.**
+- **The old reader** is copied in stage 21, not kept frozen from stage 11; the old arithmetic is a test oracle.
+- **A stored duration** keeps its 8 bytes of milliseconds where it is whole milliseconds that fit; otherwise it is
+  a marker, 8 bytes of whole seconds and 4 of nanoseconds. Its JSON is `{milliseconds}`, or `{seconds, nanos}`.
+- **The stamp** is an integer `queryLanguageVersion`, absent meaning old, on an interface of the six kinds of
+  document that hold a query and on a processor filter's `QueryData`. `AbstractDoc` is not changed.
+- **A save that only sets the stamp** uses the store's normal write: it is audited, its update user is the
+  upgrade's and its update time is now. No new path is added to the store.
+- **An unquoted word that the old reader read as text**, and that the new one would read as a field, is put in
+  quotes in stage 22a, for that case only: not `true`, `.5`, `5` or `'a\nb'`.
+- **Window keys are kept.** A period of days or weeks is keyed by the wall-clock milliseconds of its local start,
+  months by months since 1970, a duration by epoch milliseconds where it is whole milliseconds. Rules ran in UTC
+  and keep UTC, so no saved store's keys change, and nothing is written to a rule to record UTC.
+- **State of `average` and `stDev` of times** is new under a new marker; old state is read and carried on.
+- **No late typing.** A field not known at compile is `any`, and constant text beside it stays text.
+- **An absent `timezone param()`** leaves the clause out; only a bad value refuses the search.
+- **A declared zone of stored text** is a property of a Data Connection only; every other store is UTC.
+- **Ticks are text.** No copy of the old `toString()` is kept at run time.
+- **A column's type** is set on the compiled column by the compiler; nothing guesses from the first value.
+- **Field types have a name in configuration**, fixed for good, apart from the name that is shown.
+- **A store's precision** is an optional property of `QueryField`.
+- **Epoch-millisecond text** in a datetime field of an extraction is not read.
+- **Old names are removed at once** in stages 15 and 16, with tests and samples converted by hand.
+- **Excel**: a negative duration, one of 2,958,466 days or more, and a date before 1 March 1900 are cells of text.
+- **The unmigrated `--check`** is a stage of its own, for a database of 7.13 or later.
+- **A user's preference** is converted at the upgrade and logged; it has no row on the screen.
+- **Databases that ran this branch's earlier fixes** have no path, as the branch has not shipped; the fix task is
+  queued again by a new migration.
+
+Moved to a follow-up issue, which a person raises. About 90 rules that are not of times were decided on 2026-12-21
+and 2026-12-22 and are not in the code. Nothing in stages 11 to 25 builds them, writes their help, or makes their
+case rows due.
+
+- **Grammars and parameters**: `order by`, clause order, several names in `eval`, contextual keywords, backtick
+  names, `limit … offset`, the messages for foreign words, absent parameters other than `timezone param()`, and
+  rule and report parameters with no default.
+- **Comparisons, functions, lists and JSON**: conditions as booleans, one case folding, `is true`, `inSubnet()`,
+  `case()` of conditions, `bin()` of a number, `count(x)`, lengths in code points, a list against one value,
+  `between` on a list, `split`, `joinList`, `makeList`, `makeSet`, JSON comparison (with JSON beside a time),
+  `jsonValue()` and `jsonQuery()`, `percentile()` and `median()`.
+- **Data sources**: many-valued fields, JSON fields in a `where`, the query's info by part of the `where`, `has` on
+  Elasticsearch and Solr, receipt rules for older proxies, and Data Connection push-down.
+- **Filters and sorts**: `<>`, wildcards in a plain term, the note under the box, the last good result, errors
+  grouped by message, the column types of a bracketed query, sort messages, and Ignore Case in the sort menu.
+- **`sources.md` against Elasticsearch and Solr**, if a test can hold them.
+
+Kept in this change, though they are among the other rules, as they are tied to times: the channel of compile
+warnings (11); a parameter read by its field's type (17); `stDev()` of a sample with `stDevP()` and `varianceP()`,
+and `min()` and `max()` by the order of a sort (19a); bounds finer than a store (19b); a datetime typed with equals
+as a span (20a); all of display and formatting (20); and the checker and the upgrade (21 to 23).

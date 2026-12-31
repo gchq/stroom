@@ -1732,7 +1732,7 @@ class TestExpressionPredicateFactory {
     }
 
     private static void testCase(final SourceCase sourceCase, final List<SourceRow> rows) {
-        Assumptions.assumeThat(sourceCase.isDue()).as("Holds from stage %s", sourceCase.c().stage()).isTrue();
+        Assumptions.assumeThat(sourceCase.isDue()).as(sourceCase.c().due()).isTrue();
         final Predicate<Values> predicate = new ExpressionPredicateFactory()
                 .createOptional(sourceCase.expression(), valueFunctionFactories(), SourceCases.dateTimeSettings())
                 .orElse(values -> true);

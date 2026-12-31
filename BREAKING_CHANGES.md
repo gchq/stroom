@@ -185,7 +185,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 * StroomQL queries are read by the grammar of StroomQL, the whole of each clause:
   * In a condition of `where`, `filter` or `having`, a word or `${…}` on the right is a name, not text, so
     `UserId = user5` compares the field with the field `user5`, where it was text. Text is written in quotes, as
-    `UserId = 'user5'`. In `filter` and `having` the name is the column of that name.
+    `UserId = 'user5'`. In `filter` and `having` the name is the column of that name. The upgrade puts a saved word
+    in quotes, silently, where it was read as text and there is a field of that name, so that it stays text. Where
+    there is no such field the query no longer reads, and is listed as an error.
   * Quotes make a name only after `from`, `join`, `as` and `dictionary`. Elsewhere quotes make text, so
     `where 'my.name' = 'x'`, the same in `filter` and `having`, `select "Event Time"`,
     `select "annotation:Status" as Status` and `eval "Total Bytes" = sum(Bytes)` are refused. Write `${my.name}`,
@@ -321,7 +323,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
     added to a datetime, as in `Time + P1M`, steps the calendar of the context time zone, and is
     `addPeriod(Time, P1M)`, which can name another zone.
   * `PT1H` with no quotes is refused, with the advice to write `1h`, and a field whose name has the shape of a period
-    or of an ISO duration, such as `P1D`, is written `${P1D}`.
+    or of an ISO duration, such as `P1D`, is written `${P1D}`. The shape is told whatever its case, so `p1d` and
+    `pt1h` are refused bare too, and such a field is written `${p1d}`.
   * Text that `parseDuration()` reads follows the same rules, so `1.5h`, `5 m`, with a space, and ISO text with days,
     as `P1D`, which were read, are errors for the row. ISO text is read to the nanosecond, where it was cut to the
     millisecond, so `PT0.0005S` is `500us`, where it was nothing.
@@ -602,7 +605,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   `'America/Denver'` and `'America/Los_Angeles'`, with a warning that results differ for datetimes before 1967.
   `'Factory'`, a name that the tz database doesn't have, and an offset with seconds, as `'+01:00:15'`, are listed as
   errors. The zone of a user's preferences has no row on the Saved Query Problems screen, so it is changed at the
-  upgrade and the change is logged.
+  upgrade and the change is logged. The date pattern of a user's preferences is converted in the same way, as any old
+  pattern is, and one that has no new form becomes the default, with a warning in the log.
 
   **Review the zones that API clients send**, and the rules, reports and column formats whose zone the upgrade lists.
 
@@ -701,7 +705,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   processing user, while the other nodes wait; if anything couldn't be read or saved, such as an index whose data
   source was down, it is tried again at the next start. An administrator can run it at any time, without starting the
   application, with the new `stroomql` command: `stroomql <config file> --check` lists what is found and each rewrite
-  that would be made, and `--fix` makes them. Each document carries the version of the language that it is written in,
+  that would be made, and `--fix` makes them. `--check` can be run before the upgrade, against the old database, of
+  7.13 or later. Each document carries the version of the language that it is written in,
   so a document is upgraded once, and one written in this version never is: a document with no version, or one
   imported from an older Stroom, is taken as old. Each rewrite is logged with the document, where in it, the old text
   and the new, so that it can be put back by hand. Each saved use has one of three outcomes, which the entries above
@@ -713,9 +718,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
     numbers, as `EventTime + 1000` to `sinceEpoch(EventTime) / 1ms + 1000`; of datetimes with no quotes to
     `datetime('…')`; of `Z` added to text with no offset on a source that read it in UTC; of steps of months and years
     to `addPeriod()`; and of the sizes of windows to periods. Of the rest:
-    * `a and b or c` is given the brackets that say how it was read, `(a and b) or c`;
     * `x = null()` becomes `x is null`, and `x != null()` becomes `x is not null`, other than in `where`, `having` and
       `filter`, where they were refused;
+    * a word with no quotes that was read as text, and is the name of a field, is put in quotes, as
+      `where UserId = user5` becomes `where UserId = 'user5'` where there is a field `user5`, so it is still text;
     * an old term of a number, ID, datetime, duration, boolean or IP address field, whose value reads as that type, is
       typed, where the typed term finds the same rows; on an index, only where the index searches the typed term
       exactly.
@@ -728,6 +734,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
     `floorTime(x, 'PT7M')`, and a number of milliseconds in a `where` term of a datetime field. Anything saved that no
     rule covers is listed too, as an error if it won't pass the check and as a warning otherwise, so nothing is left
     with no outcome.
+  * **Listed as a warning**, with no rewrite: `a and b or c` is not given brackets. It reads as it always did,
+    `(a and b) or c`, and the warning advises writing the brackets.
 
   Errors and warnings are listed on the new Saved Query Problems screen, on the Administration menu, for
   administrators, as well as by the command and by System Info's `stroomql-checker`. Content imported after the

@@ -39,6 +39,7 @@ import stroom.query.impl.StroomQLChecker.Report;
 import stroom.query.impl.StroomQLChecker.Severity;
 import stroom.query.language.DataSourceResolver;
 import stroom.query.language.SearchRequestFactory;
+import stroom.query.language.functions.ExpressionContext;
 import stroom.query.shared.QueryDoc;
 import stroom.security.api.SecurityContext;
 import stroom.task.api.TaskTerminatedException;
@@ -97,6 +98,29 @@ class TestStroomQLChecker {
         assertThat(findings).extracting(Finding::severity).containsExactly(Severity.WARNING);
         assertThat(findings.getFirst().message())
                 .contains("(UserId = 'a' and UserId = 'b') or UserId = 'c'");
+    }
+
+    /// A hint that is given while a query is compiled is listed as a warning, as the query still runs.
+    @Test
+    void testHintsOfCompilingAQuery() {
+        final SearchRequestFactory searchRequestFactory = Mockito.mock(SearchRequestFactory.class);
+        Mockito.when(searchRequestFactory.create(Mockito.anyString(), Mockito.any(), Mockito.any()))
+                .thenAnswer(invocation -> {
+                    final ExpressionContext expressionContext = invocation.getArgument(2);
+                    expressionContext.getHints().add("One hint");
+                    expressionContext.getHints().add("Another hint");
+                    return invocation.getArgument(1);
+                });
+        final StroomQLChecker checker = new StroomQLChecker(Set.of(), searchRequestFactory,
+                new ExpressionContextFactory(), () -> null, () -> null, QUERY_STORE,
+                Mockito.mock(SecurityContext.class));
+        final List<Finding> findings = new ArrayList<>();
+
+        checker.check(SavedQueryContent.query(DOC, "query", "from Events select UserId"), new HashMap<>(), findings);
+
+        assertThat(findings).containsExactly(
+                new Finding(DOC, "query", Severity.WARNING, "One hint"),
+                new Finding(DOC, "query", Severity.WARNING, "Another hint"));
     }
 
     /// A blank query is not checked.

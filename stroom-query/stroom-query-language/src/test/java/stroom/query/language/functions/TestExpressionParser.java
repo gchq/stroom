@@ -40,6 +40,8 @@ import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -2271,8 +2273,8 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                 .hasMessageContaining("dateTimeSettings not set");
     }
 
-    /// Runs the table of cases of expressions, `expressions.md`. Each is worked out with no rows, in UTC, on
-    /// 2024-07-01 at 12:00.
+    /// Runs the table of cases of expressions, `expressions.md`. Each is worked out with no rows, on 2024-07-01 at
+    /// 12:00, in UTC unless its table has a column of zones and it names one.
     ///
     /// @return A test for each case.
     @TestFactory
@@ -2283,14 +2285,14 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     }
 
     private static void testCase(final Case c) {
-        Assumptions.assumeThat(c.isDue()).as("Holds from stage %s", c.stage()).isTrue();
+        Assumptions.assumeThat(c.isDue()).as(c.due()).isTrue();
         final String expression = c.get("Expression");
         final String gives = c.get("Gives");
         final String type = c.get("Type");
 
         final Val val;
         try {
-            val = evaluateCase(expression);
+            val = evaluateCase(expression, c.zone());
         } catch (final ParseException | TokenException e) {
             assertThat(CASE_REFUSED).as("%s: %s is refused: %s", c.where(), expression, e.getMessage()).isEqualTo(type);
             assertThat(e.getMessage()).as(c.where()).contains(gives);
@@ -2308,13 +2310,25 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         }
     }
 
-    private static Val evaluateCase(final String expression) throws ParseException {
+    private static Val evaluateCase(final String expression, final ZoneId zone) throws ParseException {
         final ExpressionParser parser = new ExpressionParser(new ParamFactory(new HashMap<>()));
-        final Expression exp = parser.parse(CASE_CONTEXT, new FieldIndex(), expression);
+        final Expression exp = parser.parse(caseContext(zone), new FieldIndex(), expression);
         final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
         exp.addValueReferences(valueReferenceIndex);
         final StoredValues storedValues = valueReferenceIndex.createStoredValues();
         return exp.createGenerator().eval(storedValues, null);
+    }
+
+    // The context of a case, which is that of UTC but for its zone.
+    private static ExpressionContext caseContext(final ZoneId zone) {
+        if (ZoneOffset.UTC.equals(zone)) {
+            return CASE_CONTEXT;
+        }
+        return CASE_CONTEXT.copy()
+                .dateTimeSettings(CASE_CONTEXT.getDateTimeSettings().copy()
+                        .timeZone(UserTimeZone.fromId(zone.getId()))
+                        .build())
+                .build();
     }
 
     // The record's name of a type, where it differs from today's.

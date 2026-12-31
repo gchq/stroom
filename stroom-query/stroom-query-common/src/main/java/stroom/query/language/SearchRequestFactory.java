@@ -240,6 +240,17 @@ public class SearchRequestFactory {
         }
     }
 
+    /// Compiles a query of StroomQL into the request of a search.
+    ///
+    /// A hint that is given while it is compiled, of what is probably a mistake though the query still runs, goes
+    /// to the hints of the context, [ExpressionContext#getHints()], which every copy of the context that the query
+    /// is compiled with shares. Whoever compiles a query reads them there once it is compiled.
+    ///
+    /// @param string            The text of the query.
+    /// @param in                The request that the query is of, with its key, parameters and time range.
+    /// @param expressionContext The context that the query is compiled with, which is given its hints.
+    /// @return The request of the search that the query asks for.
+    /// @throws stroom.query.api.token.TokenException If the query can't be compiled, with where the mistake is.
     public SearchRequest create(final String string,
                                 final SearchRequest in,
                                 final ExpressionContext expressionContext) {

@@ -81,7 +81,8 @@ class TestStroomQLLexer {
     }
 
     private static void test(final Case c) {
-        Assumptions.assumeThat(c.isDue()).as("Holds from stage %s", c.stage()).isTrue();
+        c.requireNoZone();
+        Assumptions.assumeThat(c.isDue()).as(c.due()).isTrue();
         final String tokens = lex(c.get("Typed"))
                 .stream()
                 .filter(token -> token.getChannel() == Token.DEFAULT_CHANNEL)

@@ -95,8 +95,8 @@ source doesn't yet do and that changes no result.
 and the upgrade of saved content to it, are not in the code. The code holds the model that was built before the
 design, and all of it is to be brought into line with this record. Among what it still has are literals of dates and
 datetimes, periods written `1M` and `1y`, fractions in a duration, the casts `toDate()`, `toDateTime()`,
-`toDuration()` and `toPeriod()`, `toEpoch(x, unit)` and `fromEpoch(n, unit)`, `ago()`, `bin()` of a time, the date
-points `day()` and the like, and Java patterns. The two items for times, below, say what is to be built, section by
+`toDuration()` and `toPeriod()`, `toEpoch(x, unit)` and `fromEpoch(n, unit)`, `ago()`, the date points `day()` and
+the like, and Java patterns. The two items for times, below, say what is to be built, section by
 section.
 
 The rest was decided on 2026-12-21 and 2026-12-22, and is not yet in the code. Each is a rule of its section.
@@ -234,13 +234,13 @@ The rest was decided on 2026-12-21 and 2026-12-22, and is not yet in the code. E
   first. The fixes of `contains(`, a Number format with no decimal places, and a text-only field that is compared with
   a number. Every rewrite of a saved date, time, duration, pattern, zone and window, which is the whole of the upgrade
   to the time types: see [Checker and upgrade](#checker-and-upgrade). What each fix replaced is kept, and the fixes of
-  start-up are audited. `stroomql --check` reads the database of the old version. Requests of the API that are
-  refused, or are in an old form, are logged. The result of the start-up check is kept. On the screen, stopped rules
-  and processor filters are first, and a row has its owner, the list can be downloaded and a warning can be dismissed.
-  A document has a mark of the rules that it was last saved under. An import is offered its fixes. The findings of a
-  rule's or a report's parameter with no default, of a saved filter box that doesn't read, of a table builder rule to
-  rebuild, of a typed term of the wrong kind, and of a datetime field compared with a date. A warning of the compiler
-  is a finding, with a severity.
+  start-up are audited. `stroomql --check` reads the database of the old version, of 7.13 or later. Requests of the
+  API that are refused, or are in an old form, are logged. The result of the start-up check is kept. On the screen,
+  stopped rules and processor filters are first, and a row has its owner, the list can be downloaded and a warning can
+  be dismissed. A document has a mark of the rules that it was last saved under. An import is offered its fixes. The
+  findings of a rule's or a report's parameter with no default, of a saved filter box that doesn't read, of a table
+  builder rule to rebuild, of a typed term of the wrong kind, and of a datetime field compared with a date. A warning
+  of the compiler is a finding, with a severity.
 - **How this is kept true.** A test that runs every example of the user's guide, and the tables of cases that
   [are missing](#how-this-is-kept-true).
 
@@ -977,7 +977,6 @@ field can fail for a row.
   `startOfDay(parseDate(x))`, and a pattern with no time is refused.
 - Text with no offset is read in the zone that is given, or else in the context zone. A zone is refused beside
   constant text that has an offset or a zone of its own, and beside a pattern that reads one.
-- `parseDateTime()` is refused, with `parseDatetime()` as its hint, as the type is spelled `datetime` in every name.
 
 [Functions and operators](#parse-and-format) has each of them, and [Patterns](#patterns) has what a pattern is and how
 one is read.
@@ -1056,9 +1055,10 @@ another type is a function or an operator that says what is meant, and each cast
 `typeOf()` gives the name of a value's type, which for the four types of time is `'date'`, `'datetime'`, `'duration'`
 or `'period'`. `isString()`, `isBoolean()`, `isLong()`, `isDouble()`, `isDecimal()`, `isDate()`, `isDatetime()`,
 `isDuration()`, `isPeriod()`, `isIp()`, `isList()`, `isJson()` and `isXml()` test for one, and `isNumber()` for a
-long, double or decimal. `isDateTime()` is refused, with `isDatetime()` as its hint. They test the type a value has
-and not what it could be read as, so are mostly for `any`. The exception is `isJson()`, which is also true of text
-that reads as JSON, as SQL's `IS JSON` is, so that it can be asked before `parseJson()`. `isNull()`, `isError()` and
+long, double or decimal. As the names of functions ignore case, `isDateTime()` is the same function; Stroom writes
+it `isDatetime()`. They test the type a value has and not what it could be read as, so are mostly for `any`. The
+exception is `isJson()`, which is also true of text that reads as JSON, as SQL's `IS JSON` is, so that it can be
+asked before `parseJson()`. `isNull()`, `isError()` and
 `isValue()`, which is true if it is neither, are for every value. `isEmpty()` and `isNotEmpty()`, which treat blank
 text as null, are in Comparisons and nulls.
 
@@ -1728,7 +1728,8 @@ counts real hours, and `floorClock(x, 8h)` counts readings of the local clock.
 - **The size** is a positive duration that divides 24 hours, as `15m`, `90m` or `8h`.
 - **The start** is a duration from `0s` up to, and not including, `24h`, and is `0s` when it is left out. The
   boundaries are the start and every reading that is a whole number of the size from it, the same on every day:
-  `group by floorClock(Time, 8h, 6h)` gives shifts that start at 06:00, 14:00 and 22:00.
+  `eval Shift = floorClock(Time, 8h, 6h)`, and then `group by Shift`, gives shifts that start at 06:00, 14:00 and
+  22:00.
 - The start and the zone are each optional, and are told apart by type, as an origin and a zone are: the start is a
   duration, and the zone is text.
 - A size or a start outside these limits is refused for a constant, and is an error for the row otherwise. A null size
@@ -1767,8 +1768,10 @@ count goes by the type of the size, as it does in rounding.
 - **`by P1D` is the local day, and `by 1d` is 24 hours** from midnight in UTC.
 - A window includes its start and not its end. `windowStart()` and `windowEnd()` give them. With no advance,
   `windowEnd()` is the start of the next window, which is the next multiple of the size, so windows never overlap and
-  leave no gap. With an advance, the next window starts before this one ends, and `windowEnd()` is the start with the
-  size added, as `+` adds it.
+  leave no gap. With an advance, the next window starts before this one ends, and `windowEnd()` is the start of the
+  window that is the size divided by the advance later, so it is a multiple of the advance too. That is the start
+  with the size added, other than where a multiple is clamped or the clocks move it. So every row is in the same
+  number of windows, and no moment is in none.
 - Where the clocks change, windows of a period start where the multiples of [rounding](#origins-and-clock-changes)
   are: each start is one instant, the moment of the change where the clocks skip it, and the earlier where it happens
   twice. Windows of a duration have no such cases.
@@ -1790,7 +1793,7 @@ count goes by the type of the size, as it does in rounding.
   named limit of `window`: use `floor()` with an origin that is a datetime.
 
 **An advance** makes windows that overlap. Windows start on the multiples of the advance, counted in the same way, and
-each runs for the size from its start.
+each runs to the start of the window that is the size divided by the advance later.
 
 - **The advance is of the same kind as the size.** A period beside a period is allowed where the two are in the same
   part, as `by P1W advance P1D` and `by P1Y advance P1M`. A duration beside a size that is a period is refused, with a
@@ -1967,7 +1970,6 @@ pattern each gives its default form, which always reads back.
 | `dateTimeDiff()`, `datetime_diff()`, `unitsBetween()`, `dateDiff()` | `daysBetween()`, `periodBetween()`, or a division, `(b - a) / 1h` |
 | `makeDate()`, `makeDateTime()`, `makePeriod()`, `makeDuration()` | `date(y, m, d)`, `atTime(date(y, m, d), duration(h, m, s))`, `period(Y, M, D)`, `duration(h, m, s)` |
 | `toEpoch(x, 'ms')`, `fromEpoch(n, 'ms')` | `sinceEpoch(x) / 1ms`, `fromEpoch(n * 1ms)` |
-| `parseDateTime()`, `isDateTime()` | `parseDatetime()`, `isDatetime()` |
 | `ago(x)`, `endOfDay(x)` | `now() - x`, `startOfDay(date(x) + P1D)` |
 
 - [Grammars](#messages) has the messages, with those for the spellings of other tools.
@@ -2897,7 +2899,8 @@ See Types and literals for how each value is written.
   break can't be written in them. Three backticks are not a name: see [Words](#words).
 - **A bare word with the shape of a period, or of an ISO duration, is never a name.** Bare, `P1D` is a period and
   `PT1H` is refused. A field or a column with such a name is written as any awkward name is, `${P1D}` or
-  `` `PT1H` ``. This is the only shape that a bare name can't have.
+  `` `PT1H` ``. This is the only shape that a bare name can't have. The shape is told whatever its case, so `p1d` and
+  `pt1h` are refused bare too, with `P1D` and `1h` as their hints, and a field of such a name is written `${p1d}`.
 - **An unknown name is refused** where the source declares all its fields and the name is neither a field nor a
   column, with the closest name suggested. Where the source doesn't declare all its fields, the name is a field of
   text where the source only gives text, and of no declared type where a store holds values of mixed types: see
@@ -3069,7 +3072,8 @@ rows after `eval` and `expand`, and `having` chooses rows after grouping. A cond
 See Comparisons and nulls.
 
 - **A bare word on the right is a name**, never text. `where X = apple` compares two fields, and is refused if
-  there is no `apple`, with advice to put text in quotes.
+  there is no `apple`, with advice to put text in quotes. Old Stroom read such a word as text, so a saved one that is
+  now the name of a field is put in quotes by the upgrade: see [the other rewrites](#the-other-rewrites).
 - **In `where` a name is a field** of the data source, or of a joined source by its alias. `where` comes before
   `eval`, so it sees no `eval`. A name in a `where` that an `eval` makes is refused with that reason, and with
   advice to test it in a `filter`: it is not told as an unknown name.
@@ -3392,7 +3396,6 @@ A mistake in what is written is refused in Stroom's own words, and not the parse
   | `days(n)`, `weeks(n)` | Both meanings: `n * P1D` for days of the calendar or `n * 1d` for 24 hours, and `n * P1W` or `n * 1w` |
   | `day()`, `week()`, `month()`, `year()` and `hour()` with no argument | `startOfDay()`, `startOfWeek()`, `startOfMonth()`, `startOfYear()` and `startOfHour()`, so the old `day()`, the start of today, is never read as `day(x)`, the day of the month |
   | `minute()`, `second()` with no argument | `floor(now(), 1m)`, `floor(now(), 1s)` |
-  | `isDateTime()`, `parseDateTime()` | `isDatetime()`, `parseDatetime()`, as the type is spelled `datetime` in every name |
   | A pattern of Java, as `'yyyy-MM-dd HH:mm'` | That a pattern has its placeholders in braces, with the braced form where the conversion is exact: `'{year}-{month}-{day} {hour}:{minute}'` |
   | A pattern of another tool, as `'%Y-%m-%d'`, and a placeholder with no braces, as `'h hours'` | That text with no braces must be the name of a style: see [Patterns](#patterns) |
   | A time zone in another spelling, as `'GMT'`, `'Z'`, `'+0100'` or `'CET'` | Its spelling in one of the three forms, or to name a place or an offset: see [names of time zones](#names-of-time-zones) |
@@ -4001,9 +4004,10 @@ with no pattern, [Calendar functions](#calendar-functions) the default form that
   `P1M3D` is an error, as the month would be hidden. It isn't refused when the query is compiled, as `'{days} days'`
   on a difference of dates is the commonest use.
 
-**Names that are not functions.** `parseDateTime()` is refused with `parseDatetime()` as its hint,
-`parseISODuration(x)` with `parseDuration(x)`, `formatISODuration(d)` with `formatDuration(d, 'iso')`, and
-`humanDuration(d)` with `formatDuration(d, 'largest')`, which cuts where it rounded. `parseDuration()` and
+**Names that are not functions.** `parseISODuration(x)` is refused with `parseDuration(x)` as its hint,
+`formatISODuration(d)` with `formatDuration(d, 'iso')`, and `humanDuration(d)` with `formatDuration(d, 'largest')`,
+which cuts where it rounded. `parseDateTime()` is not one of them: as the names of functions ignore case, it is
+`parseDatetime()`, which is how Stroom writes it. `parseDuration()` and
 `formatDuration()` with a pattern of letters, as `'hh:mm'`, are refused as any text with no braces is. The meaning of
 `formatDate()` and `parseDate()` changed, from a datetime to a date, and that of `formatDuration(d)` from one rounded
 unit to the short form. The upgrade rewrites the saved uses of each, or lists them: see
@@ -4030,25 +4034,28 @@ The exceptions are named in this section, and are these:
 The type of a field is what its data source declares: see Types and literals. A source declares one of these field
 types for each field.
 
-| Field type | Shown as | Type |
-| --- | --- | --- |
-| `ID`, `INTEGER`, `LONG` | Id, Integer, Long | `long` |
-| `FLOAT`, `DOUBLE` | Float, Double | `double`. A float is the double nearest to its shortest text. |
-| `DECIMAL` | Decimal | `decimal` |
-| `BOOLEAN` | Boolean | `boolean` |
-| `DATE` | Datetime | `datetime` |
-| `DAY` | Date | `date`, and only where the source truly holds a day of the calendar |
-| `DURATION` | Duration | `duration` |
-| `IPV4_ADDRESS` | IP address | `ip`, IPv4 or IPv6 |
-| `TEXT`, `KEYWORD` | Text, Keyword | `string` |
-| `DOC_REF`, `USER_REF` | | `string`: the name of the document or user |
-| `JSON` | Json | `json` |
-| `DENSE_VECTOR` | | A list of numbers, which only `similar()` searches |
-| `ANY` | Any | `any`: the type of its values differs from row to row |
+| Field type | Shown as | Name in configuration | Type |
+| --- | --- | --- | --- |
+| `ID`, `INTEGER`, `LONG` | Id, Integer, Long | Id, Integer, Long | `long` |
+| `FLOAT`, `DOUBLE` | Float, Double | Float, Double | `double`. A float is the double nearest to its shortest text. |
+| `DECIMAL` | Decimal | Decimal | `decimal` |
+| `BOOLEAN` | Boolean | Boolean | `boolean` |
+| `DATE` | Datetime | Date | `datetime` |
+| `DAY` | Date | Day | `date`, and only where the source truly holds a day of the calendar |
+| `DURATION` | Duration | Duration | `duration` |
+| `IPV4_ADDRESS` | IP address | IpV4Address | `ip`, IPv4 or IPv6 |
+| `TEXT`, `KEYWORD` | Text, Keyword | Text, Keyword | `string` |
+| `DOC_REF`, `USER_REF` | | DocRef, UserRef | `string`: the name of the document or user |
+| `JSON` | Json | Json | `json` |
+| `DENSE_VECTOR` | | DenseVector | A list of numbers, which only `similar()` searches |
+| `ANY` | Any | Any | `any`: the type of its values differs from row to row |
 
 - The saved names don't change, so that saved content, exports, older proxies and an older Stroom still read them:
-  `DATE` is a datetime and `IPV4_ADDRESS` is any IP address. A datetime field is still found by the name "Date" in
-  configuration and pipelines.
+  `DATE` is a datetime and `IPV4_ADDRESS` is any IP address.
+- **In configuration and pipelines a type is found only by its name in configuration**, which is fixed for good. A
+  type that Stroom had before keeps the name that it had, and a new type has a name of its own. So "Date" there is
+  still a datetime field, and a date field is "Day". The names that are shown are never used to find a type, as
+  "Date" would then find two.
 - **Which of the four types of time a source can declare.** A datetime and a duration can be the declared type of a
   field. A date can be one only where the source truly holds a day of the calendar, as a `DATE` column of a Data
   Connection does, and a field that an index is set to hold as a day. A source that holds instants declares a
@@ -5698,8 +5705,9 @@ Values are stored in results, in Plan B and in messages between nodes. Each has 
 | List | The type of its values, or -1 for `any`, their number, and then the values |
 
 - **The numbers of types that were stored before are kept**, so old data is still read: type 6, a date of
-  milliseconds, is read as a datetime, type 10 as a duration, type 14 as a period, and a byte, short, integer or
-  float as a long or a double. New values have new numbers: an IP address is 16, a list 18 and JSON 19.
+  milliseconds, is read as a datetime, type 10 as a duration, and a byte, short, integer or float as a long or a
+  double. The numbers that were stored before end at 13, which is XML. New values have new numbers: a period is 14, a
+  decimal 15, an IP address 16, a date 17, a list 18 and JSON 19.
 - **Each value has one form**, so that rows are grouped by their bytes. A decimal has no zeros at its end, `-0` is
   `0`, and an IPv4 address is never in its IPv6 form. The type of a list's values is the one kind of those that
   aren't null, or `any`, so two lists of the same values are stored, hashed and grouped the same however they were
@@ -6061,6 +6069,11 @@ A download asks which of two things it is to hold.
     to the millisecond. As shown, that is the cell of a column whose Duration format has the `'clock'` style. Excel
     has no form for the other styles, nor for most patterns, so as shown the cell of such a column is its text, as
     `2d1h30m`. With the values it is an elapsed time, as any other.
+  - Excel can't show an elapsed time below zero, nor one of 2,958,466 days or more, and has no true date before
+    1 March 1900. So a negative duration, a duration of 2,958,466 days or more, and a date or a datetime before
+    1 March 1900, are cells of text: as shown, the text that the column shows, and with the values, the default text
+    of the value, a datetime in UTC. A datetime is tested by the reading of the clock that its cell would hold, and
+    not by its instant. The other cells of the column keep their type.
   - Where Excel can't show a cell as the column shows it, as for a pattern of a Date Time format, or a style or a
     pattern of a Duration format, that Excel has no form for, the cell is text as shown, and is a typed cell with the
     values.
@@ -6095,8 +6108,8 @@ never rewritten. See [Warnings and versions](#warnings-and-versions).
 What no longer reads is refused when it is used: a query when it is run, and a rule or report at its next execution,
 which is stopped and reported. What the upgrade rewrites with a warning runs, with the result that its warning names,
 and the warning stays listed until a person dismisses it. There is no release that only warns. In its place the check
-can be made before the upgrade: `stroomql --check` of the new version reads the database of the old one, and changes
-nothing. See "When the fixes are made".
+can be made before the upgrade: `stroomql --check` of the new version reads the database of the old one, of 7.13 or
+later, and changes nothing. See "When the fixes are made".
 
 With the rules comes a checker. It reads everything saved that holds a query, an expression, an expression tree, a time
 range, or a saved value, pattern or zone of a column. For each part of an old document it works out what the upgrade
@@ -6171,7 +6184,7 @@ The checker reads as the processing user, so it reads every document whatever it
 
 | Saved in | Parts read |
 |---|---|
-| A query document | Its query, time range, conditional formatting rules and selection filter, and the saved values of its parameters |
+| A query document | Its query, time range, conditional formatting rules and selection filter |
 | An analytic rule or a report, other than a rule written in Sigma | The same parts. One with no time range is All Time. Each parameter of its query, for whether it has a default. For a table builder rule, the types of the columns that it groups by |
 | A dashboard | Its time range, and the saved values of its parameters and inputs. For each query pane: its expression and its selection handlers. For each table: each column's expression, its format with the format's pattern and zone, the text saved in its filter box, its ticks, its include and exclude, its conditional formatting rules, its selection filter and its selection handlers. Each table filter's rules. Each embedded query, with its handlers |
 | A view | Its filter |
@@ -6602,8 +6615,9 @@ zone, with its offset: see [Display and formatting](#time-zones-and-offsets-in-o
   is listed as an error where no form exists. Its zone goes by the rule for the spellings of zones. See [Old
   patterns](#old-patterns).
 - **The Duration column format is new with these rules**, so no old document has one, and none is rewritten.
-- **A zone in a user's preference** goes by the rule for the spellings of zones too. A preference has no row on the
-  Saved Query Problems screen, so it is written in its new spelling at the upgrade and the change is logged.
+- **A zone and a date pattern in a user's preference** go by the rules for the spellings of zones and for old
+  patterns too. A preference has no row on the Saved Query Problems screen, so each is written in its new form at the
+  upgrade and the change is logged. A pattern that has no new form becomes the default, which is logged as a warning.
 
 #### Saved constants
 
@@ -6737,9 +6751,8 @@ zone, as UTC stays its context zone.
 ### Old names
 
 Each old name of a function of time, with what a saved use of it becomes. The names that Stroom didn't have before these
-rules, as `ago()`, `bin()` of a time, `isDateTime()`, `toDate()`, `toDateTime()`, `toDuration()` and `humanDuration()`,
-are in no saved document of old Stroom, so have no rule here: each is refused, with its hint, as [Grammars](#messages)
-says.
+rules, as `ago()`, `toDate()`, `toDateTime()`, `toDuration()` and `humanDuration()`, are in no saved document of old
+Stroom, so have no rule here: each is refused, with its hint, as [Grammars](#messages) says.
 
 | Function | Before these rules | Becomes |
 |---|---|---|
@@ -7089,6 +7102,20 @@ doesn't read is left, as its error says why. Each is made to an old document onl
 | `contains()` | `contains(a, b)` | `contains_cs(a, b)` | Queries and expressions |
 | A Number format with no places | A Number format with no decimal places set | The same format with 0 decimal places | Columns |
 | A cast of a text field | A field of a source that only gives text, compared with a number: `${Bytes} > 5` | `toLong(${Bytes}) > 5` | Queries and expressions |
+| An unquoted word that was text | A word with no quotes that old Stroom read as text, and that is the name of a field: `where UserId = user5`, where there is a field `user5` | `where UserId = 'user5'` | Queries |
+
+**An unquoted word that was text.** Old Stroom read a word with no quotes on the right of a condition as text, so
+`where UserId = user5` compared the field with the text `user5`. A bare word is now a name. Where a field of that name
+exists, the saved condition would compare two fields, with no error, and find other rows. So the upgrade puts the word
+in quotes. The rewrite is silent, as the meaning is kept exactly: the word is text, as it was.
+
+- It is made for that case only: a word that the old version read as text and that the new language would read as a
+  field. Where there is no field of that name the word is refused, as it is when it is typed afresh, and the part is
+  listed as an error, with the advice to put text in quotes.
+- The condition is then checked as rewritten, as any saved condition of text in quotes is: see "A `where` saved before
+  these rules".
+- No other value that the old version read otherwise is rewritten for it. `true`, `.5`, `5` and `'a\nb'` are left as
+  they are written, and are not listed: see the end of [What the checker finds](#what-the-checker-finds).
 
 There is no rewrite that adds brackets to `a and b or c`. The condition reads as it always did, so the brackets would
 change no meaning, and a document isn't rewritten and saved for advice. It is a warning.
@@ -7242,7 +7269,8 @@ version.
   fields of a tree's data source couldn't be read. Each is logged, with a warning that the fixes will be tried again at
   the next start, or by `stroomql --fix` now. So a source that was down at the upgrade is fixed later. One that is gone
   for good has every document that is still old read again at each start, until its content is mended or deleted.
-- A zone in a user's preference is written in its new spelling then, and the change is logged.
+- A zone and a date pattern in a user's preference are written in their new form then, and each change is logged. A
+  pattern that has no new form becomes the default, which is logged as a warning.
 
 **By the `stroomql` command**, run as `migrate` and `manage_users` are, without starting the application.
 
@@ -7252,7 +7280,9 @@ version.
 - One of the two must be given.
 - `--check` of the new version reads the database of the old version, before it is migrated, and changes nothing in it.
   It is the first step of an upgrade, so that what will stop is known, and can be mended, before anything has stopped.
-  `--fix` is refused until the database has been migrated.
+  It reads a database of version 7.13 or later. One of an older version is refused, with the reason, and is checked
+  by running `--check` against a copy of it that has been migrated. `--fix` is refused until the database has been
+  migrated.
 
 **From Administration > Saved Query Problems**, for the selected documents or for all. See below.
 
@@ -7388,7 +7418,7 @@ works, and how the version of a document and the rows that are kept are held, ar
 - A check on a schedule. The check runs only when it is asked for.
 - A limit of rows for the result that a check keeps. It is one result, whatever its size.
 - A rewrite of an old `=` on an analysed field to `has`, which isn't exact. The term is left, and listed as a warning.
-- `ago()`, `bin()` of a time and `isDateTime()`, and the other names that only the code before this design had, as
+- `ago()`, and the other names that only the code before this design had, as
   `toDate()`, `toDateTime()`, `toDuration()`, `toEpoch(x, unit)`, `dateTimeDiff()` and `humanDuration()`. None was in
   Stroom before these rules, so no saved document of an old Stroom has one, and there is no rule of the upgrade for
   them. Each is refused, with its hint.
@@ -7483,7 +7513,7 @@ not been checked.
 | A constant of a type that has no literal is read as that type where it is compared alone with a value of it: quoted text against an IP address, a number against a decimal | A parameter, which is read by the type of its field. The type is the field's, and is not guessed from the text. SQL, where `1.1` is exact against a decimal [46]. | Quoted text against a number, which has a literal of its own, and is still refused. Constant text against a named field of a time is read by the same reasoning, as a date and a datetime have no literal either. |
 | A constant network after `=` tests the range, in every clause | Splunk's `search` [46]. A `where` and a `filter` would differ otherwise. | `=` between two addresses, and grouping and joins, which are equality |
 | Stroom writes a duration into StroomQL as it is shown, `1h30m` and `1d` | The rule that what Stroom writes reads back as the same value of the same type | |
-| `floor()` and `window` count by the type of their size, and not by its value. A duration is counted on the timeline, from Monday 1970-01-05T00:00Z, so `1d` is 24 hours from midnight in UTC. A period is counted on the local calendar, so `P1D` is the local day and `P1W` starts on a Monday. | A duration knows no calendar and no zone, and a period follows the calendar, so the type says which count is meant, and `24h` and `1d`, which are one value, can't count differently. A `window` counts as `floor()` does, so that a query that moves from `group by floor(Time, P1D)` to a `window` keeps its buckets. Splunk, whose spans under a day count from 1970 in UTC and whose spans of a day or more count from midnight in the user's zone [47]. | Counting by the value of a size, which these rules once had: whole days were buckets of the calendar and a smaller size followed the local clock, which could be predicted only from a table of sizes [46]. Stroom's windows before, where `7d` was every seven days from 1 January 1970, a Thursday: the upgrade writes `by P7D offset P3D`, which keeps those weeks. Splunk's origin for a size that doesn't divide 96 hours, which is 1 January 1970, where the origin here is a Monday, so that `1w` falls on one [47]. |
+| `floor()` and `window` count by the type of their size, and not by its value. A duration is counted on the timeline, from Monday 1970-01-05T00:00Z, so `1d` is 24 hours from midnight in UTC. A period is counted on the local calendar, so `P1D` is the local day and `P1W` starts on a Monday. | A duration knows no calendar and no zone, and a period follows the calendar, so the type says which count is meant, and `24h` and `1d`, which are one value, can't count differently. A `window` counts as `floor()` does, so that a query that moves from grouping by an `eval` of `floor(Time, P1D)` to a `window` keeps its buckets. Splunk, whose spans under a day count from 1970 in UTC and whose spans of a day or more count from midnight in the user's zone [47]. | Counting by the value of a size, which these rules once had: whole days were buckets of the calendar and a smaller size followed the local clock, which could be predicted only from a table of sizes [46]. Stroom's windows before, where `7d` was every seven days from 1 January 1970, a Thursday: the upgrade writes `by P7D offset P3D`, which keeps those weeks. Splunk's origin for a size that doesn't divide 96 hours, which is 1 January 1970, where the origin here is a Monday, so that `1w` falls on one [47]. |
 | A pattern has named placeholders in braces, in English, and writes and reads the same text. Text with no braces that isn't a style is refused. | None of them: a name says what a part is, where the meaning of a letter differs from tool to tool. `YYYY-MM-DD`, `%Y-%m-%d` and `hh:mm` with no `a` were accepted by Java and were wrong [46]. With braces each is refused, and a pattern of Java gets its braced form as the hint. | Java's letters, which Stroom's saved patterns have, and which the upgrade converts. Splunk's POSIX `%` formats, some of which depend on the locale, and Kusto, which has no pattern that reads and no names, offsets or free text in one that writes [47]. |
 | A time zone that is an argument has three forms, `'UTC'`, an offset as `'+01:00'` and an id of the tz database as `'Europe/London'`, each spelled exactly | The rule that a zone has few spellings. An abbreviation is refused, as `EST` and `BST` each mean more than one thing, and a short id, as `CET`, doesn't say which place's changes of the clock it follows. | Kusto, which takes every id of the tz database, as `CET`, `EST`, `GMT`, `Etc/GMT+1` and `US/Pacific` [47]. PostgreSQL, which ignores case, and Java's `ZoneId`. A zone in data, which is read more widely, as data can't be corrected. |
 | A function that reads a calendar takes a time zone as its last argument, and a datetime is one instant that is never shifted | PostgreSQL's `date_trunc('day', t, zone)` [46] | Kusto, where `datetime_utc_to_local()` gives a shifted value that is still a `datetime` and nothing else takes a zone, and Splunk, which has no zone argument [47] |
@@ -7550,11 +7580,11 @@ lists it as a warning or as an error. The differences that it accepts and doesn'
 | **Writing** | |
 | `2024-07-01` is `2016`, and a bare `2024-07-01T00:00:00.000Z` in a `where` is a datetime | Both are refused, with `date('2024-07-01')` and `datetime('2024-07-01T00:00:00.000Z')` as their hints. A saved bare datetime is rewritten to the function at the upgrade. |
 | `5` is a double, and `9007199254740993` is rounded | A long |
-| `true`, `null`, `.5` and `PT1H` are fields' names | `true`, `null` and `.5` are values. A bare `PT1H` is refused, with the hint `1h`, and `P1D` is a period. A saved name of a field of either shape is rewritten as `${PT1H}`. |
+| `true`, `null`, `.5` and `PT1H` are fields' names | `true`, `null` and `.5` are values. A bare `PT1H` is refused, with the hint `1h`, and `P1D` is a period. A saved name of a field of either shape, in any case, is rewritten as `${PT1H}` or `${p1d}`. |
 | `1h30m` and `1.5h` are refused in expressions, and `'1.5h'` is read as a duration against a duration field | `1h30m` is a duration. `1.5h` is still refused, with `1h30m` as its hint, and a saved `Elapsed > '1.5h'` is rewritten to `Elapsed > 1h30m`. |
 | `now() - 1d2h` is allowed in conditions and time ranges alone. `now() - 1M` is a step of the calendar in UTC. A day or a week that is added there to a datetime written with no offset is one of the calendar in the user's time zone. | `1d2h` is a duration of 26 hours in every clause, and a saved `now() - 1d` or `day() - 1w` is the instant that it was. A step of the calendar is a period, so a saved `now() - 1M` is rewritten to `addPeriod(now(), -P1M, 'UTC')`, and `1M` is then refused. A saved step of days or weeks after absolute text is rewritten by the zone of the text, as `datetime('2024-03-30T12:00') + P1D`. |
 | `'a\nb'` is `anb` | A new line |
-| `where X = apple` is text, `where 'X' = 5` is the field and `having Y > Nothing` adds a column | A name, refused, refused |
+| `where X = apple` is text, `where 'X' = 5` is the field and `having Y > Nothing` adds a column | A name, refused, refused. A saved `apple` that was text, and is now the name of a field, is put in quotes at the upgrade. |
 | `having Elapsed > 1h` is refused: issue 6115 | A duration. Constant text against a column of durations is read as a duration too, by the column's type, whatever its format. |
 | `where X is null` is refused, and `= null` is the text | Works, and is refused, with advice to write `is null` |
 | `in (-1)` is refused, and `in ('a b', 'c,d')` is split at the comma and the space | Works, and is two values |
@@ -7636,8 +7666,9 @@ lists it as a warning or as an error. The differences that it accepts and doesn'
    `sources.md` are run against each way of working out a condition that a test can hold: the matchers in memory, the
    SQL that is made, and a Lucene index. Each gives the same result, or refuses the condition where this record says
    that it can. `has` is tested for each analyser on its own. There is not yet a table of sorting, grouping and
-   joining, of column filters, or of lists and JSON. No case is run in a time zone other than UTC, and `sources.md`
-   is not run against Elasticsearch or Solr. Those are [still to build](#still-to-build).
+   joining, of column filters, or of lists and JSON. Only five cases, of `reading.md` in Europe/London, are run in a
+   time zone other than UTC, and `sources.md` is not run against Elasticsearch or Solr. Those are
+   [still to build](#still-to-build).
 3. A change to a rule changes this record, the tables of cases, the help, the user's guide and `BREAKING_CHANGES.md`
    together, and a change to what can be written changes a grammar.
 4. There are two grammars: StroomQL, with entry rules for a query and an expression, and one for the boxes, which

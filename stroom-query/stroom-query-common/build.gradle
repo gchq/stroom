@@ -69,3 +69,8 @@ dependencies {
     testImplementation libs.bundles.common.test.implementation
     testRuntimeOnly libs.bundles.common.test.runtime
 }
+
+// TestUserGuideExamples reads the user's guide from the module, so a change to the guide alone runs the tests again.
+tasks.named('test') {
+    inputs.file('docs/stroom_ql.md').withPathSensitivity(PathSensitivity.RELATIVE)
+}

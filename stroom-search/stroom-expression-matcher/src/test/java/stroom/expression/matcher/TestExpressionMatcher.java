@@ -666,7 +666,7 @@ class TestExpressionMatcher {
     }
 
     private static void testCase(final SourceCase sourceCase, final List<SourceRow> rows) {
-        Assumptions.assumeThat(sourceCase.isDue()).as("Holds from stage %s", sourceCase.c().stage()).isTrue();
+        Assumptions.assumeThat(sourceCase.isDue()).as(sourceCase.c().due()).isTrue();
         final Map<String, QueryField> fields = SourceCases.FIELDS.stream()
                 .collect(Collectors.toMap(QueryField::getFldName, field -> field));
         final ExpressionMatcher matcher = new ExpressionMatcher(fields, null, null,

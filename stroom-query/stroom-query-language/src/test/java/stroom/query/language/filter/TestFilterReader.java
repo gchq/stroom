@@ -147,7 +147,8 @@ class TestFilterReader {
     }
 
     private static void test(final Case c) {
-        Assumptions.assumeThat(c.isDue()).as("Holds from stage %s", c.stage()).isTrue();
+        c.requireNoZone();
+        Assumptions.assumeThat(c.isDue()).as(c.due()).isTrue();
         final String typed = c.get("Typed");
         if (c.get("Says").isEmpty()) {
             assertThat(print(FilterReader.readQuickFilter(typed, FIELDS))).as(c.where()).isEqualTo(c.get("Reads"));

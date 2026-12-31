@@ -22,6 +22,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -36,12 +39,18 @@ import java.util.regex.Pattern;
 /// [#CURRENT_STAGE] are not run, unless the system property [#RUN_ALL_PROPERTY] is `true`, which shows what is still
 /// to do. A heading of the file names the cases under it.
 ///
+/// A case of a rule that is left to the follow-up issue has [#FOLLOW_UP] as its stage. It is never run, whatever
+/// the system property is, as no stage of this plan builds its rule.
+///
+/// A table can have a column, `Zone`, that is the time zone that a case is worked out in, for cases outside UTC. A
+/// table with no such column, and a case whose cell of it is empty, is in UTC.
+///
 /// A cell's value is its text without the spaces around it, and without the backticks of code if all of it is code.
 /// `\|` is a `|` in a cell.
 public final class CaseTable {
 
     /// The stage of the record's plan that is built. Each stage raises it.
-    public static final int CURRENT_STAGE = 6;
+    public static final int CURRENT_STAGE = 11;
 
     /// The system property that runs the cases of every stage.
     public static final String RUN_ALL_PROPERTY = "testAllCases";
@@ -49,7 +58,14 @@ public final class CaseTable {
     /// The column of the stage from which a case holds.
     public static final String STAGE = "Stage";
 
-    private static final int LAST_STAGE = 9;
+    /// The stage of a case whose rule is left to the follow-up issue, which no stage of this plan builds.
+    public static final String FOLLOW_UP = "follow-up";
+
+    /// The column of the time zone that a case is worked out in, which a table need not have.
+    public static final String ZONE = "Zone";
+
+    /// The last stage of the record's plan.
+    public static final int LAST_STAGE = 25;
 
     // The row under the heading of a table: `| --- | :--: |`.
     private static final Pattern SEPARATOR = Pattern.compile("\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?");
@@ -138,16 +154,38 @@ public final class CaseTable {
         for (int i = 0; i < columns.size(); i++) {
             cells.put(columns.get(i), values.get(i));
         }
+        final boolean followUp = FOLLOW_UP.equals(cells.get(STAGE));
+        final int stage = followUp
+                ? LAST_STAGE + 1
+                : stage(where, cells.get(STAGE));
+        return new Case(where, heading, stage, followUp, zone(where, cells.get(ZONE)),
+                Collections.unmodifiableMap(cells));
+    }
+
+    private static int stage(final String where, final String text) {
         final int stage;
         try {
-            stage = Integer.parseInt(cells.get(STAGE));
+            stage = Integer.parseInt(text);
         } catch (final NumberFormatException e) {
-            throw new IllegalArgumentException(where + ": The stage '" + cells.get(STAGE) + "' is not a number");
+            throw new IllegalArgumentException(where + ": The stage '" + text + "' is not a number or '"
+                                               + FOLLOW_UP + "'");
         }
         if (stage < 0 || stage > LAST_STAGE) {
             throw new IllegalArgumentException(where + ": The stage " + stage + " is not from 0 to " + LAST_STAGE);
         }
-        return new Case(where, heading, stage, Collections.unmodifiableMap(cells));
+        return stage;
+    }
+
+    // The zone of a case, which is UTC where the table has no column of zones or the cell is empty.
+    private static ZoneId zone(final String where, final String text) {
+        if (text == null || text.isEmpty()) {
+            return ZoneOffset.UTC;
+        }
+        try {
+            return ZoneId.of(text);
+        } catch (final DateTimeException e) {
+            throw new IllegalArgumentException(where + ": The zone '" + text + "' is not a time zone", e);
+        }
     }
 
     // The cells of a row, split at each `|` that isn't escaped.
@@ -196,11 +234,20 @@ public final class CaseTable {
 
     /// A row of a table of cases.
     ///
-    /// @param where   The file and line of the row.
-    /// @param heading The heading that the table is under, or empty if there is none.
-    /// @param stage   The stage from which the case holds.
-    /// @param cells   The value of each column.
-    public record Case(String where, String heading, int stage, Map<String, String> cells) {
+    /// @param where    The file and line of the row.
+    /// @param heading  The heading that the table is under, or empty if there is none.
+    /// @param stage    The stage from which the case holds, which is one more than [CaseTable#LAST_STAGE] for a case of
+    ///                 the follow-up issue.
+    /// @param followUp True if the rule of the case is left to the follow-up issue, so that the case is never run.
+    /// @param zone     The time zone that the case is worked out in, which is UTC unless the table has a column of
+    ///                 zones and the case names one.
+    /// @param cells    The value of each column.
+    public record Case(String where,
+                       String heading,
+                       int stage,
+                       boolean followUp,
+                       ZoneId zone,
+                       Map<String, String> cells) {
 
         /// Gets the value of a column.
         ///
@@ -215,11 +262,32 @@ public final class CaseTable {
             return value;
         }
 
-        /// Says whether the case is to be run: whether its stage is built, or every case is to be run.
+        /// Says whether the case is to be run: whether its stage is built, or every case is to be run. A case of
+        /// the follow-up issue is never run.
         ///
         /// @return True if the case is to be run.
         public boolean isDue() {
-            return stage <= CURRENT_STAGE || Boolean.getBoolean(RUN_ALL_PROPERTY);
+            return !followUp && (stage <= CURRENT_STAGE || Boolean.getBoolean(RUN_ALL_PROPERTY));
+        }
+
+        /// Checks that the table of the case has no column of zones, for a runner that works every case out in UTC,
+        /// so that a zone is never given to a case and passed over.
+        ///
+        /// @throws IllegalArgumentException If the table has a column of zones.
+        public void requireNoZone() {
+            if (cells.containsKey(ZONE)) {
+                throw new IllegalArgumentException(where + ": The cases of this table are run in UTC, so it can't "
+                                                   + "have a column '" + ZONE + "'");
+            }
+        }
+
+        /// Says why the case is not run, for the message of a test that is skipped.
+        ///
+        /// @return The stage from which the case holds, or that it is left to the follow-up issue.
+        public String due() {
+            return followUp
+                    ? "Left to the follow-up issue"
+                    : "Holds from stage " + stage;
         }
 
         /// Gets the name of the case in a run of tests: its heading and the value of its first column.
