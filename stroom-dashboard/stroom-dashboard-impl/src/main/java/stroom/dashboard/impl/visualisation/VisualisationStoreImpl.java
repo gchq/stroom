@@ -25,10 +25,14 @@ import stroom.document.asset.impl.DocumentAssetService;
 import stroom.importexport.api.ImportExportAsset;
 import stroom.importexport.api.ImportExportDocument;
 import stroom.importexport.shared.ImportSettings;
+import stroom.importexport.shared.ImportSettings.ImportMode;
 import stroom.importexport.shared.ImportState;
+import stroom.importexport.shared.ImportState.State;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.Message;
+import stroom.util.shared.NullSafe;
+import stroom.util.shared.Severity;
 import stroom.visualisation.shared.VisualisationDoc;
 
 import jakarta.inject.Inject;
@@ -43,6 +47,9 @@ import java.util.Set;
 class VisualisationStoreImpl
         extends AbstractDocumentStore<VisualisationDoc>
         implements VisualisationStore {
+
+    // Shown to the user in the list of fields that an import would change
+    private static final String ASSETS_FIELD_NAME = "assets";
 
     private final DocumentAssetService documentAssetService;
 
@@ -101,18 +108,29 @@ class VisualisationStoreImpl
                                  final ImportState importState,
                                  final ImportSettings importSettings) {
 
+        final boolean isNewDoc = !getStore().exists(docRef);
+        final int previousMessageCount = NullSafe.size(importState.getMessageList());
         final DocRef storeDocRef = getStore().importDocument(docRef, importExportDocument, importState, importSettings);
 
-        // Only when the store actually wrote the document. An import preview (CREATE_CONFIRMATION)
-        // or an item the user did not tick must leave the live assets alone: setAssetsFromImport
-        // deletes everything under the owner before inserting.
-        if (!ImportSettings.ok(importSettings, importState)) {
+        // The store reports a failure to import the document as an error message
+        final boolean isFailure = NullSafe.stream(importState.getMessageList())
+                .skip(previousMessageCount)
+                .anyMatch(message -> message.getSeverity().greaterThanOrEqual(Severity.ERROR));
+        if (isFailure) {
             return storeDocRef;
         }
 
-        // Import the path assets
+        final Collection<ImportExportAsset> pathAssets = importExportDocument.getPathAssets();
         try {
-            documentAssetService.setAssetsFromImport(docRef, importExportDocument.getPathAssets());
+            if (ImportSettings.ok(importSettings, importState)) {
+                documentAssetService.setAssetsFromImport(storeDocRef, pathAssets, isNewDoc);
+            } else if (ImportMode.CREATE_CONFIRMATION.equals(importSettings.getImportMode())
+                       && !isNewDoc
+                       && documentAssetService.isChangedByImport(storeDocRef, pathAssets)) {
+                // This is only a preview, so tell the user that the assets would change
+                importState.getUpdatedFieldList().add(ASSETS_FIELD_NAME);
+                importState.setState(State.UPDATE);
+            }
         } catch (final IOException e) {
             throw new RuntimeException(e);
         }

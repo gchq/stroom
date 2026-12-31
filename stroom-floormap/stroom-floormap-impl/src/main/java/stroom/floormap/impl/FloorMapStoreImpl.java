@@ -26,10 +26,14 @@ import stroom.floormap.shared.FloorMapDoc;
 import stroom.importexport.api.ImportExportAsset;
 import stroom.importexport.api.ImportExportDocument;
 import stroom.importexport.shared.ImportSettings;
+import stroom.importexport.shared.ImportSettings.ImportMode;
 import stroom.importexport.shared.ImportState;
+import stroom.importexport.shared.ImportState.State;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.Message;
+import stroom.util.shared.NullSafe;
+import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -61,6 +65,9 @@ import java.util.Set;
 /// revisiting this.
 @Singleton
 class FloorMapStoreImpl extends AbstractDocumentStore<FloorMapDoc> implements FloorMapStore {
+
+    // Shown to the user in the list of fields that an import would change
+    private static final String ASSETS_FIELD_NAME = "assets";
 
     private final DocumentAssetService documentAssetService;
 
@@ -131,28 +138,37 @@ class FloorMapStoreImpl extends AbstractDocumentStore<FloorMapDoc> implements Fl
     /// The assets arrive as *path* assets — sub-paths beside the document's own entries —
     /// rather than extension assets, because their names are user-chosen file names and there is no
     /// fixed set of them.
+    ///
+    /// Importing the assets deletes everything the document already owns, so that only happens when the
+    /// store actually wrote the document. An import preview only reports that the assets would change.
     @Override
     public DocRef importDocument(final DocRef docRef,
                                  final ImportExportDocument importExportDocument,
                                  final ImportState importState,
                                  final ImportSettings importSettings) {
-        final DocRef storeDocRef = getStore()
-                .importDocument(docRef, importExportDocument, importState, importSettings);
-        // Only when the store actually wrote the document. An import preview (CREATE_CONFIRMATION)
-        // or an item the user did not tick must leave the live assets alone: setAssetsFromImport
-        // deletes everything under the owner before inserting.
-        if (!ImportSettings.ok(importSettings, importState)) {
+        final boolean isNewDoc = !getStore().exists(docRef);
+        final int previousMessageCount = NullSafe.size(importState.getMessageList());
+        final DocRef storeDocRef = getStore().importDocument(docRef, importExportDocument, importState, importSettings);
+
+        // The store reports a failure to import the document as an error message
+        final boolean isFailure = NullSafe.stream(importState.getMessageList())
+                .skip(previousMessageCount)
+                .anyMatch(message -> message.getSeverity().greaterThanOrEqual(Severity.ERROR));
+        if (isFailure) {
             return storeDocRef;
         }
+
+        final Collection<ImportExportAsset> pathAssets = importExportDocument.getPathAssets();
         try {
-            // The ref the store returned, not the one passed in. Equivalent today - StoreImpl only
-            // rewrites the name, never the UUID, and setAssetsFromImport keys on the UUID - so this
-            // is defensive rather than a fix. Worth doing because the failure it would cause is
-            // silent and destructive: setAssetsFromImport DELETES everything under the owner UUID
-            // before inserting, so a mismatched ref would both lose the imported assets and wipe
-            // whatever was already there.
-            documentAssetService.setAssetsFromImport(
-                    storeDocRef, importExportDocument.getPathAssets());
+            if (ImportSettings.ok(importSettings, importState)) {
+                documentAssetService.setAssetsFromImport(storeDocRef, pathAssets, isNewDoc);
+            } else if (ImportMode.CREATE_CONFIRMATION.equals(importSettings.getImportMode())
+                       && !isNewDoc
+                       && documentAssetService.isChangedByImport(storeDocRef, pathAssets)) {
+                // This is only a preview, so tell the user that the assets would change
+                importState.getUpdatedFieldList().add(ASSETS_FIELD_NAME);
+                importState.setState(State.UPDATE);
+            }
         } catch (final IOException e) {
             throw new RuntimeException(e);
         }

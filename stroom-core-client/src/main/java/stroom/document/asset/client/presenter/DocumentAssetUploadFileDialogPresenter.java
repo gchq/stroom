@@ -142,6 +142,14 @@ public class DocumentAssetUploadFileDialogPresenter
             return false;
         }
 
+        // Removing illegal characters could leave a name that can't be used
+        final String parsedFilename = parseFakeFilename(filename);
+        if (NullSafe.isBlankString(parsedFilename)
+            || DocumentAssetPresenterUtils.getNameErrorMessage(parsedFilename, null) != null) {
+            AlertEvent.fireWarn(this, "The file must be renamed before it can be uploaded", null);
+            return false;
+        }
+
         return true;
     }
 

@@ -16,11 +16,18 @@
 
 package stroom.document.asset.impl.db;
 
+import stroom.db.util.JooqUtil;
+import stroom.docstore.shared.DocDataType;
 import stroom.document.asset.impl.DocumentAssetDao;
+import stroom.document.asset.impl.db.jooq.Tables;
+import stroom.document.asset.shared.DocumentAsset;
 import stroom.document.asset.shared.DocumentAssets;
+import stroom.importexport.api.ByteArrayImportExportAsset;
 
+import com.google.common.hash.Hashing;
 import com.google.inject.Guice;
 import jakarta.inject.Inject;
+import org.assertj.core.api.Assertions;
 import org.assertj.core.api.AssertionsForClassTypes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +40,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Tests the Document Asset DAO.
@@ -43,6 +51,10 @@ public class TestDocumentAssetDao {
     @SuppressWarnings("unused")
     @Inject
     private DocumentAssetDao assetDao;
+
+    @SuppressWarnings("unused")
+    @Inject
+    private DocumentAssetDbConnProvider connProvider;
 
     @BeforeEach
     void setup() {
@@ -119,6 +131,146 @@ public class TestDocumentAssetDao {
         } finally {
             Files.delete(tempFile);
         }
+    }
+
+    /// Renaming a file must not change other assets whose paths start with the file's path.
+    @Test
+    void testRenameFileOnlyChangesThatFile() throws IOException {
+        final String ownerDocUuid = "docRenameFile";
+        final String userUuid = "userRenameFile";
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/q");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/q.txt");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/q../t.txt");
+
+        assetDao.updateRename(userUuid, ownerDocUuid, "/q", "/x", false);
+
+        assertDraftPaths(userUuid, ownerDocUuid, "/x", "/q.txt", "/q../t.txt");
+    }
+
+    /// Deleting a file must not delete other assets whose paths start with the file's path.
+    @Test
+    void testDeleteFileOnlyDeletesThatFile() throws IOException {
+        final String ownerDocUuid = "docDeleteFile";
+        final String userUuid = "userDeleteFile";
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/index");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/index.html");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/index-old/a.txt");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/INDEX");
+
+        assetDao.updateDelete(userUuid, ownerDocUuid, "/index", false);
+
+        assertDraftPaths(userUuid, ownerDocUuid, "/index.html", "/index-old/a.txt", "/INDEX");
+    }
+
+    /// Deleting a folder deletes everything in it, but nothing beside it.
+    @Test
+    void testDeleteFolderOnlyDeletesItsContents() throws IOException {
+        final String ownerDocUuid = "docDeleteFolder";
+        final String userUuid = "userDeleteFolder";
+        assetDao.updateNewFolder(userUuid, ownerDocUuid, "/css");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/css/fonts/a.txt");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/css.txt");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/CSS/b.txt");
+
+        assetDao.updateDelete(userUuid, ownerDocUuid, "/css", true);
+
+        assertDraftPaths(userUuid, ownerDocUuid, "/css.txt", "/CSS/b.txt");
+    }
+
+    /// The folder stays when the last file in it is deleted, whether or not it had its own asset.
+    @Test
+    void testDeleteFileKeepsItsFolder() throws IOException {
+        final String ownerDocUuid = "docKeepFolder";
+        final String userUuid = "userKeepFolder";
+        assetDao.updateNewFolder(userUuid, ownerDocUuid, "/one");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/one/a.txt");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/two/a.txt");
+
+        assetDao.updateDelete(userUuid, ownerDocUuid, "/one/a.txt", false);
+        assetDao.updateDelete(userUuid, ownerDocUuid, "/two/a.txt", false);
+
+        assertDraftPaths(userUuid, ownerDocUuid, "/one/", "/two/");
+    }
+
+    /// Saving removes folders that aren't empty, as their contents imply them, but never files.
+    @Test
+    void testSaveKeepsFilesWithSimilarPaths() throws IOException {
+        final String ownerDocUuid = "docSaveSimilar";
+        final String userUuid = "userSaveSimilar";
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/index");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/index.html");
+        assetDao.updateNewFolder(userUuid, ownerDocUuid, "/css");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/css/a.txt");
+
+        assetDao.saveDraftToLive(userUuid, ownerDocUuid);
+
+        assertDraftPaths(userUuid, ownerDocUuid, "/index", "/index.html", "/css/a.txt");
+    }
+
+    /// Saving a document isn't affected by drafts of other documents or by other users.
+    @Test
+    void testSaveIgnoresOtherDrafts() throws IOException {
+        final String ownerDocUuid = "docSaveMine";
+        final String userUuid = "userSaveMine";
+        assetDao.updateNewFile(userUuid, "docSaveOther", "/mine.json");
+        assetDao.updateNewFile("userSaveOther", ownerDocUuid, "/empty/a.txt");
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/mine");
+        assetDao.updateNewFolder(userUuid, ownerDocUuid, "/empty");
+
+        assetDao.saveDraftToLive(userUuid, ownerDocUuid);
+
+        assertDraftPaths(userUuid, ownerDocUuid, "/mine", "/empty/");
+    }
+
+    /// Import gives folders without a trailing slash, but they are stored with one as other folders are.
+    @Test
+    void testImportedFolders() throws IOException {
+        final String ownerDocUuid = "docImport";
+        final String userUuid = "userImport";
+        assetDao.setAssetsFromImport(ownerDocUuid, List.of(
+                new ByteArrayImportExportAsset("/one", DocDataType.BINARY, null),
+                new ByteArrayImportExportAsset("/two", DocDataType.BINARY, null),
+                new ByteArrayImportExportAsset("/two.txt", DocDataType.BINARY, new byte[]{1})));
+        assertDraftPaths(userUuid, ownerDocUuid, "/one/", "/two/", "/two.txt");
+
+        assetDao.updateDelete(userUuid, ownerDocUuid, "/one", true);
+        assetDao.updateRename(userUuid, ownerDocUuid, "/two", "/three", true);
+
+        assertDraftPaths(userUuid, ownerDocUuid, "/three/", "/two.txt");
+    }
+
+    /// Folders imported by earlier versions are stored without a trailing slash.
+    @Test
+    void testFoldersStoredWithoutTrailingSlash() throws IOException {
+        final String ownerDocUuid = "docOldImport";
+        final String userUuid = "userOldImport";
+        for (final String name : List.of("one", "two", "three")) {
+            assetDao.updateNewFolder(userUuid, ownerDocUuid, "/" + name);
+            JooqUtil.context(connProvider, context -> context
+                    .update(Tables.VISUALISATION_ASSETS_DRAFT)
+                    .set(Tables.VISUALISATION_ASSETS_DRAFT.PATH, "/" + name)
+                    .set(Tables.VISUALISATION_ASSETS_DRAFT.PATH_HASH,
+                            Hashing.sha256().hashString("/" + name, StandardCharsets.UTF_8).asBytes())
+                    .where(Tables.VISUALISATION_ASSETS_DRAFT.OWNER_DOC_UUID.eq(ownerDocUuid))
+                    .and(Tables.VISUALISATION_ASSETS_DRAFT.PATH.eq("/" + name + "/"))
+                    .execute());
+        }
+        assetDao.updateNewFile(userUuid, ownerDocUuid, "/three.txt");
+        assertDraftPaths(userUuid, ownerDocUuid, "/one", "/two", "/three", "/three.txt");
+
+        assetDao.updateDelete(userUuid, ownerDocUuid, "/one", true);
+        assetDao.updateRename(userUuid, ownerDocUuid, "/two", "/four", true);
+        assetDao.saveDraftToLive(userUuid, ownerDocUuid);
+
+        assertDraftPaths(userUuid, ownerDocUuid, "/four/", "/three", "/three.txt");
+    }
+
+    private void assertDraftPaths(final String userUuid,
+                                  final String ownerDocUuid,
+                                  final String... paths) throws IOException {
+        Assertions.assertThat(assetDao.fetchDraftAssets(userUuid, ownerDocUuid).getAssets())
+                .extracting(DocumentAsset::getPath)
+                .containsExactlyInAnyOrder(paths);
     }
 
     @Test

@@ -81,7 +81,7 @@ public class DocumentAssetPresenter<D extends AbstractDoc>
     /**
      * Illegal asset name characters - not allowed in any file or folder name
      */
-    private static final String ILLEGAL_ASSET_NAME_CHARACTERS = "/:";
+    private static final String ILLEGAL_ASSET_NAME_CHARACTERS = "/\\:";
 
     /**
      * Servlet path - start of the URL for the asset as retrieved via the Servlet
@@ -487,7 +487,9 @@ public class DocumentAssetPresenter<D extends AbstractDoc>
                                 }
                                 event.hide();
                             } else {
-                                AlertEvent.fireWarn(this, "Item name not set", event::reset);
+                                AlertEvent.fireWarn(this,
+                                        addItemDialog.getValidationErrorMessage(),
+                                        event::reset);
                             }
                         } else {
                             // Cancel pressed

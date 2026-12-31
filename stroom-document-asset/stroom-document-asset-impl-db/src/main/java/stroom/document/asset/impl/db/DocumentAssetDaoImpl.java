@@ -56,9 +56,13 @@ import java.sql.ResultSet;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * DB implementation of the DAO.
@@ -92,9 +96,6 @@ public class DocumentAssetDaoImpl implements DocumentAssetDao {
 
     /** Empty file content */
     private static final byte[] EMPTY_CONTENT = new byte[0];
-
-    /** First character in a SQL SUBSTRING function */
-    private static final int START_OF_SUBSTRING = 1;
 
     /** Maximum length of content that users can edit = 512KiB */
     private static final int MAX_EDITABLE_CONTENT_LENGTH = 1024 * 512;
@@ -651,36 +652,21 @@ public class DocumentAssetDaoImpl implements DocumentAssetDao {
             JooqUtil.transaction(connProvider, txnContext -> {
                 populateDraft(userUuid, ownerDocId, txnContext);
 
-                // Get a list of the paths to update
-                final Result<Record2<Integer, String>> result = txnContext
-                        .select(Tables.VISUALISATION_ASSETS_DRAFT.ID,
-                                Tables.VISUALISATION_ASSETS_DRAFT.PATH)
-                        .from(Tables.VISUALISATION_ASSETS_DRAFT)
-                        .where(Tables.VISUALISATION_ASSETS_DRAFT.DRAFT_USER_UUID.eq(userUuid)
-                                .and(Tables.VISUALISATION_ASSETS_DRAFT.OWNER_DOC_UUID.eq(ownerDocId))
-                                .and(isFolder
-                                        ? Tables.VISUALISATION_ASSETS_DRAFT.PATH.startsWith(slashedOldPath)
-                                        : Tables.VISUALISATION_ASSETS_DRAFT.PATH.eq(slashedOldPath)))
-                        .fetch();
-
-                // Update all the paths we've received
-                for (final Record2<Integer, String> record : result) {
-                    final Integer id = record.value1();
-                    final String recordOldPath = record.value2();
-
-                    // Does this path need updating? The old and new paths always start at the root
-                    if (recordOldPath.startsWith(slashedOldPath)) {
-                        final String recordNewPath = slashedNewPath + recordOldPath.substring(slashedOldPath.length());
+                // Update all the paths that are, or are inside, the renamed item
+                for (final DraftPath draftPath : fetchDraftPaths(userUuid, ownerDocId, txnContext)) {
+                    if (draftPath.isAtOrInside(slashedOldPath, isFolder)) {
+                        final String recordNewPath = slashedNewPath
+                                                     + draftPath.path().substring(slashedOldPath.length());
                         final byte[] hashedRecordNewPath =
                                 Hashing.sha256().hashString(recordNewPath, StandardCharsets.UTF_8).asBytes();
                         final int rowsUpdated = txnContext.update(Tables.VISUALISATION_ASSETS_DRAFT)
                                 .set(Tables.VISUALISATION_ASSETS_DRAFT.PATH, recordNewPath)
                                 .set(Tables.VISUALISATION_ASSETS_DRAFT.PATH_HASH, hashedRecordNewPath)
-                                .where(Tables.VISUALISATION_ASSETS_DRAFT.ID.eq(id))
+                                .where(Tables.VISUALISATION_ASSETS_DRAFT.ID.eq(draftPath.id()))
                                 .execute();
                         if (rowsUpdated != 1) {
                             throw new DataAccessException("1 row should have been updated for '"
-                                                          + recordOldPath + "' but "
+                                                          + draftPath.path() + "' but "
                                                           + rowsUpdated + " rows were updated");
                         }
                     }
@@ -715,14 +701,12 @@ public class DocumentAssetDaoImpl implements DocumentAssetDao {
         try {
             JooqUtil.transaction(connProvider, txnContext -> {
                 populateDraft(userUuid, ownerDocId, txnContext);
-                final String startsWithPattern = isFolder ? deletedPath : deletedPath + "/";
-                final int rowsDeleted = txnContext.deleteFrom(Tables.VISUALISATION_ASSETS_DRAFT)
-                        .where(Tables.VISUALISATION_ASSETS_DRAFT.DRAFT_USER_UUID.eq(userUuid)
-                                .and(Tables.VISUALISATION_ASSETS_DRAFT.OWNER_DOC_UUID.eq(ownerDocId))
-                                .and(Tables.VISUALISATION_ASSETS_DRAFT.PATH.eq(deletedPath)
-                                        .or(Tables.VISUALISATION_ASSETS_DRAFT.PATH.startsWith(startsWithPattern)))
-                        )
-                        .execute();
+                final Map<Boolean, List<DraftPath>> draftPaths =
+                        fetchDraftPaths(userUuid, ownerDocId, txnContext)
+                                .stream()
+                                .collect(Collectors.partitioningBy(draftPath ->
+                                        draftPath.isAtOrInside(deletedPath, isFolder)));
+                final int rowsDeleted = deleteDraftPaths(draftPaths.get(true), txnContext);
 
                 // If deleting the root of a tree then more than 1 rows will be deleted
                 if (rowsDeleted < 1) {
@@ -733,10 +717,13 @@ public class DocumentAssetDaoImpl implements DocumentAssetDao {
 
                 markUpdateAsDelete(userUuid, ownerDocId, txnContext);
 
-                // Make sure that an asset exists for the parent of the deleted asset.
-                // This will always be a folder.
+                // Make sure that the parent of the deleted asset, which is always a folder, still exists.
+                // It needs its own asset unless it already has one, or has something else in it.
                 final String parentPath = getParentPath(deletedPath);
-                if (!parentPath.isEmpty()) {
+                final boolean parentExists = draftPaths.get(false)
+                        .stream()
+                        .anyMatch(draftPath -> draftPath.isAtOrInside(parentPath, true));
+                if (!parentPath.isEmpty() && !parentExists) {
 
                     final byte[] hashParentPath = Hashing.sha256().hashString(parentPath,
                             StandardCharsets.UTF_8).asBytes();
@@ -757,12 +744,10 @@ public class DocumentAssetDaoImpl implements DocumentAssetDao {
                                     hashParentPath,
                                     BYTE_TRUE,
                                     null)
-                            .onDuplicateKeyIgnore()
                             .execute();
 
-
-                    if (rowsInserted != 1 && rowsInserted != 0) {
-                        throw new DataAccessException("1 row should have been inserted (or ignored) for '"
+                    if (rowsInserted != 1) {
+                        throw new DataAccessException("1 row should have been inserted for '"
                                                       + parentPath + "' but "
                                                       + rowsInserted + " rows were inserted");
                     }
@@ -1079,10 +1064,10 @@ public class DocumentAssetDaoImpl implements DocumentAssetDao {
 
                     for (final ImportExportAsset asset : pathAssets) {
                         final String assetUuid = UUID.randomUUID().toString();
-                        final String path = asset.getKey();
-                        final byte[] pathHash = Hashing.sha256().hashString(path, StandardCharsets.UTF_8).asBytes();
                         final byte[] data = asset.getInputData();
                         final boolean isFolder = data == null;
+                        final String path = slashPath(asset.getKey(), isFolder);
+                        final byte[] pathHash = Hashing.sha256().hashString(path, StandardCharsets.UTF_8).asBytes();
 
                         txnContext
                                 .insertInto(Tables.VISUALISATION_ASSETS,
@@ -1255,7 +1240,7 @@ public class DocumentAssetDaoImpl implements DocumentAssetDao {
     }
 
     /**
-     * Goes through the draft assets and removes any duplicate assets.
+     * Goes through the draft assets and removes any folders that have something in them.
      * For example, given the assets "/folder/", "/folder/subfolder/",
      * "/folder/subfolder/file.ext" we only want "/folder/subfolder/file.ext".
      * The rest can be deleted as they are not necessary.
@@ -1271,28 +1256,47 @@ public class DocumentAssetDaoImpl implements DocumentAssetDao {
                                             final DSLContext txnContext)
             throws DataAccessException {
 
-        final Table<?> tmp = txnContext.select(Tables.VISUALISATION_ASSETS_DRAFT.PATH,
-                        Tables.VISUALISATION_ASSETS_DRAFT.PATH_HASH)
+        final List<DraftPath> draftPaths = fetchDraftPaths(userUuid, ownerDocId, txnContext);
+        final Set<String> parentPaths = new HashSet<>();
+        for (final DraftPath draftPath : draftPaths) {
+            String parentPath = getParentPath(draftPath.path());
+            while (!parentPath.isEmpty()) {
+                parentPaths.add(parentPath);
+                parentPath = getParentPath(parentPath);
+            }
+        }
+
+        final List<DraftPath> duplicates = draftPaths.stream()
+                .filter(draftPath -> draftPath.isFolder() && parentPaths.contains(draftPath.path()))
+                .toList();
+        deleteDraftPaths(duplicates, txnContext);
+    }
+
+    private static List<DraftPath> fetchDraftPaths(final String userUuid,
+                                                   final String ownerDocId,
+                                                   final DSLContext txnContext) {
+        return txnContext
+                .select(Tables.VISUALISATION_ASSETS_DRAFT.ID,
+                        Tables.VISUALISATION_ASSETS_DRAFT.PATH,
+                        Tables.VISUALISATION_ASSETS_DRAFT.IS_FOLDER)
                 .from(Tables.VISUALISATION_ASSETS_DRAFT)
                 .where(Tables.VISUALISATION_ASSETS_DRAFT.DRAFT_USER_UUID.eq(userUuid)
                         .and(Tables.VISUALISATION_ASSETS_DRAFT.OWNER_DOC_UUID.eq(ownerDocId)))
-                .asTable("tmp");
-        final Field<String> tmpPath = tmp.field(Tables.VISUALISATION_ASSETS_DRAFT.PATH);
+                .fetch(record -> {
+                    final boolean isFolder = record.value3() == BYTE_TRUE;
+                    // Folders that were imported in the past have no trailing slash
+                    return new DraftPath(record.value1(), slashPath(record.value2(), isFolder), isFolder);
+                });
+    }
 
-        if (tmpPath != null) {
-            txnContext.deleteFrom(Tables.VISUALISATION_ASSETS_DRAFT)
-                    .where(DSL.exists(txnContext.selectOne()
-                            .from(tmp)
-                            .where(Tables.VISUALISATION_ASSETS_DRAFT.IS_FOLDER.eq(BYTE_TRUE)
-                                    .and(DSL.function("LOCATE",
-                                            Integer.class,
-                                            Tables.VISUALISATION_ASSETS_DRAFT.PATH,
-                                            tmpPath).eq(1))
-                                    .and(tmpPath.ne(Tables.VISUALISATION_ASSETS_DRAFT.PATH)))))
-                    .and(Tables.VISUALISATION_ASSETS_DRAFT.DRAFT_USER_UUID.eq(userUuid)
-                            .and(Tables.VISUALISATION_ASSETS_DRAFT.OWNER_DOC_UUID.eq(ownerDocId)))
-                    .execute();
-        }
+    private static int deleteDraftPaths(final List<DraftPath> draftPaths,
+                                        final DSLContext txnContext) {
+        final List<Integer> ids = draftPaths.stream()
+                .map(DraftPath::id)
+                .toList();
+        return txnContext.deleteFrom(Tables.VISUALISATION_ASSETS_DRAFT)
+                .where(Tables.VISUALISATION_ASSETS_DRAFT.ID.in(ids))
+                .execute();
     }
 
     /**
@@ -1330,4 +1334,21 @@ public class DocumentAssetDaoImpl implements DocumentAssetDao {
         }
     }
 
+    /**
+     * The path of a draft asset.
+     * Paths are compared here rather than in SQL as the database ignores case and accents.
+     * @param id The ID of the draft record.
+     * @param path The path, which starts with a slash, and also ends with one if it is a folder.
+     * @param isFolder true if the asset is a folder, false if it is a file.
+     */
+    private record DraftPath(int id, String path, boolean isFolder) {
+
+        private boolean isAtOrInside(final String otherPath, final boolean isOtherFolder) {
+            // Only folders have anything inside them.
+            // The trailing slash of a folder stops its path matching items beside it.
+            return isOtherFolder
+                    ? path.startsWith(otherPath)
+                    : path.equals(otherPath);
+        }
+    }
 }

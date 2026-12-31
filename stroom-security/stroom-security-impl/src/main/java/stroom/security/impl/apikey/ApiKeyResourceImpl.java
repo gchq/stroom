@@ -27,6 +27,7 @@ import stroom.security.shared.VerifyApiKeyRequest;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
+import stroom.util.rest.RestUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.StringUtil;
@@ -64,7 +65,8 @@ public class ApiKeyResourceImpl implements ApiKeyResource {
 
     @Override
     public HashedApiKey update(final int id, final HashedApiKey apiKey) {
-        return apiKeyServiceProvider.get().update(apiKey);
+        RestUtil.requireMatchingIds(id, apiKey);
+        return apiKeyServiceProvider.get().update(id, apiKey);
     }
 
     @Override

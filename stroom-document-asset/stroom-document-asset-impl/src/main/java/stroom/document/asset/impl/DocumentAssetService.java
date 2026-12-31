@@ -24,9 +24,14 @@ import stroom.importexport.api.ImportExportAsset;
 import stroom.resource.api.ResourceStore;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.entityevent.EntityAction;
+import stroom.util.entityevent.EntityEvent;
+import stroom.util.entityevent.EntityEventBus;
 import stroom.util.io.ByteSize;
+import stroom.util.io.PathSegmentUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.PermissionException;
@@ -42,7 +47,10 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -63,6 +71,9 @@ public class DocumentAssetService {
     /** Security checks */
     private final SecurityContext securityContext;
 
+    /** Tells every node that assets have changed */
+    private final EntityEventBus entityEventBus;
+
     private final Provider<ExplorerNodeService> explorerNodeServiceProvider;
 
     /**
@@ -76,11 +87,13 @@ public class DocumentAssetService {
     public DocumentAssetService(final DocumentAssetDao dao,
                                 final ResourceStore resourceStore,
                                 final SecurityContext securityContext,
+                                final EntityEventBus entityEventBus,
                                 final Provider<ExplorerNodeService> explorerNodeServiceProvider,
                                 final Provider<DocumentAssetConfig> configProvider) {
         this.dao = dao;
         this.resourceStore = resourceStore;
         this.securityContext = securityContext;
+        this.entityEventBus = entityEventBus;
         this.explorerNodeServiceProvider = explorerNodeServiceProvider;
         this.configProvider = configProvider;
     }
@@ -122,6 +135,7 @@ public class DocumentAssetService {
 
         final DocRef docRef = getDocRef(ownerDocId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+            checkPath(path, true);
             dao.updateNewFolder(
                     securityContext.getUserRef().getUuid(),
                     ownerDocId,
@@ -147,6 +161,7 @@ public class DocumentAssetService {
 
         final DocRef docRef = getDocRef(ownerDocId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+            checkPath(path, false);
             dao.updateNewFile(
                     securityContext.getUserRef().getUuid(),
                     ownerDocId,
@@ -172,46 +187,51 @@ public class DocumentAssetService {
         Objects.requireNonNull(path);
         Objects.requireNonNull(resourceKey);
 
-        final DocRef docRef = getDocRef(ownerDocId);
-        if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
-            final Path uploadPath = resourceStore.getTempFile(resourceKey);
-            if (!uploadPath.toFile().exists()) {
-                throw new IOException("The uploaded file does not exist");
-            }
+        try {
+            final DocRef docRef = getDocRef(ownerDocId);
+            if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+                checkPath(path, false);
+                final Path uploadPath = resourceStore.getTempFile(resourceKey);
+                if (uploadPath == null || !uploadPath.toFile().exists()) {
+                    throw new IOException("The uploaded file does not exist");
+                }
 
-            // Check the size before anything reaches the database. Nothing bounded this, so the
-            // only limits were the client's patience and the column's; a file too large to be
-            // useful still became a row that every export then had to carry.
-            //
-            // The upload is already a temp file by this point, so this is one stat call rather
-            // than a counting stream. It does mean the bytes have been accepted and written to
-            // disk before being refused - bounding that would have to happen in the HTTP layer,
-            // which is a different concern - but the durable cost is the blob, and this stops it.
-            final ByteSize maxUploadSize = configProvider.get().getMaxUploadSize();
-            final long uploadSize = Files.size(uploadPath);
-            if (maxUploadSize != null && uploadSize > maxUploadSize.getBytes()) {
-                resourceStore.deleteTempFile(resourceKey);
-                throw new IOException("The uploaded file is "
-                                      + ModelStringUtil.formatIECByteSizeString(uploadSize)
-                                      + ", which is larger than the maximum of "
-                                      + maxUploadSize
-                                      + " (documentAsset.maxUploadSize). Upload a smaller file, or "
-                                      + "raise that limit.");
-            }
+                // Check the size before anything reaches the database. Nothing bounded this, so the
+                // only limits were the client's patience and the column's; a file too large to be
+                // useful still became a row that every export then had to carry.
+                //
+                // The upload is already a temp file by this point, so this is one stat call rather
+                // than a counting stream. It does mean the bytes have been accepted and written to
+                // disk before being refused - bounding that would have to happen in the HTTP layer,
+                // which is a different concern - but the durable cost is the blob, and this stops it.
+                final ByteSize maxUploadSize = configProvider.get().getMaxUploadSize();
+                final long uploadSize = Files.size(uploadPath);
+                if (maxUploadSize != null && uploadSize > maxUploadSize.getBytes()) {
+                    throw new IOException("The uploaded file is "
+                                          + ModelStringUtil.formatIECByteSizeString(uploadSize)
+                                          + ", which is larger than the maximum of "
+                                          + maxUploadSize
+                                          + " (documentAsset.maxUploadSize). Upload a smaller file, or "
+                                          + "raise that limit.");
+                }
 
-            // Stream the data into the database from the temp file
-            try (final InputStream uploadStream = new BufferedInputStream(new FileInputStream(uploadPath.toFile()))) {
-                dao.updateNewUploadedFile(
-                        securityContext.getUserRef().getUuid(),
-                        ownerDocId,
-                        path,
-                        uploadStream);
-                resourceStore.deleteTempFile(resourceKey);
+                // Stream the data into the database from the temp file
+                try (final InputStream uploadStream =
+                        new BufferedInputStream(new FileInputStream(uploadPath.toFile()))) {
+                    dao.updateNewUploadedFile(
+                            securityContext.getUserRef().getUuid(),
+                            ownerDocId,
+                            path,
+                            uploadStream);
+                }
+            } else {
+                LOGGER.warn("User does not have permission to create a new file from an upload: '{}'", path);
+                throw new PermissionException(securityContext.getUserRef(),
+                        "You do not have permission to edit this asset");
             }
-        } else {
-            LOGGER.warn("User does not have permission to create a new file from an upload: '{}'", path);
-            throw new PermissionException(securityContext.getUserRef(),
-                    "You do not have permission to edit this asset");
+        } finally {
+            // The user has to upload the file again if it couldn't be stored
+            resourceStore.deleteTempFile(resourceKey);
         }
     }
 
@@ -259,6 +279,8 @@ public class DocumentAssetService {
 
         final DocRef docRef = getDocRef(ownerDocId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+            // Only the new path is checked so that an asset with an unsafe path can be given a safe one
+            checkPath(newPath, isFolder);
             dao.updateRename(
                     securityContext.getUserRef().getUuid(),
                     ownerDocId,
@@ -343,6 +365,7 @@ public class DocumentAssetService {
         final DocRef docRef = getDocRef(ownerDocId);
         if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
             dao.saveDraftToLive(securityContext.getUserRef().getUuid(), ownerDocId);
+            fireUpdate(docRef);
         } else {
             LOGGER.warn("User does not have permission to save assets");
             throw new PermissionException(securityContext.getUserRef(),
@@ -388,6 +411,7 @@ public class DocumentAssetService {
                         toOwnerDocId,
                         updatedContentPath,
                         updatedContent);
+                fireUpdate(toDocRef);
             } else {
                 LOGGER.warn("User does not have permission to saveAs this document");
                 throw new PermissionException(securityContext.getUserRef(),
@@ -463,56 +487,70 @@ public class DocumentAssetService {
      * Sets assets for this document during import.
      * @param docRef The document that owns these assets.
      * @param pathAssets The assets associated with the doc.
+     * @param isNewDoc true if this import has just created the document. Nobody has any permissions on
+     *                 it until it is added to the explorer, so they can't be checked.
      * @throws IOException If something goes wrong.
-     * @throws PermissionException If the user doesn't have EDIT permission.
+     * @throws PermissionException If the document isn't new and the user doesn't have EDIT permission.
      */
     public void setAssetsFromImport(final DocRef docRef,
-                             final Collection<ImportExportAsset> pathAssets)
+                                    final Collection<ImportExportAsset> pathAssets,
+                                    final boolean isNewDoc)
         throws IOException, PermissionException {
 
-        if (securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
+        if (isNewDoc || securityContext.hasDocumentPermission(docRef, DocumentPermission.EDIT)) {
             dao.setAssetsFromImport(docRef.getUuid(), pathAssets);
+            // A document that was deleted and is now imported again could still have cached assets
+            fireUpdate(docRef);
         } else {
             throw new PermissionException(securityContext.getUserRef(),
                     "You do not have permission to import these assets");
         }
     }
 
-    /**
-     * Copies assets from the source document into the destination document.
-     * Any assets already in the destination document won't be deleted.
-     * @param fromDocRef Where the assets are coming from.
-     * @param toDocRef Where the assets are going.
-     * @throws IOException If something goes wrong
-     * @throws PermissionException If the user doesn't have EDIT permission
-     */
-    public void copyAssetsToDoc(final DocRef fromDocRef,
-                         final DocRef toDocRef)
-        throws IOException, PermissionException {
+    /// Finds out whether an import would change the assets of an existing document.
+    ///
+    /// @param docRef     The document that owns the existing assets.
+    /// @param pathAssets The assets that would be imported.
+    /// @return true if any asset would be added, removed or changed.
+    /// @throws IOException         If something goes wrong.
+    /// @throws PermissionException If the user doesn't have VIEW permission.
+    public boolean isChangedByImport(final DocRef docRef,
+                                     final Collection<ImportExportAsset> pathAssets)
+            throws IOException, PermissionException {
 
-        LOGGER.info("Copying assets from {} to {}", fromDocRef, toDocRef);
+        final Map<String, byte[]> existingContent = getContentByPath(getAssetsForExport(docRef));
+        final Map<String, byte[]> importedContent = getContentByPath(pathAssets);
+        return !existingContent.keySet().equals(importedContent.keySet())
+               || existingContent.entrySet()
+                       .stream()
+                       .anyMatch(entry ->
+                               !Arrays.equals(entry.getValue(), importedContent.get(entry.getKey())));
+    }
 
-        if (securityContext.hasDocumentPermission(fromDocRef, DocumentPermission.EDIT)) {
-            if (securityContext.hasDocumentPermission(toDocRef, DocumentPermission.EDIT)) {
-                dao.copyLiveAssets(fromDocRef.getUuid(), toDocRef.getUuid());
-            } else {
-                throw new PermissionException(securityContext.getUserRef(),
-                        "You do not have permission to copy to the destination document");
+    private static Map<String, byte[]> getContentByPath(final Collection<ImportExportAsset> assets)
+            throws IOException {
+        final Map<String, byte[]> contentByPath = new HashMap<>();
+        for (final ImportExportAsset asset : assets) {
+            final byte[] content = asset.getInputData();
+            String path = asset.getKey();
+            // Use the same form as the stored paths. Imported folders have no trailing slash.
+            if (!path.startsWith("/")) {
+                path = "/" + path;
             }
-        } else {
-            throw new PermissionException(securityContext.getUserRef(),
-                    "You do not have permission to copy the source document");
+            if (content == null && !path.endsWith("/")) {
+                path = path + "/";
+            }
+            contentByPath.put(path, content);
         }
+        return contentByPath;
     }
 
     /// Copies the live assets of a document into a document that has just been created as a copy
     /// of it, for a document store's `copyDocument`.
     ///
-    /// [#copyAssetsToDoc] cannot serve that purpose: it requires EDIT on the destination, but the
-    /// explorer only grants permissions on a copy after the store's `copyDocument` has returned,
-    /// so for anyone but an administrator the check failed - leaving a half-made copy behind. Here
-    /// the caller needs only VIEW on the source, which is what copying the document itself needs,
-    /// and nothing is checked on the destination.
+    /// The explorer only grants permissions on a copy after the store's `copyDocument` has returned,
+    /// so nothing is checked on the destination. The caller needs only VIEW on the source, which is
+    /// what copying the document itself needs.
     ///
     /// Only call this with a destination the calling store has itself just created.
     ///
@@ -569,4 +607,24 @@ public class DocumentAssetService {
         }
     }
 
+    private void fireUpdate(final DocRef docRef) {
+        try {
+            // Other handlers of this event, e.g. the content index, need the name
+            final DocRef namedDocRef = docRef.getName() != null
+                    ? docRef
+                    : getDocRef(docRef.getUuid());
+            EntityEvent.fire(entityEventBus, namedDocRef, EntityAction.UPDATE);
+        } catch (final RuntimeException e) {
+            // The assets have already been changed so don't tell the user that it failed
+            LOGGER.error(() -> LogUtil.message("Error firing update event for {}: {}",
+                    docRef, e.getMessage()), e);
+        }
+    }
+
+    private static void checkPath(final String path, final boolean isFolder) {
+        PathSegmentUtil.requireSafeRelativePath(path);
+        if (!isFolder && path.endsWith("/")) {
+            throw new IllegalArgumentException("The path of a file must not end with '/': '" + path + "'");
+        }
+    }
 }

@@ -28,7 +28,8 @@ import java.util.regex.Pattern;
  * pure-traversal segments {@code .} and {@code ..}. Everything else (spaces, dots within the value, case,
  * non-ASCII letters) is preserved so the value stays human-readable.
  * <p>
- * This operates on a <b>single segment</b>, never a whole path - callers that assemble a path from a template
+ * Except for {@link #requireSafeRelativePath(String)}, which checks each segment of a path, this operates on a
+ * <b>single segment</b>, never a whole path - callers that assemble a path from a template
  * (e.g. {@link PathCreator}) must normalise each substituted value, not the finished path, otherwise the
  * template's own separators would be stripped.
  */
@@ -78,6 +79,37 @@ public final class PathSegmentUtil {
             throw new IllegalArgumentException("Unsafe path segment: '" + segment + "'");
         }
         return segment;
+    }
+
+    /// Fail-closed check for a relative path made up of several segments separated by `/`, e.g. the
+    /// path of an asset within a document. Every segment must be safe, see [#isSafeSegment(String)],
+    /// so the path can't lead outside the directory it is resolved against.
+    ///
+    /// One leading and one trailing `/` are allowed, as they are often used to show that a path
+    /// starts at the root of its document or is a folder. The caller must remove a leading `/`
+    /// before resolving the path against a directory.
+    ///
+    /// @param path The path to check.
+    /// @return The path unchanged.
+    /// @throws IllegalArgumentException If the path is null or has no segments, or if any segment
+    ///                                  is empty or otherwise unsafe.
+    public static String requireSafeRelativePath(final String path) {
+        if (path == null) {
+            throw new IllegalArgumentException("Path must not be null");
+        }
+        final int start = path.startsWith("/")
+                ? 1
+                : 0;
+        final int end = path.length() > start && path.endsWith("/")
+                ? path.length() - 1
+                : path.length();
+        // A negative limit keeps trailing empty segments so that they are refused
+        for (final String segment : path.substring(start, end).split("/", -1)) {
+            if (!isSafeSegment(segment)) {
+                throw new IllegalArgumentException("Unsafe path '" + path + "'");
+            }
+        }
+        return path;
     }
 
     /**
