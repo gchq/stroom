@@ -41,7 +41,7 @@ class TestDayArithmetic {
             "${a} - ${b}|date:2024-07-01|duration:PT2H|datetime 2024-06-30T21:00:00.000Z",
             // Dates are a period of days apart, and a date and a datetime a duration.
             "${a} - ${b}|date:2024-07-03|date:2024-07-01|period P2D",
-            "${a} - ${b}|date:2024-01-01|date:2024-07-01|period P-182D",
+            "${a} - ${b}|date:2024-01-01|date:2024-07-01|period -P182D",
             "${a} - ${b}|date:2024-07-01|datetime:2024-06-30T22:00:00Z|duration 1h",
             "${a} - ${b}|datetime:2024-07-01T00:00:00Z|date:2024-07-01|duration 1h",
             // Anything else is refused.

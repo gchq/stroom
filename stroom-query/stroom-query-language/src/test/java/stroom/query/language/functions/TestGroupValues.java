@@ -20,6 +20,9 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.Period;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -68,22 +71,45 @@ class TestGroupValues {
         assertThat(GroupValues.keyForm(null)).isNull();
     }
 
-    /// A period of only days is keyed as the duration that it equals, so they group and join together, but one of
-    /// months keeps its own key.
+    /// A period is never keyed as a duration, so `P1D` and `24h` are two groups and never match as the keys of a
+    /// join, though `1d` and `24h` are one duration, and `P2W` and `P14D` one period.
     @Test
-    void periodsOfDaysAreKeyedAsDurations() {
+    void periodsAreNeverKeyedAsDurations() {
         final Val day = ValPeriod.create(0, 0, 1);
         final Val hours = ValDuration.create(Duration.ofHours(24));
-        assertThat(GroupValues.keyForm(day)).isEqualTo(hours);
-        assertThat(GroupValues.joinKey(day)).isEqualTo(GroupValues.joinKey(hours));
+        assertThat(GroupValues.keyForm(day)).isSameAs(day);
+        assertThat(GroupValues.keyForm(day)).isNotEqualTo(GroupValues.keyForm(hours));
+        assertThat(GroupValues.joinKey(day)).isNotEqualTo(GroupValues.joinKey(hours));
         assertThat(GroupValues.joinKey(ValPeriod.create(0, 0, 7)))
-                .isEqualTo(GroupValues.joinKey(ValDuration.create(Duration.ofDays(7))));
+                .isNotEqualTo(GroupValues.joinKey(ValDuration.create(Duration.ofDays(7))));
+        assertThat(GroupValues.joinKey(ValDuration.create(Duration.ofDays(1)))).isEqualTo(GroupValues.joinKey(hours));
+        assertThat(GroupValues.joinKey(ValPeriod.create(Period.ofWeeks(2))))
+                .isEqualTo(GroupValues.joinKey(ValPeriod.create(0, 0, 14)));
         final Val month = ValPeriod.create(0, 1, 0);
         assertThat(GroupValues.keyForm(month)).isSameAs(month);
         assertThat(GroupValues.joinKey(month)).isNotEqualTo(GroupValues.joinKey(ValDuration.create(
                 Duration.ofDays(30))));
-        assertThat(GroupValues.joinRefusal(Type.DURATION, Type.PERIOD)).isNull();
+        assertThat(GroupValues.joinRefusal(Type.DURATION, Type.PERIOD))
+                .isEqualTo("The keys of a join must be of one kind, but are a duration and a period, which never "
+                           + "match. A period has no fixed length");
+        assertThat(GroupValues.joinRefusal(Type.PERIOD, Type.DURATION)).contains("A period has no fixed length");
+        assertThat(GroupValues.joinRefusal(Type.PERIOD, Type.PERIOD)).isNull();
+        assertThat(GroupValues.joinRefusal(Type.DURATION, Type.DURATION)).isNull();
         assertThat(GroupValues.joinRefusal(Type.DATETIME, Type.PERIOD)).contains("must be of one kind");
+    }
+
+    /// A date is never joined with a datetime, and the refusal names the date of the datetime first.
+    @Test
+    void dateAndDatetimeAreNeverJoined() {
+        assertThat(GroupValues.joinRefusal(Type.DATE, Type.DATETIME))
+                .isEqualTo("The keys of a join must be of one kind, but are a date and a datetime, which never "
+                           + "match. Take the date of the datetime, as in date(x), or the start of the day of the "
+                           + "date, as in startOfDay(x)");
+        assertThat(GroupValues.joinRefusal(Type.DATETIME, Type.DATE)).contains("as in date(x)");
+        final Val day = ValDate.create(LocalDate.parse("2024-07-01"));
+        final Val midnight = ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z"));
+        assertThat(GroupValues.joinKey(day)).isNotEqualTo(GroupValues.joinKey(midnight));
+        assertThat(GroupValues.keyForm(day)).isNotEqualTo(GroupValues.keyForm(midnight));
     }
 
     // A list is of the key forms of its values.

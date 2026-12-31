@@ -19,7 +19,6 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
-import java.time.ZoneId;
 import java.util.function.Supplier;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
@@ -41,21 +40,18 @@ import java.util.function.Supplier;
 class Coalesce extends AbstractManyChildFunction {
 
     static final String NAME = "coalesce";
-    private final Supplier<ZoneId> zone;
     private OneType oneType;
 
     /// Creates the function.
     ///
-    /// @param expressionContext The context of the expression, whose time zone a date widens to a datetime in.
-    /// @param name              The name the function was called by.
-    public Coalesce(final ExpressionContext expressionContext, final String name) {
+    /// @param name The name the function was called by.
+    public Coalesce(final String name) {
         super(name, 2, Integer.MAX_VALUE);
-        zone = new QueryZone(expressionContext);
     }
 
     @Override
     public void setParams(final Param[] given) throws ParseException {
-        oneType = OneType.of(name, given, zone);
+        oneType = OneType.of(name, given);
         final Param[] params = new Param[given.length];
         for (int i = 0; i < given.length; i++) {
             params[i] = oneType.fitConstant(given[i]);

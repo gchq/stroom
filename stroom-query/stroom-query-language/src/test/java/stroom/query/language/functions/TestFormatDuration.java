@@ -90,8 +90,8 @@ public class TestFormatDuration extends AbstractFunctionTest<FormatDuration> {
                 .isEqualTo(ValErr.create(
                         "A long is not a duration. Make a number a duration with its unit, as in x * 1ms"));
         assertThat(DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, expression, ValPeriod.create(0, 0, 2)))
-                .isEqualTo(ValErr.create("A period is not a duration. Cast it, as in toDuration(x), which makes a day "
-                                         + "24 hours"));
+                .isEqualTo(ValErr.create("A period is not a duration. A period has no fixed length, so is never a "
+                                         + "duration"));
     }
 
     @ParameterizedTest

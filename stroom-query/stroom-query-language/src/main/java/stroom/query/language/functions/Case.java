@@ -90,7 +90,7 @@ class Case extends AbstractManyChildFunction {
                 results[j] = params[i];
             }
             results[results.length - 1] = params[params.length - 1];
-            oneType = OneType.of(name, results, zone);
+            oneType = OneType.of(name, results);
             for (int i = 2; i < params.length; i += 2) {
                 params[i] = oneType.fitConstant(params[i]);
             }

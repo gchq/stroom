@@ -96,19 +96,28 @@ class TestSortOrder {
                 ValList.ofAny(List.of(ValLong.create(1), ValString.create("a")))));
     }
 
-    /// A period of only days is among the durations by its length, 24 hours a day, as `<` puts it, and one of months
-    /// is after them.
+    /// A duration and a period are two kinds, so every period is after every duration, even `-P1M` and `P1D`, and
+    /// periods are by months and then days, never by an estimated length.
     @Test
-    void periodsOfDaysAreAmongDurations() {
+    void everyPeriodIsAfterEveryDuration() {
         assertSorted(CASE_SENSITIVE, List.of(
                 ValDuration.create(Duration.ofHours(23)),
-                ValPeriod.create(0, 0, 1),
+                ValDuration.create(Duration.ofHours(24)),
                 ValDuration.create(Duration.ofHours(25)),
-                ValPeriod.create(0, 0, 7),
                 ValDuration.create(Duration.ofDays(8)),
-                ValPeriod.create(0, 1, 0)));
+                ValDuration.create(Duration.ofSeconds(Long.MAX_VALUE, 999_999_999L)),
+                ValPeriod.create(0, -1, 0),
+                ValPeriod.create(0, 0, 1),
+                ValPeriod.create(0, 0, 7),
+                ValPeriod.create(0, 0, 40),
+                ValPeriod.create(0, 1, 0),
+                ValPeriod.create(0, 1, 1),
+                ValPeriod.create(0, 2, 0)));
         assertThat(CASE_SENSITIVE.compare(ValPeriod.create(0, 0, 1), ValDuration.create(Duration.ofHours(24))))
-                .isZero();
+                .isPositive();
+        assertThat(CASE_SENSITIVE.compare(ValDuration.create(Duration.ofDays(1)),
+                ValDuration.create(Duration.ofHours(24)))).isZero();
+        assertThat(CASE_SENSITIVE.compare(ValPeriod.create(1, 0, 0), ValPeriod.create(0, 12, 0))).isZero();
     }
 
     @Test

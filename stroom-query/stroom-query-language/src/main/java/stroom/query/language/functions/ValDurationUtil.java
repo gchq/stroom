@@ -73,7 +73,10 @@ public class ValDurationUtil {
     // Only a duration is formatted: text is cast with toDuration(), and a number is given its unit.
     private static Val format(final Val value, final LongFunction<String> formatter) {
         if (value instanceof final ValDuration duration) {
-            return ValString.create(formatter.apply(duration.toWholeMillis()));
+            final Long millis = duration.toWholeMillis();
+            return millis == null
+                    ? ValErr.create("The duration is too long to be written in milliseconds")
+                    : ValString.create(formatter.apply(millis));
         }
         return value.type().isValue()
                 ? ValErr.create(notADuration(value))
@@ -89,8 +92,8 @@ public class ValDurationUtil {
             case final ValString ignored -> "Text is not a duration. Cast it, as in toDuration(x)";
             case final ValNumber ignored -> Casts.article(val.type()) + " is not a duration. Make a number a "
                                             + "duration with its unit, as in x * 1ms";
-            case final ValPeriod ignored -> "A period is not a duration. Cast it, as in toDuration(x), which makes "
-                                            + "a day 24 hours";
+            case final ValPeriod ignored -> "A period is not a duration. A period has no fixed length, so is never a "
+                                            + "duration";
             default -> Casts.article(val.type()) + " is not a duration";
         };
     }
@@ -106,17 +109,16 @@ public class ValDurationUtil {
 
     /// Reads a value as a duration.
     ///
-    /// @param val A duration, a period of only days, a number of milliseconds or text of a duration.
-    /// @return A duration, or an error if the value is not one. A null or an error is returned as it is and blank
-    ///         text gives null.
+    /// @param val A duration, a number of milliseconds or text of a duration.
+    /// @return A duration, or an error if the value is not one, as a period is not. A null or an error is returned
+    ///         as it is and blank text gives null.
     public static Val toDuration(final Val val) {
         return toDuration(val, ValDurationUtil::parseDuration);
     }
 
     /// Reads a value as a duration whose text is in a pattern.
     ///
-    /// @param val     Text in the pattern, a number of the unit of a pattern that is only one unit, or a duration or
-    ///                period of only days.
+    /// @param val     Text in the pattern, a number of the unit of a pattern that is only one unit, or a duration.
     /// @param pattern The pattern, which must be one that can be read.
     /// @return A duration, or an error if the value is not one. A null or an error is returned as it is and blank
     ///         text gives null.
@@ -164,7 +166,7 @@ public class ValDurationUtil {
     /// Reads a value as the milliseconds of a duration.
     ///
     /// @param val A duration, or any value that [#toDuration(Val)] can read as one.
-    /// @return The milliseconds, or `null` if it is not a duration.
+    /// @return The milliseconds, or `null` if it is not a duration, or is one whose milliseconds don't fit 64 bits.
     public static Long toMillis(final Val val) {
         if (val instanceof ValString) {
             try {
@@ -174,13 +176,13 @@ public class ValDurationUtil {
             }
         }
         return toDuration(val) instanceof final ValDuration duration
-                ? Long.valueOf(duration.toWholeMillis())
+                ? duration.toWholeMillis()
                 : null;
     }
 
     /// Reads a value as a duration, as [#toDuration(Val)] does except that text must be in ISO 8601 format.
     ///
-    /// @param val A duration, a period of only days, a number of milliseconds or ISO 8601 text of a duration.
+    /// @param val A duration, a number of milliseconds or ISO 8601 text of a duration.
     /// @return A duration, or an error if the value is not one. A null or an error is returned as it is and blank
     ///         text gives null.
     public static Val parseISODuration(final Val val) {
@@ -199,9 +201,7 @@ public class ValDurationUtil {
         return switch (val) {
             case null -> ValNull.INSTANCE;
             case final ValDuration duration -> duration;
-            case final ValPeriod period -> period.hasOnlyDays()
-                    ? ValDuration.create(Duration.ofDays(period.getDays()))
-                    : ValErr.create("A period of months or years can't be used as a duration");
+            case final ValPeriod ignored -> ValErr.create(Casts.PERIOD_IS_NO_DURATION);
             case final ValString text -> toDuration(text.toString(), textReader);
             case final ValDateTime ignored -> ValErr.create("A date is not a duration");
             case final ValNumber number -> DateReader.isLong(number)
@@ -302,7 +302,16 @@ public class ValDurationUtil {
             throw new DateTimeException("'" + text + "' has a part of a millisecond, so is not a whole number of "
                                         + "milliseconds");
         }
-        return duration.toMillis();
+        return millisOf(text, duration);
+    }
+
+    // A duration can be longer than a 64-bit number of milliseconds holds.
+    private static long millisOf(final String text, final Duration duration) {
+        try {
+            return duration.toMillis();
+        } catch (final ArithmeticException e) {
+            throw createTooLongException(text, e);
+        }
     }
 
     /// Reads text as a duration, to the nanosecond.
@@ -343,7 +352,7 @@ public class ValDurationUtil {
         final Duration duration = readDuration(value);
         return duration == null
                 ? null
-                : Long.valueOf(duration.toMillis());
+                : Long.valueOf(millisOf(value, duration));
     }
 
     // Returns null if the text is nothing like a duration, which is quicker than an exception.
@@ -361,8 +370,8 @@ public class ValDurationUtil {
     }
 
     private static Duration inRange(final Duration duration) {
-        if (duration != null && duration.abs().compareTo(TextReader.MAX_DURATION) > 0) {
-            throw new ArithmeticException("The duration is longer than any two datetimes are apart");
+        if (duration != null && !TextReader.isDurationInRange(duration)) {
+            throw new ArithmeticException(ValDuration.OUT_OF_RANGE);
         }
         return duration;
     }

@@ -16,11 +16,13 @@
 
 package stroom.query.language.functions;
 
+import stroom.util.shared.NullSafe;
+
 /// The milliseconds of a value, for code that holds or compares milliseconds, such as an index of them.
 ///
 /// A datetime, a duration or a period is not a number, so has no numeric value, and is only milliseconds here, by a
 /// name that says that any part of a millisecond is cut off. Calling this marks a place where a nanosecond can be
-/// lost. A period of days is that many 24 hours, and a period with months, which has no fixed length, has none.
+/// lost. A period has no fixed length, so has none, and nor has a duration whose milliseconds don't fit 64 bits.
 public final class Millis {
 
     private Millis() {
@@ -31,13 +33,13 @@ public final class Millis {
     ///
     /// @param val The value.
     /// @return The milliseconds since 1970 of a datetime, counted towards the earlier time, the whole milliseconds of
-    ///         a duration, counted towards zero, those of a period of only days, or the whole number of anything
-    ///         else, which is `null` if it has none, as a period with months has none.
+    ///         a duration, counted towards zero, or the whole number of anything else, which is `null` if it has
+    ///         none, as a period has none.
     public static Long cutOff(final Val val) {
         return switch (val) {
             case final ValDateTime dateTime -> dateTime.getEpochMs();
             case final ValDuration duration -> duration.toWholeMillis();
-            case final ValPeriod period -> period.toMillis();
+            case final ValPeriod ignored -> null;
             case null -> null;
             default -> val.toLong();
         };
@@ -50,10 +52,8 @@ public final class Millis {
     public static Double cutOffAsDouble(final Val val) {
         return switch (val) {
             case final ValDateTime dateTime -> (double) dateTime.getEpochMs();
-            case final ValDuration duration -> (double) duration.toWholeMillis();
-            case final ValPeriod period -> period.hasOnlyDays()
-                    ? Double.valueOf(period.toMillis())
-                    : null;
+            case final ValDuration duration -> NullSafe.get(duration.toWholeMillis(), Long::doubleValue);
+            case final ValPeriod ignored -> null;
             case null -> null;
             default -> val.toDouble();
         };

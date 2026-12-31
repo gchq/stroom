@@ -41,9 +41,9 @@ public final class ValSerialiser {
     /// bytes, which are also the keys of Plan B's lookups and of stored groups and the input of the hashes of
     /// distinct counts, are as they were.
     public static final byte DATETIME_WITH_NANOS_ID = 64;
-    /// The byte before a duration that has a part of a millisecond, in the form of [CompactTime], which is not the id
-    /// of a type.
-    public static final byte DURATION_WITH_NANOS_ID = 65;
+    /// The byte before a duration that is not whole milliseconds of 64 bits, in the long form of [DurationBytes],
+    /// which is not the id of a type.
+    public static final byte DURATION_LONG_FORM_ID = DurationBytes.LONG_FORM_ID;
     /// The byte in place of the id of the type of the values of a list of `any`.
     private static final byte ANY_ELEMENT_TYPE_ID = -1;
 
@@ -83,8 +83,8 @@ public final class ValSerialiser {
                 input -> ValErr.create(input.readString()),
                 (output, value) -> output.writeString(((ValErr) value).getMessage()));
         SERIALISERS[Type.DURATION.getId()] = new Serialiser(
-                input -> ValDuration.ofStored(input.readLong(), 0),
-                (output, value) -> output.writeLong(((ValDuration) value).getMilliseconds()));
+                input -> ValDuration.create(input.readLong()),
+                (output, value) -> output.writeLong(DurationBytes.toMillis(((ValDuration) value).toDuration())));
         SERIALISERS[Type.BYTE.getId()] = new Serialiser(
                 input -> ValByte.create(input.readByte()),
                 (output, value) -> output.writeByte(((ValByte) value).getValue()));
@@ -163,8 +163,8 @@ public final class ValSerialiser {
         final int id = reader.readByte();
         if (id == DATETIME_WITH_NANOS_ID) {
             return ValDateTime.ofStored(CompactTime.readDateTime(reader::readByte));
-        } else if (id == DURATION_WITH_NANOS_ID) {
-            return ValDuration.create(CompactTime.readDuration(reader::readByte));
+        } else if (id == DURATION_LONG_FORM_ID) {
+            return readLongDuration(reader);
         }
         final Serialiser serialiser = SERIALISERS[id];
         return serialiser.reader.apply(reader);
@@ -175,9 +175,9 @@ public final class ValSerialiser {
             writer.writeByte(DATETIME_WITH_NANOS_ID);
             writer.writeRawBytes(CompactTime.writeDateTime(dateTime.toInstant()));
             return;
-        } else if (val instanceof final ValDuration duration && duration.getNanoOfMilli() != 0) {
-            writer.writeByte(DURATION_WITH_NANOS_ID);
-            writer.writeRawBytes(CompactTime.writeDuration(duration.toDuration()));
+        } else if (val instanceof final ValDuration duration && !duration.isWholeMillis()) {
+            writer.writeByte(DURATION_LONG_FORM_ID);
+            writer.writeRawBytes(DurationBytes.toLongForm(duration.toDuration()));
             return;
         }
         final byte id = val.type().getId();
@@ -189,10 +189,21 @@ public final class ValSerialiser {
         serialiser.writer.accept(writer, val);
     }
 
+    // A stored duration that can't be one, as it is the one that is out of range or its nanoseconds are not those of
+    // a second, is an error for that value, and the rest of the read carries on.
+    private static Val readLongDuration(final DataReader reader) {
+        final byte[] bytes = reader.readRawBytes(DurationBytes.LONG_FORM_LENGTH);
+        try {
+            return ValDuration.create(DurationBytes.readLongForm(bytes));
+        } catch (final ArithmeticException | IllegalArgumentException e) {
+            return ValErr.create(e.getMessage());
+        }
+    }
+
     /// Writes the bytes of a value that follow the id of its type, as a store that writes the id itself keeps them,
     /// such as Plan B.
     ///
-    /// @param val The value, which isn't a datetime or duration with a part of a millisecond.
+    /// @param val The value, which isn't a datetime with a part of a millisecond or a duration in the long form.
     /// @return The bytes after the id of its type.
     public static byte[] toBytesAfterType(final Val val) {
         try (final Output output = new Output(64, -1)) {

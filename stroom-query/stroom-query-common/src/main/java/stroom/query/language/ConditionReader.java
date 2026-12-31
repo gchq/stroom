@@ -118,6 +118,7 @@ final class ConditionReader {
     static final String DICTIONARY = "dictionary";
     // The value of a term that tests a hidden column of a condition.
     private static final String TRUE = "true";
+    private static final int NANOS_PER_MILLI = 1_000_000;
     // What goes between the values of a literal of in or between.
     private static final String SEPARATOR = ", ";
     /// The function that is a source's own search of a field of vectors, as `similar(Vector, 'text')`.
@@ -644,20 +645,16 @@ final class ConditionReader {
     // A duration, written in the short form, as in 1h30m, which the sources read. Sources compare whole
     // milliseconds.
     private String duration(final AdditiveContext ctx, final ValDuration duration) {
-        if (duration.getNanoOfMilli() != 0) {
+        if (duration.toDuration().getNano() % NANOS_PER_MILLI != 0) {
             throw source.refuse(ctx, "A duration with a part of a millisecond can't be compared with a field");
         }
         return TimeLiteral.formatCompound(duration.toDuration());
     }
 
-    // A period of days, written as days, which the sources read as 24 hours each. One of months or years can't be
-    // written so that a source reads it.
+    // A period has no fixed length, so is never compared with a duration, and no field of a source holds periods.
     private String period(final AdditiveContext ctx, final ValPeriod period) {
-        if (!period.hasOnlyDays()) {
-            throw source.refuse(ctx, "A period of months or years can't yet be compared with a field. Write a "
-                                     + "duration, as in 30d");
-        }
-        return period.getDays() + "d";
+        throw source.refuse(ctx, "A period has no fixed length, so can't be compared with a field: " + period
+                                 + " is a step of the calendar. Write a duration, as in 30d or 24h");
     }
 
     // The name of a parameter that a part of an expression gives to param() and that has no value, or null if

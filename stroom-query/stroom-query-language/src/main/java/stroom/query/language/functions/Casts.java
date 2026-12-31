@@ -46,6 +46,9 @@ final class Casts {
 
     private static final double MIN_LONG = -0x1p63;
     private static final double MAX_LONG = 0x1p63;
+    /// Why a period is not cast to a duration.
+    static final String PERIOD_IS_NO_DURATION = "A period has no fixed length, so can't be made a duration: P1D is "
+                                                + "a day of the calendar. Write a duration, as in 24h or 1d";
 
     private Casts() {
         // Static methods only.
@@ -232,8 +235,8 @@ final class Casts {
         };
     }
 
-    /// Casts a value to a duration. A period of days is 24 hours a day, and one with months is null, as it has no
-    /// fixed length.
+    /// Casts a value to a duration. A period is refused, as it has no fixed length, so nothing makes a duration of
+    /// one.
     ///
     /// @param val The value.
     /// @return The duration, null or an error.
@@ -245,9 +248,7 @@ final class Casts {
         return switch (val) {
             case final ValDuration ignored -> val;
             case final ValString text -> read(TextReader.readDuration(text.toString()), ValDuration::create);
-            case final ValPeriod period -> read(period.hasOnlyDays()
-                    ? Duration.ofDays(period.getDays())
-                    : null, ValDuration::create);
+            case final ValPeriod ignored -> ValErr.create(PERIOD_IS_NO_DURATION);
             default -> refuse(val, Type.DURATION);
         };
     }
@@ -430,12 +431,9 @@ final class Casts {
                     "A datetime is not a number. Use toEpoch(x, 'ms'), or another unit, for its time since 1970");
             case final ValDuration ignored -> ValErr.create(
                     "A duration is not a number. Divide it by a unit, as in x / 1ms");
-            case final ValPeriod period when period.hasOnlyDays() -> ValErr.create(
-                    "A period is not a number. Make a period of days a duration with toDuration(x), and divide "
-                    + "that by a unit, as in toDuration(x) / 24h");
             case final ValPeriod ignored -> ValErr.create(
-                    "A period is not a number, and one of months or years has no fixed length. Add it to a "
-                    + "date, or count the time between two dates with periodBetween()");
+                    "A period is not a number, and has no fixed length. Add it to a date, or count the time "
+                    + "between two dates with periodBetween()");
             default -> null;
         };
     }

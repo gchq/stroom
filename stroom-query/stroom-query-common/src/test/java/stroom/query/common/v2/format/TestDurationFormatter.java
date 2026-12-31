@@ -34,6 +34,7 @@ import stroom.query.language.functions.ValString;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,7 +66,9 @@ class TestDurationFormatter {
             assertThat(format(pattern("hh:mm"), val)).as(val.toString()).isEqualTo("49:30");
             assertThat(format(null, val)).as(val.toString()).isEqualTo("2d1h30m5s");
         }
-        assertThat(format(pattern("hh:mm"), ValPeriod.create(0, 0, 2))).isEqualTo("48:00");
+        // A period is not a duration, so is shown as it is.
+        assertThat(format(pattern("hh:mm"), ValPeriod.create(0, 0, 2))).isEqualTo("P2D");
+        assertThat(format(pattern("hh:mm"), ValDuration.create(Duration.ofDays(2)))).isEqualTo("48:00");
         assertThat(format(pattern("hh:mm"), ValLong.create(-5_400_000L))).isEqualTo("-01:30");
     }
 

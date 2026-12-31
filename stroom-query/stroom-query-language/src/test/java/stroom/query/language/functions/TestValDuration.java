@@ -35,16 +35,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestValDuration {
 
-    // The difference of the first and last datetimes, in milliseconds.
+    // The difference of the first and last datetimes, in milliseconds, which was once the longest duration.
     private static final long MAX_MS = 315_537_897_599_999L;
 
-    // The milliseconds are counted towards the lesser length, so the nanoseconds after them are never negative.
+    // Any part of a millisecond is cut off towards zero.
     @Test
     void nanoseconds() {
         final ValDuration minusOne = ValDuration.create(Duration.ofNanos(-1L));
         assertThat(minusOne.toWholeMillis()).isZero();
-        assertThat(minusOne.getMilliseconds()).isEqualTo(-1L);
-        assertThat(minusOne.getNanoOfMilli()).isEqualTo(999_999);
+        assertThat(minusOne.isWholeMillis()).isFalse();
+        assertThat(ValDuration.create(-1L).isWholeMillis()).isTrue();
         assertThat(minusOne.toDuration()).isEqualTo(Duration.ofNanos(-1L));
         assertThat(ValDuration.create(Duration.ofNanos(1_500_001L)).toWholeMillis()).isEqualTo(1L);
         assertThat(ValDuration.create(Duration.ofNanos(1_500_001L)).toDuration())
@@ -83,30 +83,75 @@ class TestValDuration {
         assertThat(appended(ValDuration.create(Duration.ofMinutes(90)))).isEqualTo("1h30m");
     }
 
+    // Whole seconds in 64 bits and the nanoseconds of a second, either way, which is about 292 billion years.
     @Test
-    void upToTheDifferenceOfAnyTwoDatetimes() {
+    void upToAbout292BillionYears() {
+        assertThat(TextReader.MAX_DURATION).isEqualTo(Duration.ofSeconds(Long.MAX_VALUE, 999_999_999L));
+        assertThat(TextReader.MAX_DURATION.toDays() / 365.2425 / 1e9).isBetween(292.0, 293.0);
         assertThat(ValDuration.create(TextReader.MAX_DURATION).toDuration()).isEqualTo(TextReader.MAX_DURATION);
         assertThat(ValDuration.create(TextReader.MAX_DURATION.negated()).toDuration())
                 .isEqualTo(TextReader.MAX_DURATION.negated());
-        assertThatThrownBy(() -> ValDuration.create(TextReader.MAX_DURATION.plusNanos(1L)))
+        // Every number of milliseconds is a duration.
+        assertThat(ValDuration.create(Long.MAX_VALUE).toWholeMillis()).isEqualTo(Long.MAX_VALUE);
+        assertThat(ValDuration.create(Long.MIN_VALUE).toWholeMillis()).isEqualTo(Long.MIN_VALUE);
+        // The one duration of java.time that can't be negated is out of range.
+        assertThatThrownBy(() -> ValDuration.create(Duration.ofSeconds(Long.MIN_VALUE)))
                 .isInstanceOf(ArithmeticException.class)
-                .hasMessage("The duration 3652059d is longer than any two datetimes are apart");
-        assertThatThrownBy(() -> ValDuration.create(Long.MAX_VALUE))
-                .isInstanceOf(ArithmeticException.class);
+                .hasMessage("The duration is out of range, as a duration is at most about 292 billion years "
+                            + "either way");
     }
 
-    // A value of milliseconds has the JSON it always had, and one with nanoseconds adds them.
+    // Milliseconds that don't fit 64 bits are not given, and never wrap.
+    @Test
+    void wholeMillisOfALongDuration() {
+        final ValDuration longest = ValDuration.create(TextReader.MAX_DURATION);
+        assertThat(longest.isWholeMillis()).isFalse();
+        assertThat(longest.toWholeMillis()).isNull();
+        assertThat(longest.unwrap()).isNull();
+        assertThat(Millis.cutOff(longest)).isNull();
+        assertThat(Millis.cutOffAsDouble(longest)).isNull();
+        // A millisecond past 64 bits, either way, and the part of one that is cut off at the edge.
+        final Duration max = Duration.ofMillis(Long.MAX_VALUE);
+        final Duration min = Duration.ofMillis(Long.MIN_VALUE);
+        assertThat(ValDuration.create(max.plusMillis(1)).toWholeMillis()).isNull();
+        assertThat(ValDuration.create(min.minusMillis(1)).toWholeMillis()).isNull();
+        assertThat(ValDuration.create(max.plusNanos(999_999)).toWholeMillis()).isEqualTo(Long.MAX_VALUE);
+        assertThat(ValDuration.create(min.minusNanos(999_999)).toWholeMillis()).isEqualTo(Long.MIN_VALUE);
+        assertThat(ValDuration.create(max.plusNanos(999_999)).isWholeMillis()).isFalse();
+    }
+
+    // A duration of whole milliseconds that fit 64 bits has the JSON it always had. Any other has its seconds and
+    // the nanoseconds after them.
     @Test
     void json() {
         final ValDuration millis = ValDuration.create(1_500L);
         final String millisJson = JsonUtil.writeValueAsString(millis);
-        assertThat(millisJson).doesNotContain("nanoOfMilli").containsPattern("\"milliseconds\"\\s*:\\s*1500");
+        assertThat(millisJson).doesNotContain("nanos").doesNotContain("\"seconds\"")
+                .doesNotContain("wholeMillis")
+                .containsPattern("\"milliseconds\"\\s*:\\s*1500");
         assertThat(JsonUtil.readValue(millisJson, Val.class)).isEqualTo(millis);
 
-        final ValDuration nanos = ValDuration.create(Duration.ofNanos(-1L));
-        final String nanosJson = JsonUtil.writeValueAsString(nanos);
-        assertThat(nanosJson).containsPattern("\"nanoOfMilli\"\\s*:\\s*999999");
-        assertThat(JsonUtil.readValue(nanosJson, Val.class)).isEqualTo(nanos);
+        for (final ValDuration other : List.of(
+                ValDuration.create(Duration.ofNanos(-1L)),
+                ValDuration.create(TextReader.MAX_DURATION),
+                ValDuration.create(TextReader.MAX_DURATION.negated()),
+                ValDuration.create(Duration.ofMillis(Long.MAX_VALUE).plusMillis(1)))) {
+            final String json = JsonUtil.writeValueAsString(other);
+            assertThat(json).doesNotContain("milliseconds").contains("\"seconds\"").contains("\"nanos\"");
+            assertThat(JsonUtil.readValue(json, Val.class)).isEqualTo(other);
+        }
+        assertThat(JsonUtil.writeValueAsString(ValDuration.create(Duration.ofNanos(-1L))))
+                .containsPattern("\"seconds\"\\s*:\\s*-1").containsPattern("\"nanos\"\\s*:\\s*999999999");
+    }
+
+    // JSON of the milliseconds alone, as it always was, is read.
+    @Test
+    void jsonOfMillisecondsIsRead() {
+        final String type = JsonUtil.writeValueAsString(ValDuration.create(1L)).contains("\"type\"")
+                ? "\"type\":\"duration\","
+                : "";
+        assertThat(JsonUtil.readValue("{" + type + "\"milliseconds\":5}", Val.class))
+                .isEqualTo(ValDuration.create(5L));
     }
 
     private static String appended(final Val val) {
@@ -151,7 +196,9 @@ class TestValDuration {
                 .addCase(ValDuration.create(Duration.ofHours(-12)), "-12h")
                 .addCase(ValDuration.create(90_061_001L), "1d1h1m1s1ms")
                 .addCase(ValDuration.create(-MAX_MS), "-3652058d23h59m59s999ms")
-                .addCase(ValDuration.create(TextReader.MAX_DURATION), "3652058d23h59m59s999ms999us999ns")
+                .addCase(ValDuration.create(Duration.ofDays(3_652_058L).plusNanos(1L)), "3652058d1ns")
+                .addCase(ValDuration.create(TextReader.MAX_DURATION),
+                        "106751991167300d15h30m7s999ms999us999ns")
                 .addCase(ValDuration.create(Duration.ofNanos(1_500_000L)), "1ms500us")
                 .addCase(ValDuration.create(Duration.ofNanos(-1L)), "-1ns")
                 .build();

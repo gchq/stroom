@@ -39,6 +39,7 @@ import stroom.query.language.functions.ValShort;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValXml;
 
+import net.openhft.hashing.LongHashFunction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -49,9 +50,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.Period;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -90,7 +93,7 @@ class TestUniqueValHasher {
                 Arguments.of(ValIp.create(new byte[]{10, 0, 0, 1}), 0xd5893eaea4f38de3L),
                 Arguments.of(ValDate.create(LocalDate.of(2024, 7, 1)), 0x514c124fa9a01f30L),
                 Arguments.of(ValDateTime.create(Instant.parse("2024-07-01T10:00:00.123456789Z")), 0x6286c6d967d23c67L),
-                Arguments.of(ValDuration.create(Duration.ofNanos(-1_500_000L)), 0xaf4905c56b0f1c2fL),
+                Arguments.of(ValDuration.create(Duration.ofNanos(-1_500_000L)), 0xeb37ec9902423fdeL),
                 // A list and JSON were pinned as first written, as they have no stored form before them
                 Arguments.of(ValList.create(Type.STRING, List.of(ValString.create("a"), ValNull.INSTANCE)),
                         0xd0dac29a988be0d1L),
@@ -103,6 +106,33 @@ class TestUniqueValHasher {
         assertThat(UniqueValHasher.hash(val))
                 .as("%016x", UniqueValHasher.hash(val))
                 .isEqualTo(expected);
+    }
+
+    // The hash of a duration is of the bytes that it is stored as: the type and eight bytes of milliseconds for one
+    // that fits them, as it always was, and the long form of whole seconds and nanoseconds for any other.
+    @Test
+    void testDurationHashIsOfItsStoredBytes() {
+        assertThat(UniqueValHasher.hash(ValDuration.create(1_000L)))
+                .isEqualTo(hashOfHex("0ae803000000000000"));
+        assertThat(UniqueValHasher.hash(ValDuration.create(Duration.ofNanos(-1_500_000L))))
+                .isEqualTo(hashOfHex("41ffffffffffffffff3b83e6a0"));
+        assertThat(UniqueValHasher.hash(ValDuration.create(Duration.ofSeconds(Long.MAX_VALUE, 999_999_999L))))
+                .isEqualTo(hashOfHex("417fffffffffffffff3b9ac9ff"));
+    }
+
+    // A period is never a duration, so a day of the calendar and 24 hours are counted as two values, though a day
+    // and 24 hours of a duration are one.
+    @Test
+    void testPeriodAndDurationAreTwoValues() {
+        final long hours = UniqueValHasher.hash(ValDuration.create(Duration.ofHours(24)));
+        assertThat(UniqueValHasher.hash(ValPeriod.create(0, 0, 1))).isNotEqualTo(hours);
+        assertThat(UniqueValHasher.hash(ValDuration.create(Duration.ofDays(1)))).isEqualTo(hours);
+        assertThat(UniqueValHasher.hash(ValPeriod.create(0, 0, 14)))
+                .isEqualTo(UniqueValHasher.hash(ValPeriod.create(Period.ofWeeks(2))));
+    }
+
+    private static long hashOfHex(final String hex) {
+        return LongHashFunction.xx3().hashBytes(HexFormat.of().parseHex(hex));
     }
 
     @Test

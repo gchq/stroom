@@ -117,8 +117,13 @@ class TestComparatorFactory {
                 ValString.create("5s"),
                 ValDuration.create(9_000L),
                 ValString.create("PT1H"),
-                ValPeriod.create(0, 0, 1),
+                ValDuration.create(Duration.ofDays(1)),
                 ValErr.create("bad")));
+        // A period is not a duration, of days or not, so is with what can't be read.
+        assertSorted(Column.builder().format(Format.DURATION).build(), List.of(
+                ValPeriod.create(0, 0, 1),
+                ValDuration.create(-5),
+                ValDuration.create(9_000L)));
         assertSorted(Column.builder().format(Format.NUMBER).build(), List.of(
                 ValString.create("lots"),
                 ValString.create("2.5"),
@@ -145,8 +150,8 @@ class TestComparatorFactory {
                 ValString.create("1700000000000")));
     }
 
-    // A column of numbers shows a period of days as milliseconds and a boolean as 1 or 0, so they are in order as
-    // they are shown.
+    // A column of numbers shows a boolean as 1 or 0, so they are in order as they are shown. A period is no number,
+    // of days or not, so is with what can't be read.
     @Test
     void periodsAndBooleansInANumberColumn() {
         assertSorted(Column.builder().format(Format.NUMBER).build(), List.of(
@@ -154,9 +159,11 @@ class TestComparatorFactory {
                 ValBoolean.create(false),
                 ValBoolean.create(true),
                 ValLong.create(2),
-                ValPeriod.create(0, 0, 1),
-                ValLong.create(100_000_000L),
-                ValPeriod.create(0, 0, 3)));
+                ValLong.create(100_000_000L)));
+        assertSorted(Column.builder().format(Format.NUMBER).build(), List.of(
+                ValPeriod.create(0, 0, 3),
+                ValBoolean.create(false),
+                ValLong.create(2)));
     }
 
     // A table whose time zone can't be used still sorts, with a date at its midnight in UTC.

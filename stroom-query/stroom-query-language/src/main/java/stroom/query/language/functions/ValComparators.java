@@ -128,7 +128,7 @@ public class ValComparators {
             AS_LONG_COMPARATOR.thenComparing(AS_CASE_SENSITIVE_STRING_COMPARATOR));
 
     // For sorting a column, where every value needs a place even if it can't be compared with the others. A
-    // period goes where its estimated length does.
+    // period has no length, so is with the values that have no number.
     public static final Comparator<Val> SORT_AS_DOUBLE_COMPARATOR = CompareUtil.name(
             "ValSortAsDouble",
             Comparator.comparing(ValComparators::toSortDouble, Comparator.nullsLast(Double::compareTo)));
@@ -232,9 +232,7 @@ public class ValComparators {
     }
 
     private static Double toSortDouble(final Val val) {
-        return val instanceof final ValPeriod period
-                ? Double.valueOf(period.estimateMillis())
-                : Millis.cutOffAsDouble(val);
+        return Millis.cutOffAsDouble(val);
     }
 
     /**
@@ -398,9 +396,6 @@ public class ValComparators {
         } else if (Objects.equals(val1.getClass(), val2.getClass())) {
             // Same type so delegate to the type's own comparator
             return val1.getDefaultComparator(isCaseSensitive).compare(val1, val2);
-        } else if (isLength(val1) && isLength(val2)) {
-            // A duration and a period of days, by length, until a mix of types is refused.
-            return toLength(val1).compareTo(toLength(val2));
         } else if (bothAreNumeric(val1, val2)) {
             // A decimal is exact, so is compared exactly.
             final Integer exact = hasDecimal(val1, val2)
@@ -447,8 +442,8 @@ public class ValComparators {
         };
     }
 
-    // The milliseconds of a datetime or a duration, with any part of one, or of a period of days, or a number
-    // exactly, or the milliseconds of text that is a datetime, or null if it is none of these.
+    // The milliseconds of a datetime or a duration, with any part of one, or a number exactly, or the milliseconds
+    // of text that is a datetime, or null if it is none of these, as a period, which has no fixed length.
     private static BigDecimal toExactMillis(final Val val) {
         if (val instanceof final ValDateTime dateTime) {
             final Instant instant = dateTime.toInstant();
@@ -456,11 +451,8 @@ public class ValComparators {
         } else if (val instanceof final ValDuration duration) {
             final Duration length = duration.toDuration();
             return toMillis(length.getSeconds(), length.getNano());
-        } else if (val instanceof final ValPeriod period) {
-            // A period of months has no fixed length.
-            return period.hasOnlyDays()
-                    ? BigDecimal.valueOf(period.toMillis())
-                    : null;
+        } else if (val instanceof ValPeriod) {
+            return null;
         }
         final BigDecimal number = toExactDecimal(val);
         if (number != null) {
@@ -474,16 +466,6 @@ public class ValComparators {
 
     private static BigDecimal toMillis(final long seconds, final int nanos) {
         return BigDecimal.valueOf(seconds).scaleByPowerOfTen(3).add(BigDecimal.valueOf(nanos, 6));
-    }
-
-    private static boolean isLength(final Val val) {
-        return val instanceof ValDuration || (val instanceof final ValPeriod period && period.hasOnlyDays());
-    }
-
-    private static Duration toLength(final Val val) {
-        return val instanceof final ValDuration duration
-                ? duration.toDuration()
-                : Duration.ofDays(((ValPeriod) val).getDays());
     }
 
     private static boolean hasDecimal(final Val val1, final Val val2) {

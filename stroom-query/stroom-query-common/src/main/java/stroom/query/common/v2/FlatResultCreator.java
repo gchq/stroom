@@ -457,7 +457,9 @@ public class FlatResultCreator implements ResultCreator {
             // Text such as 1h and 60m, or numbers such as 1.2 and 1.7, are different groups that have the same
             // milliseconds.
             return switch (val) {
-                case final ValDuration duration -> Millis.cutOffAsDouble(duration);
+                // One of more milliseconds than 64 bits hold has none, so is its text, which is its own.
+                case final ValDuration duration -> Objects.requireNonNullElse(
+                        (Object) Millis.cutOffAsDouble(duration), duration.toString());
                 case final ValLong number -> number.toDouble();
                 case final ValInteger number -> number.toDouble();
                 // Its number would be a long duration.

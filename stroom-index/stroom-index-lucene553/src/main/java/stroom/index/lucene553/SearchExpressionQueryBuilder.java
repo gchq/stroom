@@ -691,7 +691,7 @@ class SearchExpressionQueryBuilder {
                 : TypedFieldKeys.termValues(fieldType, condition, value);
         try {
             return switch (fieldType) {
-                case DURATION -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.DURATION, condition, values),
+                case DURATION -> toQuery(TypedFieldKeys.durationTermKeys(condition, values),
                         range -> NumericRangeQuery.newLongRange(fieldName, range.lower(), range.upper(), true, true));
                 case DAY -> toQuery(TypedFieldKeys.dayRanges(TypedFieldKeys.termKeys(
                                 TypedFieldKeys.days(text -> DateExpressionParser.getMs(

@@ -17,6 +17,7 @@
 package stroom.index.lucene553;
 
 import stroom.index.shared.LuceneIndexField;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.TypedFieldKeys;
 import stroom.query.language.functions.Millis;
@@ -68,6 +69,22 @@ class FieldFactory {
 
     public static Field create(final LuceneIndexField indexField, final String initialValue) {
         return new Field(indexField.getFldName(), initialValue, FieldTypeFactory.create(indexField));
+    }
+
+    /// Creates the fields of a value for an index of one event in memory, which is not a store. They are those of
+    /// [#create(FieldValue)], except that a duration that is longer than an index holds is held at the limit of
+    /// the keys, so that the event is still found by a term that it meets.
+    ///
+    /// @param fieldValue The value, of its field.
+    /// @return The fields, which are none if the value can't be held as the type of its field.
+    public static List<Field> createForMemoryIndex(final FieldValue fieldValue) {
+        if (fieldValue.field().getFldType() == FieldType.DURATION) {
+            final Long nanos = TypedFieldKeys.durationOrderKey(fieldValue.value());
+            return nanos == null
+                    ? List.of()
+                    : List.of(createLong(LuceneIndexField.fromIndexField(fieldValue.field()), nanos));
+        }
+        return create(fieldValue);
     }
 
     /// Creates the fields that index and store a value.

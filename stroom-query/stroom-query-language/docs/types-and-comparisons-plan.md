@@ -1449,7 +1449,50 @@ The stages:
       `TestCompare`, `TestSortOrder`, `TestGroupValues`, `TestOneType`, `TestUniqueValHasher`, `TestTypedFieldKeys`,
       `TestJoinKeys`; new tests that a whole-millisecond duration keeps its old 8 bytes, that the long form is
       never written for a value that fits the short one, and that the hash is of the same bytes.
-    - Stays broken: arithmetic and rounding go by the old rules (15).
+    - As built: the one helper is `F/DurationBytes`. The long form is the marker 65, then 8 bytes of whole
+      seconds, counted towards the lesser length and with the first byte the greatest, then 4 of the nanoseconds
+      after them: the same 13 bytes in both stores. 65 was this branch's compact form of a duration with a part
+      of a millisecond, which no release wrote, so that form is replaced and is no longer read. The 8 bytes of
+      milliseconds after the type 10 are as each store always wrote them, which is not the same order of bytes
+      in the two stores. No store puts durations in order by their bytes, so the long form is not made to sort.
+      Stored bytes of the long form that can't be a duration are read as an error value.
+    - As built: the range is that of `java.time`, made the same either way: at most 9,223,372,036,854,775,807
+      seconds and 999,999,999 nanoseconds. `ValDuration.toWholeMillis()` gives null for a duration of more
+      milliseconds than 64 bits hold, so such a duration has no milliseconds for a column format, a chart or
+      `formatDuration()`, which says so. Adding, subtracting, multiplying and rounding a duration out of range is
+      an error that says the range.
+    - As built: `toDuration()` of a period is refused now, as nothing else is consistent with a period that is
+      never a duration, and `ConditionReader` refuses every period beside a field. A period in a column whose
+      format is a duration or a number is shown as it is and is with what can't be read in a sort or a filter,
+      and so is a duration of more milliseconds than 64 bits hold in a column of numbers. The three case rows of
+      `toDuration()` of a period carry this stage's message, and are given stage 16's when it refuses the casts
+      of times.
+      `min()` and `max()` refuse a period where its type is known, and give an error for a row otherwise;
+      `average()` of periods is an error, and `stDev()` and `variance()` leave them out.
+    - As built: `OneType` no longer takes a time zone, as nothing is widened to a datetime. A date grouped with a
+      datetime is two keys, as it was, since the values of a group are not known until a row is read; the keys of
+      a join are refused, and that refusal was already there, and now names `date(x)` and `startOfDay(x)`. The
+      hints name `startOfDay()` and `daysBetween()`, which are built in stages 15 and 16.
+    - As built: Stroom's own check of rows compares durations as they are, to the nanosecond, however long. For
+      an index, a value of a term that is longer than an index holds is beyond every key: `=` and `in` of it find
+      nothing, `!=` finds every row, and an ordering against it is right for every key
+      (`TypedFieldKeys.durationTermKeys`). A value that is stored in an index is refused:
+      `TypedFieldKeys.durationKey` gives none, and `IndexFieldUtil` reports the value to the pipeline. The index
+      of one event in memory, of a rule, is not a store, so holds a longer duration at the limit of the keys
+      (`durationOrderKey`), and the Lucene one leaves a term with a value at or beyond the limit to Stroom's
+      check. The Lucene 5.5.3 one has no such check, but it is not bound (its binding in `Lucene553Module` is
+      commented out), so nothing uses it.
+    - As built: 65 was written by this branch before this stage as the compact form, and those bytes are now
+      misread, not reported, so any development store or Plan B data that stages 0 to 12 wrote must be wiped.
+      The JSON `{milliseconds, nanoOfMilli}` of this branch, which no release wrote, is no longer read.
+    - As built: the help of `where`, `having` and `sort` in `QI/Structures` said that a period of days compares
+      with a duration, and is corrected.
+    - Stays broken: arithmetic and rounding go by the old rules (15). A duration added to a datetime that takes
+      it out of range gives the message of `java.time`, and has a case row that is due in stage 15. A rule's term
+      of `in dictionary` of a field of durations is searched by the keys of the index of one event alone, as its
+      check has no provider of dictionaries: a line of the dictionary that is longer than an index holds finds no
+      event, and a line of exactly the longest key finds every event that is longer. The fix is to give
+      `LuceneMemoryIndex`'s check the `WordListProvider`.
 
 14. **Zones.**
     - Scope: one strict reader of a zone as an author writes it, and one wide reader for data. The context zone and
@@ -1513,6 +1556,9 @@ The stages:
     - The last lenient readers of datetime text go: the date reading of `ValString.toLong` and `toDouble` in 16a,
       and `DateReader.parseDate`, `parseDateTime` and the parsers of `F/DateUtil` in 16b, so that `TextReader` is
       the only reader of the text of a datetime.
+    - From stage 13: `formatDuration()` of a duration of more milliseconds than 64 bits hold says "The duration
+      is too long to be written in milliseconds", which is wrong once 16b formats a duration exactly, as in the
+      `'short'` style. 16b formats it, and the message goes.
     - Stays broken: column formats and preferences hold Java patterns (20b, 20d, 22c).
 
 17. **Field types at compile, constant text by type, no date term.**

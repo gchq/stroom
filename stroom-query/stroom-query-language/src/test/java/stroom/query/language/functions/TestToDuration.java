@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.text.ParseException;
 import java.time.Duration;
+import java.time.Period;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -64,7 +65,17 @@ class TestToDuration {
     void nulls(final String text) throws ParseException {
         assertThat(eval("toDuration(${field})")).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("toDuration(${field})", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("toDuration(${field})", ValPeriod.create(0, 1, 0))).isEqualTo(ValNull.INSTANCE);
+    }
+
+    // A period has no fixed length, so nothing makes a duration of one, of days or of months.
+    @ParameterizedTest
+    @ValueSource(strings = {"P1D", "P1W", "P1M", "P1Y"})
+    void periodsAreRefused(final String period) throws ParseException {
+        final Val val = eval("toDuration(${field})", ValPeriod.create(Period.parse(period)));
+        assertThat(val).isEqualTo(ValErr.create("A period has no fixed length, so can't be made a duration: P1D is "
+                                                + "a day of the calendar. Write a duration, as in 24h or 1d"));
+        assertThatThrownBy(() -> eval("toDuration(" + period + ")"))
+                .hasMessageContaining("A period has no fixed length");
     }
 
     @ParameterizedTest
@@ -94,7 +105,7 @@ class TestToDuration {
             "toDuration(1000)|A long is not a duration. Multiply it by a unit, as in x * 1ms",
             "toDuration('-5')|'-5' is a number with no unit, so is not a duration",
             "toDuration('')|'' can't be read as a duration",
-            "toDuration(P1M)|can't be used as a duration",
+            "toDuration(P1M)|A period has no fixed length, so can't be made a duration",
             "toDuration('P1M')|'P1M' has a date part, so is a period and not a duration",
             "toDuration(' -1 M ')|'-1 M' has a space in it",
             "toDuration('1.5h')|'1.5h' has a fraction. The number of each unit is whole, as in 1h30m",

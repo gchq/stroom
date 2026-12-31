@@ -281,8 +281,12 @@ class TestTimeRounder {
                 .contains("An origin can only be used to round a date");
         assertThat(create(Mode.FLOOR, "PT1H", null).round(ValPeriod.create(0, 0, 1), LONDON).toString())
                 .contains("Can't round a period");
-        assertThat(create(Mode.CEILING, "PT1H", null).round(ValDuration.create(315537897599999L), LONDON).type())
-                .isEqualTo(Type.ERR);
+        // A duration that was once the longest is rounded, and the longest of all can't be rounded up.
+        assertThat(create(Mode.CEILING, "PT1H", null).round(ValDuration.create(315537897599999L), LONDON))
+                .isEqualTo(ValDuration.create(315537897600000L));
+        assertThat(create(Mode.CEILING, "PT1H", null)
+                .round(ValDuration.create(Duration.ofSeconds(Long.MAX_VALUE)), LONDON))
+                .isEqualTo(ValErr.create(ValDuration.OUT_OF_RANGE));
         assertThat(create(Mode.CEILING, "P1Y", null).round(ValDateTime.create(253402300799999L), LONDON).type())
                 .isEqualTo(Type.ERR);
     }

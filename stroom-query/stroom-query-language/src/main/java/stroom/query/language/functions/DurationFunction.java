@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.types.TextReader;
+
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
@@ -87,8 +89,7 @@ class DurationFunction extends AbstractConstructorFunction {
             return ValDuration.create(Duration.ofSeconds(secondsAndNanos[0].longValueExact(),
                     secondsAndNanos[1].longValueExact()));
         } catch (final ArithmeticException e) {
-            throw new IllegalArgumentException("The duration is out of range, as it is longer than the time "
-                                               + "between the earliest datetime and the latest");
+            throw new IllegalArgumentException("The duration is out of range, as " + TextReader.DURATION_RANGE);
         }
     }
 

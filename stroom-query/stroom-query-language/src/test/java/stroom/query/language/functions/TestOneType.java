@@ -47,9 +47,14 @@ class TestOneType {
             "if(${a} > 0, ${b}, 'none')|long:5|long:2|error The values that if() gives must be of one type, but "
             + "are a string and a long",
             "if(${a} > 0, ${b}, 'none')|long:-5|long:2|string none",
-            // A date widens to a datetime at midnight in the time zone of the query.
-            "if(${a} > 0, ${b}, datetime('2024-07-01T00:00:00Z'))|long:5|date:2024-07-01|datetime "
-                + "2024-06-30T23:00:00.000Z",
+            // A date widens to a datetime only in a comparison, so one beside a datetime is an error for the row.
+            "if(${a} > 0, ${b}, datetime('2024-07-01T00:00:00Z'))|long:5|date:2024-07-01|error The values that "
+                + "if() gives must be of one type, but are a datetime and a date. Say which instant of the day "
+                + "is meant, as in startOfDay(Day)",
+            "if(${a} > 0, ${b}, 1h)|long:5|period:P1D|error The values that if() gives must be of one type, but "
+                + "are a duration and a period. A period has no fixed length, so is never a duration",
+            "if(${a} > 0, ${b}, 1h)|long:5|duration:PT24H|duration 1d",
+            "if(${a} > 0, ${b}, P1M)|long:5|period:P1Y|period P1Y",
             "case(${a}, 'x', 'one', 'y', 'two', ${b})|string:y|long:9|string two",
             "case(${a}, 'x', 'one', 'y', 'two', ${b})|string:z|long:9|error The values that case() gives must be of "
             + "one type",
@@ -64,8 +69,13 @@ class TestOneType {
             "max(${a}, ${b})|long:3|decimal:2.5|decimal 3",
             "max(${a}, ${b}, null())|long:3|long:4|long 4",
             "min(${a}, null())|long:3|long:4|long 3",
-            "max(${a}, ${b})|date:2024-07-01|datetime:2024-06-30T23:30:00Z|datetime 2024-06-30T23:30:00.000Z",
-            "min(${a}, ${b})|date:2024-07-01|datetime:2024-06-30T23:30:00Z|datetime 2024-06-30T23:00:00.000Z",
+            "max(${a}, ${b})|date:2024-07-01|datetime:2024-06-30T23:30:00Z|error The values that max() gives "
+                + "must be of one type, but are a date and a datetime",
+            "min(${a}, ${b})|date:2024-07-01|datetime:2024-06-30T23:30:00Z|error The values that min() gives "
+                + "must be of one type, but are a date and a datetime",
+            "max(${a}, ${b})|duration:PT1H|period:P1D|error The values that max() gives must be of one type, but "
+                + "are a duration and a period",
+            "max(${a}, ${b})|period:P1D|period:P2D|error A period has no order",
             "max(${a}, ${b})|long:3|duration:PT1H|error The values that max() gives must be of one type, but are "
             + "a long and a duration",
             "max(${a}, ${b})|long:3|string:x|error The values that max() gives must be of one type, but are a long "
@@ -109,8 +119,10 @@ class TestOneType {
             "coalesce(${a}, 1, 'none')",
             "if(${a} > 0, 1h, 1)",
             "max(1h, 'x')",
-            "min(${a}, 1h, P1D)",
-            "max(90m, P1D)"})
+            "if(${a} > 0, 1h, P1D)",
+            "coalesce(${a}, 90m, P1D)",
+            "if(${a} > 0, date('2024-07-01'), datetime('2024-07-01T00:00:00Z'))",
+            "coalesce(${a}, datetime('2024-07-01T00:00:00Z'), date('2024-07-01'))"})
     void mixedConstantsAreRefused(final String expression) {
         assertThatThrownBy(() -> TestCalculator.evalTyped(expression, "long:1"))
                 .hasMessageContaining("must be of one type");

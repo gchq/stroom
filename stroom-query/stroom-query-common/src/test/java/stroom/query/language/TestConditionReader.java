@@ -95,11 +95,14 @@ class TestConditionReader {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Elapsed > P1M", "Elapsed > P1Y", "Elapsed > P1D + P1M"})
-    void periodOfMonthsIsRefused(final String condition) {
+    @ValueSource(strings = {
+            "Elapsed > P1M", "Elapsed > P1Y", "Elapsed > P1D + P1M", "Elapsed > P1D", "Elapsed = P1W",
+            "Elapsed between P1D and P2D"})
+    void periodIsRefused(final String condition) {
         assertThatThrownBy(() -> where(condition))
                 .isInstanceOf(TokenException.class)
-                .hasMessageContaining("A period of months or years can't yet be compared with a field");
+                .hasMessageContaining("A period has no fixed length, so can't be compared with a field")
+                .hasMessageContaining("Write a duration, as in 30d or 24h");
     }
 
     @Test

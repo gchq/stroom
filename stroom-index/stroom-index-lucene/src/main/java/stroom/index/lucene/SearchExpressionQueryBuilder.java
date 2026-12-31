@@ -35,6 +35,7 @@ import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.common.v2.IndexSearchPlan;
+import stroom.query.common.v2.IndexSearchPlan.Kind;
 import stroom.query.common.v2.TypedFieldKeys;
 import stroom.query.common.v2.TypedFieldKeys.KeyRange;
 import stroom.query.common.v2.TypedFieldKeys.TermKeys;
@@ -140,6 +141,9 @@ class SearchExpressionQueryBuilder {
     // as a query matched against one event at a time, as by an analytic rule, is used for many events.
     private long maxVectorSimilarityChecks = Long.MAX_VALUE;
     private AtomicLong vectorSimilarityChecks = new AtomicLong();
+    // True for an index of one event in memory, which holds a duration that is longer than an index holds at the
+    // limit of its keys, so that a term with a value at or beyond the limit is left to Stroom's check.
+    private boolean durationKeysHeldAtLimit;
 
     SearchExpressionQueryBuilder(final DocRef indexDocRef,
                                  final IndexFieldCache indexFieldCache,
@@ -161,6 +165,16 @@ class SearchExpressionQueryBuilder {
     /// @return This builder.
     SearchExpressionQueryBuilder maxVectorSimilarityChecks(final long maxVectorSimilarityChecks) {
         this.maxVectorSimilarityChecks = maxVectorSimilarityChecks;
+        return this;
+    }
+
+    /// Says that the index is of one event in memory, whose durations are keyed by
+    /// [TypedFieldKeys#durationOrderKey], so that a key at the limit may be of a longer duration. A term of a
+    /// duration with a value at or beyond the limit is then left to Stroom's check, as the keys can't decide it.
+    ///
+    /// @return This builder.
+    SearchExpressionQueryBuilder durationKeysHeldAtLimit() {
+        this.durationKeysHeldAtLimit = true;
         return this;
     }
 
@@ -202,7 +216,29 @@ class SearchExpressionQueryBuilder {
     IndexSearchPlan plan() {
         return IndexSearchPlan.create(field -> indexFieldCache.get(indexDocRef, field),
                 SearchExpressionQueryBuilder::analysesToWords,
+                this::ownKind,
                 SearchExpressionQueryBuilder::hasTest);
+    }
+
+    // A term that the keys of this index can't decide, which is left to Stroom's check, or null for any other.
+    private Kind ownKind(final ExpressionTerm term) {
+        if (!durationKeysHeldAtLimit
+            || term.getField() == null
+            || term.getValue() == null
+            || term.getCondition() == null
+            || Condition.IN_DICTIONARY.equals(term.getCondition())
+            || !TypedFieldKeys.findsByKeys(term.getCondition())) {
+            return null;
+        }
+        final IndexField field = indexFieldCache.get(indexDocRef, term.getField().trim());
+        if (field == null || field.getFldType() != FieldType.DURATION) {
+            return null;
+        }
+        final List<String> values = TypedFieldKeys.termValues(FieldType.DURATION, term.getCondition(),
+                term.getValue());
+        return TypedFieldKeys.isAtOrBeyondDurationKeys(term.getCondition(), values)
+                ? Kind.CHECKED
+                : null;
     }
 
     /// Says whether the analyser of a field makes at least one word of some text, so that a term of the text finds
@@ -942,7 +978,7 @@ class SearchExpressionQueryBuilder {
                 : TypedFieldKeys.termValues(fieldType, condition, value);
         try {
             return switch (fieldType) {
-                case DURATION -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.DURATION, condition, values),
+                case DURATION -> toQuery(TypedFieldKeys.durationTermKeys(condition, values),
                         range -> LongField.newRangeQuery(fieldName,
                                 Objects.requireNonNullElse(range.lower(), Long.MIN_VALUE),
                                 Objects.requireNonNullElse(range.upper(), Long.MAX_VALUE)));

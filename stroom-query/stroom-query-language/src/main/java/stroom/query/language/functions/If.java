@@ -19,7 +19,6 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
-import java.time.ZoneId;
 import java.util.function.Supplier;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
@@ -49,25 +48,22 @@ import java.util.function.Supplier;
 class If extends AbstractManyChildFunction {
 
     static final String NAME = "if";
-    private final Supplier<ZoneId> zone;
     private Generator gen;
     private boolean simple;
     private OneType oneType;
 
     /// Creates the function.
     ///
-    /// @param expressionContext The context of the expression, whose time zone a date widens to a datetime in.
-    /// @param name              The name the function was called by.
-    public If(final ExpressionContext expressionContext, final String name) {
+    /// @param name The name the function was called by.
+    public If(final String name) {
         super(name, 3, 3);
-        zone = new QueryZone(expressionContext);
     }
 
     @Override
     public void setParams(final Param[] given) throws ParseException {
         Param[] params = given;
         if (params.length == 3) {
-            oneType = OneType.of(name, new Param[]{params[1], params[2]}, zone);
+            oneType = OneType.of(name, new Param[]{params[1], params[2]});
             params = new Param[]{params[0], oneType.fitConstant(params[1]), oneType.fitConstant(params[2])};
         }
         super.setParams(params);

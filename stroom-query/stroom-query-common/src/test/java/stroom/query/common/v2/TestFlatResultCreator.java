@@ -52,6 +52,7 @@ import stroom.util.shared.Severity;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -74,7 +75,9 @@ class TestFlatResultCreator {
         assertThat(FlatResultCreator.convert(column, ValDuration.create(1_500L))).isEqualTo(1_500D);
         assertThat(FlatResultCreator.convert(column, ValLong.create(1_500L))).isEqualTo(1_500D);
         assertThat(FlatResultCreator.convert(column, ValString.create("-1500ms"))).isEqualTo(-1_500D);
-        assertThat(FlatResultCreator.convert(column, ValPeriod.create(0, 0, 1))).isEqualTo(86_400_000D);
+        // A period has no fixed length, so no milliseconds.
+        assertThat(FlatResultCreator.convert(column, ValPeriod.create(0, 0, 1))).isNull();
+        assertThat(FlatResultCreator.convert(column, ValDuration.create(Duration.ofDays(1)))).isEqualTo(86_400_000D);
         assertThat(FlatResultCreator.convert(column, ValString.create("soon"))).isNull();
         assertThat(FlatResultCreator.convert(column, ValNull.INSTANCE)).isNull();
         assertThat(FlatResultCreator.convert(column, ValErr.create("bad"))).isNull();

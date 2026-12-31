@@ -255,7 +255,7 @@ class Add extends NumericFunction {
                 joined.addAll(((ValList) val).getValues());
             }
             final Val[] values = joined.toArray(new Val[0]);
-            final ValErr error = OneType.fitAll(null, values, zone);
+            final ValErr error = OneType.fitAll(null, values);
             return error != null
                     ? error
                     : ValList.ofAny(Arrays.asList(values));

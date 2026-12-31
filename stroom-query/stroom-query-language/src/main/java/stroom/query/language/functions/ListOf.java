@@ -19,7 +19,6 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
-import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.function.Supplier;
 
@@ -28,21 +27,17 @@ import java.util.function.Supplier;
 @ArchitecturalFunction
 class ListOf extends AbstractManyChildFunction {
 
-    private final Supplier<ZoneId> zone;
     private OneType oneType;
     private Val constant;
 
     /// Creates the list.
-    ///
-    /// @param expressionContext The context, whose time zone a date widens to a datetime in.
-    ListOf(final ExpressionContext expressionContext) {
+    ListOf() {
         super("", 0, Integer.MAX_VALUE);
-        zone = new QueryZone(expressionContext);
     }
 
     @Override
     public void setParams(final Param[] params) throws ParseException {
-        oneType = OneType.of(null, params, zone);
+        oneType = OneType.of(null, params);
         final Param[] fitted = new Param[params.length];
         boolean allConstant = true;
         for (int i = 0; i < params.length; i++) {
@@ -86,7 +81,7 @@ class ListOf extends AbstractManyChildFunction {
 
     @Override
     protected Generator createGenerator(final Generator[] childGenerators) {
-        return new Gen(childGenerators, zone);
+        return new Gen(childGenerators);
     }
 
     @Override
@@ -107,11 +102,8 @@ class ListOf extends AbstractManyChildFunction {
 
     private static final class Gen extends AbstractManyChildGenerator {
 
-        private final Supplier<ZoneId> zone;
-
-        Gen(final Generator[] childGenerators, final Supplier<ZoneId> zone) {
+        Gen(final Generator[] childGenerators) {
             super(childGenerators);
-            this.zone = zone;
         }
 
         @Override
@@ -120,7 +112,7 @@ class ListOf extends AbstractManyChildFunction {
             for (int i = 0; i < vals.length; i++) {
                 vals[i] = childGenerators[i].eval(storedValues, childDataSupplier);
             }
-            final ValErr error = OneType.fitAll(null, vals, zone);
+            final ValErr error = OneType.fitAll(null, vals);
             if (error != null) {
                 return error;
             }

@@ -71,6 +71,15 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `makePeriod(0, 1, 0)` | `is not a function` | refused | 12 |
 | `1y2M` | `P1Y2M` | refused | 12 |
 | `1d2h` | `1d2h` | duration | 12 |
+| `0s` | `0s` | duration | 13 |
+| `3652059d` | `3652059d` | duration | 13 |
+| `9223372036854775807s` | `106751991167300d15h30m7s` | duration | 13 |
+| `9223372036854775807s999ms999us999ns` | `106751991167300d15h30m7s999ms999us999ns` | duration | 13 |
+| `-9223372036854775807s` | `-106751991167300d15h30m7s` | duration | 13 |
+| `9223372036854775808s` | `is out of range, as a duration is at most about 292 billion years either way` | refused | 13 |
+| `106751991167301d` | `is out of range` | refused | 13 |
+| `-P1M` | `-P1M` | period | 13 |
+| `P14M` | `P1Y2M` | period | 13 |
 | `1.5d` | `Write 1d12h` | refused | 12 |
 
 ## Arithmetic
@@ -101,7 +110,12 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `datetime('2024-07-01T12:00Z') - datetime('2024-07-01T09:30Z')` | `2h30m` | duration | 3 |
 | `1h / 1m` | `60` | double | 0 |
 | `1h * 2` | `2h` | duration | 0 |
-| `toDuration(P1D) + 2h` | `1d2h` | duration | 0 |
+| `toDuration(P1D) + 2h` | `A period has no fixed length` | refused | 13 |
+| `9223372036854775807s + 1s` | `The duration is out of range` | error | 13 |
+| `-9223372036854775807s - 1s` | `The duration is out of range` | error | 13 |
+| `datetime('2024-07-01T00:00Z') + 9223372036854775807s` | `out of range` | error | 15 |
+| `100000000000d * 1000` | `100000000000000d` | duration | 13 |
+| `0s * 5` | `0s` | duration | 13 |
 | `abs(-5)` | `5` | long | 3 |
 | `abs(-1h)` | `1h` | duration | 2 |
 | `abs(P1D)` | | refused | 2 |
@@ -126,8 +140,8 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `toString(1e-7)` | `1e-7` | text | 3 |
 | `toString(1e21)` | `1e+21` | text | 3 |
 | `toDecimal('0.10')` | `0.1` | decimal | 2 |
-| `toDuration(P1D)` | `1d` | duration | 0 |
-| `toDuration(P1M)` | | refused | 2 |
+| `toDuration(P1D)` | `A period has no fixed length` | refused | 13 |
+| `toDuration(P1M)` | `A period has no fixed length` | refused | 13 |
 | `toDateTime(date('2024-07-01'))` | `2024-07-01T00:00:00.000Z` | datetime | 3 |
 | `toDate(datetime('2024-07-01T23:30Z'))` | `2024-07-01` | date | 3 |
 
@@ -165,13 +179,27 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `P12M = P1Y` | `true` | boolean | 4 |
 | `P7D = P1W` | `true` | boolean | 4 |
 | `P1M = P30D` | `false` | boolean | 4 |
-| `25h > P1D` | `true` | boolean | 4 |
-| `24h = P1D` | `true` | boolean | 4 |
-| `1h < P1M` | `A period of months or years has no fixed length` | refused | 4 |
-| `25h > toDuration(P1D)` | `true` | boolean | 4 |
-| `toDuration(P1D) = 24h` | `true` | boolean | 4 |
+| `P2W = P14D` | `true` | boolean | 13 |
+| `P1D = P1D` | `true` | boolean | 13 |
+| `P1M != P30D` | `true` | boolean | 13 |
+| `25h > P1D` | `A period has no fixed length` | refused | 13 |
+| `24h = P1D` | `A period has no fixed length` | refused | 13 |
+| `P1D = 24h` | `A period has no fixed length` | refused | 13 |
+| `P1M = 30d` | `A period has no fixed length` | refused | 13 |
+| `P1D != 1d` | `A period has no fixed length` | refused | 13 |
+| `1h < P1M` | `A period has no fixed length` | refused | 13 |
+| `1d between P1D and P2D` | `A period has no fixed length` | refused | 13 |
+| `1d in (P1D, 24h)` | `A period has no fixed length` | refused | 13 |
+| `24h = 1d` | `true` | boolean | 13 |
+| `7d = 1w` | `true` | boolean | 13 |
+| `25h > 1d` | `true` | boolean | 13 |
+| `1d < 1w` | `true` | boolean | 13 |
+| `1d12h = 36h` | `true` | boolean | 13 |
+| `P1D < P2D` | `daysBetween()` | refused | 13 |
+| `P1D >= P1D` | `daysBetween()` | refused | 13 |
+| `date('2024-07-31') - date('2024-07-01') > 30` | `daysBetween()` | refused | 13 |
 | `'5' = 5` | `Cast the text, as in toLong(x)` | refused | 4 |
-| `P1M < P2M` | | refused | 4 |
+| `P1M < P2M` | `daysBetween()` | refused | 13 |
 | `true < false` | | refused | 4 |
 | `date('2024-07-01') = datetime('2024-07-01T00:00Z')` | `true` | boolean | 4 |
 | `datetime('2024-07-01T01:00+01:00') = datetime('2024-07-01T00:00Z')` | `true` | boolean | 4 |
@@ -180,6 +208,24 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `toIp('10.0.0.1') < toIp('::1')` | `true` | boolean | 4 |
 | `'10' < '9'` | `true` | boolean | 4 |
 | `'Z' < 'a'` | `true` | boolean | 4 |
+
+## One type
+
+| Expression | Gives | Type | Stage |
+| --- | --- | --- | --- |
+| `if(true, date('2024-07-01'), datetime('2024-07-01T00:00Z'))` | `startOfDay(Day)` | refused | 13 |
+| `coalesce(date('2024-07-01'), datetime('2024-07-01T00:00Z'))` | `startOfDay(Day)` | refused | 13 |
+| `[date('2024-07-01'), datetime('2024-07-01T00:00Z')]` | `startOfDay(Day)` | refused | 13 |
+| `if(true, date('2024-07-01'), date('2024-07-02'))` | `2024-07-01` | date | 13 |
+| `if(true, 1h, P1M)` | `A period has no fixed length` | refused | 13 |
+| `coalesce(1h, P1D)` | `A period has no fixed length` | refused | 13 |
+| `[1d, P1D]` | `A period has no fixed length` | refused | 13 |
+| `if(true, P1M, P1Y)` | `P1M` | period | 13 |
+| `if(false, 90m, 1d)` | `1d` | duration | 13 |
+| `coalesce(toDuration(null), 1d)` | `1d` | duration | 13 |
+| `max(P1M, P1Y)` | `A period has no order` | refused | 13 |
+| `min(P1D, P2D)` | `A period has no order` | refused | 13 |
+| `max(1h, P1D)` | `daysBetween()` | refused | 13 |
 
 ## Nulls
 

@@ -375,7 +375,7 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
 
     @Override
     public Param visitListPrimary(final ListPrimaryContext ctx) {
-        final ListOf list = new ListOf(expressionContext);
+        final ListOf list = new ListOf();
         function(ctx.getStart(), visitAll(ctx.expression()), list);
         // A list of constants is a constant, so that what is worked out from it is too.
         return list.constant() != null

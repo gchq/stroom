@@ -33,8 +33,7 @@ import java.util.function.Supplier;
 /// The arithmetic of dates, durations and periods.
 ///
 /// Durations are added on the instant line and periods on the local line of a time zone, as `java.time` does.
-/// A period of only days stands in for a duration of that many 24 hours where the other value is a duration
-/// or a number.
+/// A period never stands in for a duration, nor a duration for a period.
 ///
 /// Each operation returns `null` if it has no rule for the two values, so they are treated as numbers, and
 /// throws a [DateTimeException] or an [ArithmeticException], with a message fit to show the query's author,
@@ -43,8 +42,11 @@ final class DateArithmetic {
 
     private static final BigDecimal NANOS_PER_MILLI = BigDecimal.valueOf(1_000_000L);
     private static final BigDecimal NANOS_PER_SECOND = BigDecimal.valueOf(1_000_000_000L);
-    private static final String MIXED = "Can't mix a duration and a period, as a period follows the calendar. Add "
-                                        + "each to a date, or use toDuration() for days of 24 hours";
+    private static final String MIXED = "Can't mix a duration and a period, as a period follows the calendar and "
+                                        + "has no fixed length. Add each to a date or a datetime";
+    /// Why a total or a function that needs an order can't take a period.
+    static final String NO_ORDER = "A period has no order, as it has no fixed length, so has no least and no "
+                                   + "greatest. To compare a count of days, use daysBetween()";
 
     private DateArithmetic() {
         // Static methods only.
@@ -92,8 +94,7 @@ final class DateArithmetic {
         }
     }
 
-    // A period follows the calendar and a duration doesn't, so they don't add, though a period of days compares with
-    // a duration: toDuration(1d) says a day is 24 hours.
+    // A period follows the calendar and a duration doesn't, so they don't add.
     private static void refuseMix(final Val left, final Val right) {
         if ((isPeriod(left) && isDuration(right)) || (isDuration(left) && isPeriod(right))) {
             throw new DateTimeException(MIXED);
@@ -110,9 +111,18 @@ final class DateArithmetic {
         } else if (isDuration(left) && isDate(right)) {
             return ValDateTime.create(toInstant(right).plus(toDuration(left)));
         } else if (isDuration(left) || isDuration(right)) {
-            return ValDuration.create(toDuration(left).plus(toDuration(right)));
+            return ValDuration.create(inRange(() -> toDuration(left).plus(toDuration(right))));
         }
         return null;
+    }
+
+    // A sum or a difference that is too long for a duration is an error, and never wraps.
+    private static Duration inRange(final Supplier<Duration> result) {
+        try {
+            return result.get();
+        } catch (final ArithmeticException e) {
+            throw new ArithmeticException(ValDuration.OUT_OF_RANGE);
+        }
     }
 
     /// Subtracts one value from another.
@@ -146,7 +156,7 @@ final class DateArithmetic {
         } else if (isDate(left) && isDuration(right)) {
             return ValDateTime.create(toInstant(left).minus(toDuration(right)));
         } else if (isDuration(left) || isDuration(right)) {
-            return ValDuration.create(toDuration(left).minus(toDuration(right)));
+            return ValDuration.create(inRange(() -> toDuration(left).minus(toDuration(right))));
         }
         return null;
     }
@@ -208,11 +218,11 @@ final class DateArithmetic {
             throw new DateTimeException("Can't divide " + Casts.lowerArticle(left.type()) + " by a duration");
         } else if (isAmount(left) && isAmount(right)) {
             // One length of time goes into another a number of times.
-            final BigDecimal divisor = toNanos(toDuration(toFixed(right, left)));
+            final BigDecimal divisor = toNanos(toDuration(right));
             if (divisor.signum() == 0) {
                 throw notANumber(left, right, "/");
             }
-            return ValDouble.create(toNanos(toDuration(toFixed(left, right))).divide(divisor, MathContext.DECIMAL64)
+            return ValDouble.create(toNanos(toDuration(left)).divide(divisor, MathContext.DECIMAL64)
                     .doubleValue());
         } else if (isDuration(left)) {
             final BigDecimal divisor = toDecimal(right);
@@ -257,13 +267,13 @@ final class DateArithmetic {
     ///                 so that it can't overflow.
     /// @param count    The number of values, which is not zero.
     /// @param decimals True if any of the values is a decimal, as the average is then a decimal, and a double if not.
-    /// @return A duration if the total is a duration or a period of only days, otherwise a number, or `null` if the
-    ///         total is not a number.
+    /// @return A duration if the total is a duration, otherwise a number, or `null` if the total is not a number,
+    ///         as a period is not.
     static Val average(final Val total, final long count, final boolean decimals) {
-        if (total instanceof final ValPeriod period && !period.hasOnlyDays()) {
+        if (isPeriod(total)) {
             return null;
-        } else if (isAmount(total)) {
-            return ValDuration.create(ofNanos(toNanos(toDuration(toFixed(total, total)))
+        } else if (isDuration(total)) {
+            return ValDuration.create(ofNanos(toNanos(toDuration(total))
                     .divide(BigDecimal.valueOf(count), MathContext.DECIMAL128)));
         }
         if (total instanceof final ValDecimal decimal) {
@@ -373,18 +383,14 @@ final class DateArithmetic {
                 .add(BigDecimal.valueOf(instant.getNano()));
     }
 
-    /// Gets a value as a number for a statistic such as a standard deviation: a duration or a period of days as its
-    /// milliseconds, with any part of one, or a number as it is.
+    /// Gets a value as a number for a statistic such as a standard deviation: a duration as its milliseconds, with
+    /// any part of one, or a number as it is.
     ///
     /// @param val The value.
-    /// @return The number, or null if it isn't one, as a datetime isn't.
+    /// @return The number, or null if it isn't one, as a datetime and a period aren't.
     static Double toStatistic(final Val val) {
         if (val instanceof final ValDuration duration) {
             return toNanos(duration.toDuration()).divide(NANOS_PER_MILLI, MathContext.DECIMAL64).doubleValue();
-        } else if (val instanceof final ValPeriod period) {
-            return period.hasOnlyDays()
-                    ? Double.valueOf(Duration.ofDays(period.getDays()).toMillis())
-                    : null;
         }
         // Text is only read as a number by a cast, so is left out, as a datetime is.
         return val.type().isNumber()
@@ -422,39 +428,14 @@ final class DateArithmetic {
         return null;
     }
 
-    /// Gets a value that can be put in order with others. A period of only days becomes a duration.
+    /// Gets a value that can be put in order with others, which a period can't.
     ///
     /// @param val The value.
-    /// @return The value to use, or an error for a period of months or years.
+    /// @return The value, or an error for a period, which has no order.
     static Val toOrdered(final Val val) {
-        if (hasNoOrder(val)) {
-            return noOrder();
-        }
-        return val instanceof final ValPeriod period
-                ? ValDuration.create(Duration.ofDays(period.getDays()))
+        return isPeriod(val)
+                ? ValErr.create(NO_ORDER)
                 : val;
-    }
-
-    private static boolean hasNoOrder(final Val val) {
-        return val instanceof final ValPeriod period && !period.hasOnlyDays();
-    }
-
-    private static ValErr noOrder() {
-        return ValErr.create("A period of months or years can't be compared, as its length depends on the date it "
-                             + "is added to");
-    }
-
-    // A value as it is, or a period of only days as a duration.
-    private static Val toFixed(final Val val, final Val other) {
-        if (val instanceof final ValPeriod period) {
-            if (!period.hasOnlyDays()) {
-                throw new DateTimeException(isDuration(other)
-                        ? MIXED
-                        : "A period of months or years can't be used as a number");
-            }
-            return ValDuration.create(Duration.ofDays(period.getDays()));
-        }
-        return val;
     }
 
     // A day and a period give a day, and a day and a duration a datetime, from midnight in the time zone of the
@@ -559,7 +540,7 @@ final class DateArithmetic {
         try {
             return Duration.ofSeconds(secondsAndNanos[0].longValueExact(), secondsAndNanos[1].longValueExact());
         } catch (final ArithmeticException e) {
-            throw new ArithmeticException("The duration is too long");
+            throw new ArithmeticException(ValDuration.OUT_OF_RANGE);
         }
     }
 

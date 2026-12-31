@@ -533,14 +533,14 @@ public class ExpressionPredicateFactory {
         // Create a query based on the field type and condition.
         final FieldType fieldType = valueFunctionFactory.getFieldType();
         if (FieldType.DURATION.equals(fieldType)) {
-            // A duration is found by its nanoseconds, exactly, as a Lucene index finds it, and a whole number in a
-            // term is milliseconds, as an untyped value of a term is read by the type of its field as before.
+            // A duration is found exactly, to the nanosecond, however long it is, and a whole number in a term is
+            // milliseconds, as an untyped value of a term is read by the type of its field as before.
             return createKeyTermPredicate(
                     term,
                     fieldType,
                     valueFunctionFactory,
                     TypedFieldKeys.DURATION,
-                    TypedFieldKeys::durationKey,
+                    TypedFieldKeys::durationValue,
                     wordListProvider);
         } else if (FieldType.DAY.equals(fieldType)) {
             // A day is found by its midnight in UTC, as a Lucene index finds it, and a term's value that isn't a

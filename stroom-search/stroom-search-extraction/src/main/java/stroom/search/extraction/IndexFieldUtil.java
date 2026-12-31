@@ -17,10 +17,12 @@
 package stroom.search.extraction;
 
 import stroom.query.api.datasource.IndexField;
+import stroom.query.common.v2.TypedFieldKeys;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
@@ -66,6 +68,13 @@ public class IndexFieldUtil {
                     throw new IllegalArgumentException("'" + value + "' can't be read as a value of type "
                                                        + indexField.getFldType().getDisplayValue()
                                                        + " for the field '" + indexField.getFldName() + "'");
+                }
+                // An index holds a duration as nanoseconds in 64 bits, so a longer one is not stored, and is reported.
+                if (val instanceof final ValDuration duration
+                    && !TypedFieldKeys.holdsDuration(duration.toDuration())) {
+                    throw new IllegalArgumentException("The duration '" + value + "' is more than an index holds, "
+                                                       + "which is about 292 years either way, so is not stored "
+                                                       + "for the field '" + indexField.getFldName() + "'");
                 }
                 return val;
             }

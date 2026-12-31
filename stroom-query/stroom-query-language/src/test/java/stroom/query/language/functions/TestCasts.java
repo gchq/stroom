@@ -128,8 +128,8 @@ class TestCasts {
             "toDate|datetime:2024-06-30T23:30:00Z|date 2024-07-01",
 
             // A period of days is 24 hours a day, and one with months has no fixed length.
-            "toDuration|period:P2D|duration 2d",
-            "toDuration|period:P1M|null",
+            "toDuration|period:P2D|error A period has no fixed length, so can't be made a duration",
+            "toDuration|period:P1M|error A period has no fixed length, so can't be made a duration",
 
             // Null is null, and an error is that error.
             "toLong|null|null",

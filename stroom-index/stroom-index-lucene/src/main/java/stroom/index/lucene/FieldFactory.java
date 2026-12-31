@@ -134,6 +134,22 @@ public class FieldFactory {
         return Collections.singleton(new Field(indexField.getFldName(), value, FieldTypeFactory.create(indexField)));
     }
 
+    /// Creates the fields of a value for an index of one event in memory, which only narrows what Stroom then
+    /// checks, and is not a store. They are those of [#create(FieldValue)], except that a duration that is longer
+    /// than an index holds is held at the limit of the keys, so that the event is still found by a term that it
+    /// meets.
+    ///
+    /// @param fieldValue The value, of its field.
+    /// @return The fields, which are none if the value can't be held as the type of its field.
+    public Collection<Field> createForMemoryIndex(final FieldValue fieldValue) {
+        if (fieldValue.field().getFldType() == FieldType.DURATION) {
+            return NullSafe.getOrElse(TypedFieldKeys.durationOrderKey(fieldValue.value()),
+                    nanos -> createLong(LuceneIndexField.fromIndexField(fieldValue.field()), nanos),
+                    Collections.emptyList());
+        }
+        return create(fieldValue);
+    }
+
     public Collection<Field> create(final FieldValue fieldValue) {
         final IndexField indexField = fieldValue.field();
         final LuceneIndexField luceneIndexField = LuceneIndexField

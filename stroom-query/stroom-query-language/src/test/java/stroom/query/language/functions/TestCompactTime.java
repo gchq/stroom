@@ -22,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.function.IntSupplier;
@@ -39,16 +38,7 @@ class TestCompactTime {
             "2024-07-01T10:00:00.123456Z,1dbc28ea411eee40"})
     void datetimeBytes(final Instant instant, final String hex) {
         assertThat(CompactTime.writeDateTime(instant)).isEqualTo(HexFormat.of().parseHex(hex));
-        assertThat(read(hex, true)).isEqualTo(instant);
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-            "PT-0.0015S,7ffffffffffcd7d0",
-            "PT0.000000001S,80000000008010020080"})
-    void durationBytes(final Duration duration, final String hex) {
-        assertThat(CompactTime.writeDuration(duration)).isEqualTo(HexFormat.of().parseHex(hex));
-        assertThat(read(hex, false)).isEqualTo(duration);
+        assertThat(read(hex)).isEqualTo(instant);
     }
 
     // 5 bytes for whole seconds, 7 for milliseconds, 8 for microseconds and 9 for nanoseconds.
@@ -64,45 +54,24 @@ class TestCompactTime {
     void datetimeLengths(final Instant instant, final int length) {
         final byte[] bytes = CompactTime.writeDateTime(instant);
         assertThat(bytes).hasSize(length);
-        assertThat(read(HexFormat.of().formatHex(bytes), true)).isEqualTo(instant);
-    }
-
-    // 6 bytes for whole seconds, 7 for milliseconds, 8 for microseconds and 10 for nanoseconds.
-    @ParameterizedTest
-    @CsvSource({
-            "PT1S,6",
-            "PT1.005S,7",
-            "PT1.000005S,8",
-            "PT1.000000005S,10",
-            "PT0S,6",
-            "PT-0.000000001S,10",
-            "PT-1H,6"})
-    void durationLengths(final Duration duration, final int length) {
-        final byte[] bytes = CompactTime.writeDuration(duration);
-        assertThat(bytes).hasSize(length);
-        assertThat(read(HexFormat.of().formatHex(bytes), false)).isEqualTo(duration);
+        assertThat(read(HexFormat.of().formatHex(bytes))).isEqualTo(instant);
     }
 
     @Test
     void ends() {
-        for (final Duration duration : new Duration[]{TextReader.MAX_DURATION, TextReader.MAX_DURATION.negated()}) {
-            assertThat(read(HexFormat.of().formatHex(CompactTime.writeDuration(duration)), false))
-                    .isEqualTo(duration);
+        for (final Instant instant : new Instant[]{TextReader.MIN_DATE_TIME, TextReader.MAX_DATE_TIME}) {
+            assertThat(read(HexFormat.of().formatHex(CompactTime.writeDateTime(instant)))).isEqualTo(instant);
         }
         assertThatThrownBy(() -> CompactTime.writeDateTime(Instant.parse("+10000-01-01T00:00:00Z")))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> CompactTime.writeDuration(Duration.ofSeconds(1L << 40)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     // The reader asks for exactly the bytes that were written, so a value marks its own end.
-    private static Object read(final String hex, final boolean dateTime) {
+    private static Instant read(final String hex) {
         final byte[] bytes = HexFormat.of().parseHex(hex);
         final int[] next = {0};
         final IntSupplier supplier = () -> bytes[next[0]++];
-        final Object value = dateTime
-                ? CompactTime.readDateTime(supplier)
-                : CompactTime.readDuration(supplier);
+        final Instant value = CompactTime.readDateTime(supplier);
         assertThat(next[0]).isEqualTo(bytes.length);
         return value;
     }

@@ -241,7 +241,6 @@ class TestValDurationUtil {
             "1000|Write its unit, as in 1000ms",
             "1d 2h|has a space in it. A duration is written with none, as in 1h30m",
             "PT99999999999999999H|is out of range",
-            "PT9999999999999H|is out of range",
             "-p1y2m3w4d|is ISO 8601 in lower case, which is not read. Write it in upper case, as -P1Y2M3W4D",
             "P1MX|is not a duration, which is written as 1h30m or PT1H30M",
             "Pending|is not a duration, which is written as 1h30m or PT1H30M",
@@ -256,7 +255,7 @@ class TestValDurationUtil {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "PT9999999999999H", "PT99999999999999999H", "PT99999999999999999999999H", "-PT9999999999999H"})
+            "PT9999999999999999H", "PT99999999999999999H", "PT99999999999999999999999H", "-PT9999999999999999H"})
     void parseISODurationThatIsTooLong(final String text) {
         assertThat(ValDurationUtil.parseISODuration(ValString.create(text)))
                 .isEqualTo(ValErr.create("The duration is too long. Text: '" + text + "'."));
@@ -279,7 +278,10 @@ class TestValDurationUtil {
     void toMillis() {
         assertThat(ValDurationUtil.toMillis(ValDuration.create(5))).isEqualTo(5);
         assertThat(ValDurationUtil.toMillis(ValDouble.create(5.9))).isEqualTo(5);
-        assertThat(ValDurationUtil.toMillis(ValPeriod.create(0, 0, 1))).isEqualTo(86_400_000);
+        // A period has no fixed length, and a duration can be more milliseconds than 64 bits hold.
+        assertThat(ValDurationUtil.toMillis(ValPeriod.create(0, 0, 1))).isNull();
+        assertThat(ValDurationUtil.toMillis(ValDuration.create(Duration.ofSeconds(Long.MAX_VALUE)))).isNull();
+        assertThat(ValDurationUtil.toMillis(ValDuration.create(Duration.ofNanos(1_999_999)))).isEqualTo(1);
         assertThat(ValDurationUtil.toMillis(ValString.create(" 1h30m "))).isEqualTo(5_400_000);
         assertThat(ValDurationUtil.toMillis(ValString.create("-PT1H"))).isEqualTo(-3_600_000);
         for (final Val val : List.of(ValString.create("N/A"), ValString.create("Pending"), ValString.create("1M"),
@@ -312,11 +314,12 @@ class TestValDurationUtil {
         }
     }
 
-    // A number too large to be a duration is an error value, as is what toDuration gives for anything that isn't one.
+    // A period is never made a duration, of however many days.
     @Test
     void numberThatIsTooLarge() {
-        assertThat(ValDurationUtil.toDuration(ValLong.create(1_000_000_000_000_000_000L))).isInstanceOf(ValErr.class);
         assertThat(ValDurationUtil.toDuration(ValPeriod.create(0, 0, Integer.MAX_VALUE))).isInstanceOf(ValErr.class);
+        assertThat(ValDurationUtil.toDuration(ValPeriod.create(0, 0, 1)))
+                .isEqualTo(ValErr.create(Casts.PERIOD_IS_NO_DURATION));
     }
 
     // A month is of a period, however it is written.

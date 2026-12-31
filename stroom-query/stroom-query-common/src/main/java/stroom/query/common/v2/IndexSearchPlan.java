@@ -106,6 +106,24 @@ public final class IndexSearchPlan {
         return new IndexSearchPlan(fields, analysesToWords, term -> null, hasTests);
     }
 
+    /// Makes the plan of an index whose analysers Stroom can run, and that searches some terms its own way, as an
+    /// index of one event in memory leaves a term to Stroom's check that its keys can't decide.
+    ///
+    /// @param fields          Gives the index's field of a name, or null if it has none.
+    /// @param analysesToWords Says whether the analyser of an analysed field makes at least one word of some text,
+    ///                        so that a term of it finds the rows whose value is that text.
+    /// @param ownKinds        Says what the index does with a term that it searches its own way, or null for one it
+    ///                        searches as Lucene does.
+    /// @param hasTests        Gives the test of a value's text that a term of `has` of an analysed field is, by the
+    ///                        field's analyser.
+    /// @return The plan.
+    public static IndexSearchPlan create(final Function<String, IndexField> fields,
+                                         final BiPredicate<IndexField, String> analysesToWords,
+                                         final Function<ExpressionTerm, Kind> ownKinds,
+                                         final BiFunction<ExpressionTerm, IndexField, Predicate<String>> hasTests) {
+        return new IndexSearchPlan(fields, analysesToWords, ownKinds, hasTests);
+    }
+
     /// Makes the plan of an index that searches some terms its own way, as Elasticsearch finds a row with no value
     /// of a field, and reads the rest as Lucene does.
     ///

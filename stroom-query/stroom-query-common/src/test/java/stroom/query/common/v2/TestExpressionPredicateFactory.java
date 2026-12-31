@@ -125,7 +125,8 @@ class TestExpressionPredicateFactory {
     @CsvSource(delimiter = '|', value = {
             "EQUALS|1h|1h",
             "NOT_EQUALS|1h|2d1h30m5s;5000;PT2H;-90m;P1D;1M;soon;1970-01-01T00:00:00.000Z;null",
-            "BETWEEN|1h, 1d|1h;PT2H;P1D",
+            "BETWEEN|1h, 1d|1h;PT2H",
+            "BETWEEN|1h, 3d|1h;2d1h30m5s;PT2H",
             "IN|1h, 2h, soon, so|1h;PT2H;soon",
             "IN|120m|PT2H",
             "IN|nothing|",

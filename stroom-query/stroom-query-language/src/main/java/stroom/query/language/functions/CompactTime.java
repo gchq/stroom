@@ -18,26 +18,23 @@ package stroom.query.language.functions;
 
 import stroom.query.language.types.TextReader;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.function.IntSupplier;
 
-/// The compact stored form of a datetime or a duration that has a part of a millisecond.
+/// The compact stored form of a datetime that has a part of a millisecond.
 ///
-/// A datetime is 39 bits of the seconds since the start of year 1, a bit that says whether there is more, 10 bits of
+/// It is 39 bits of the seconds since the start of year 1, a bit that says whether there is more, 10 bits of
 /// milliseconds, another such bit, 10 bits of microseconds, another, and 10 bits of nanoseconds, filled with zeros to
 /// a whole byte. It ends as soon as the rest is zero, so it is 5 bytes for whole seconds, 7 for milliseconds, 8 for
-/// microseconds and 9 for nanoseconds. A duration is the same with 40 bits of seconds, offset so that it can be
-/// negative, so it is 6, 7, 8 or 10 bytes. Each value has one form, which marks its own end.
+/// microseconds and 9 for nanoseconds. Each value has one form, which marks its own end. A duration has a form of its
+/// own, which is [DurationBytes].
 ///
 /// A value of whole milliseconds is not stored in this form, but as it always was, so that its bytes are the same
 /// as those that were stored before, as Plan B's keys and the hashes of distinct counts rely on.
 public final class CompactTime {
 
     private static final int DATETIME_SECOND_BITS = 39;
-    private static final int DURATION_SECOND_BITS = 40;
-    private static final long DURATION_SECOND_OFFSET = 1L << (DURATION_SECOND_BITS - 1);
     private static final long FIRST_SECOND = TextReader.MIN_DATE_TIME.getEpochSecond();
     private static final int PART_BITS = 10;
     private static final int PARTS = 3;
@@ -68,30 +65,6 @@ public final class CompactTime {
         final BitReader reader = new BitReader(nextByte);
         final long seconds = reader.read(DATETIME_SECOND_BITS);
         return Instant.ofEpochSecond(seconds + FIRST_SECOND, readNano(reader));
-    }
-
-    /// Writes a duration.
-    ///
-    /// @param duration The duration, which is no longer than the difference of any two datetimes.
-    /// @return Its bytes.
-    /// @throws IllegalArgumentException If it is longer.
-    public static byte[] writeDuration(final Duration duration) {
-        if (duration.abs().compareTo(TextReader.MAX_DURATION) > 0) {
-            throw new IllegalArgumentException("The duration " + duration
-                                               + " is longer than any two datetimes are apart");
-        }
-        // The seconds are counted towards the lesser length, so the nanoseconds after them are never negative.
-        return write(duration.getSeconds() + DURATION_SECOND_OFFSET, DURATION_SECOND_BITS, duration.getNano());
-    }
-
-    /// Reads a duration written by [#writeDuration(Duration)].
-    ///
-    /// @param nextByte Gives each byte in turn, which is only asked for when it is needed.
-    /// @return The duration.
-    public static Duration readDuration(final IntSupplier nextByte) {
-        final BitReader reader = new BitReader(nextByte);
-        final long seconds = reader.read(DURATION_SECOND_BITS) - DURATION_SECOND_OFFSET;
-        return Duration.ofSeconds(seconds, readNano(reader));
     }
 
     private static byte[] write(final long seconds, final int secondBits, final int nano) {

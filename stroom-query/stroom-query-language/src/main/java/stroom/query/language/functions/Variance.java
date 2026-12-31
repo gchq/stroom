@@ -129,7 +129,7 @@ class Variance extends AbstractManyChildFunction implements AggregateFunction {
             childGenerator.set(values, storedValues);
 
             final List<Double> list = doubleListReference.get(storedValues);
-            // A duration, or a period of days, is its milliseconds. Text is only read as a number by a cast, so is
+            // A duration is its milliseconds. Text is only read as a number by a cast, so is
             // left out, as values that are not numbers are.
             final Val val = childGenerator.eval(storedValues, null);
             errors.leaveOut(values, val);

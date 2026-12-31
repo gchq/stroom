@@ -26,6 +26,7 @@ import stroom.query.language.functions.ValIp;
 import stroom.query.language.token.InTermsUtil;
 import stroom.query.language.types.FieldValueReader;
 import stroom.query.language.types.TextReader;
+import stroom.util.shared.NullSafe;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -43,7 +44,7 @@ import java.util.function.Function;
 /// `types-and-comparisons.md` gives fields, shared by every Lucene module that writes shards, and by which Stroom
 /// finds days and IP addresses in rows it holds, so that each finds the same rows:
 ///
-/// - a duration is a long of nanoseconds, held at the limit of a long past about 292 years;
+/// - a duration is a long of nanoseconds, so one of more than about 292 years has no key and is not stored;
 /// - a day is an int of days since 1970, found by the milliseconds of its midnight in UTC, so that a term of a
 ///   datetime compares a day as a column of datetimes held it before the column had days;
 /// - an IP address is its 16 bytes, an IPv4 address mapped into IPv6 as Lucene's own `InetAddressPoint` holds it;
@@ -52,18 +53,25 @@ import java.util.function.Function;
 /// A key of each type is ordered as the values are, so each condition of a term is a set of ranges of keys.
 public final class TypedFieldKeys {
 
-    /// Durations, as nanoseconds.
-    public static final KeyType<Long> DURATION = new KeyType<>(
+    // The longest and the least duration that there is, and that an index holds as nanoseconds in 64 bits.
+    private static final Duration LONGEST_DURATION = Duration.ofSeconds(Long.MAX_VALUE, 999_999_999L);
+    private static final Duration LEAST_DURATION = LONGEST_DURATION.negated();
+    private static final Duration LONGEST_KEY = Duration.ofNanos(Long.MAX_VALUE);
+    private static final Duration LEAST_KEY = Duration.ofNanos(Long.MIN_VALUE);
+
+    /// Durations, as they are, to the nanosecond, by which Stroom finds them in rows that it holds, which can be
+    /// longer than an index holds. An index finds them by [#durationTermKeys].
+    public static final KeyType<Duration> DURATION = new KeyType<>(
             true,
             null,
-            TypedFieldKeys::readDurationNanos,
+            TypedFieldKeys::readDuration,
             Comparator.naturalOrder(),
-            key -> key == Long.MAX_VALUE
+            key -> key.compareTo(LONGEST_DURATION) >= 0
                     ? null
-                    : key + 1,
-            key -> key == Long.MIN_VALUE
+                    : key.plusNanos(1),
+            key -> key.compareTo(LEAST_DURATION) <= 0
                     ? null
-                    : key - 1);
+                    : key.minusNanos(1));
 
     /// Decimals, as the nearest doubles, which are not exact, so a condition is widened to take in every decimal
     /// that might meet it.
@@ -211,12 +219,98 @@ public final class TypedFieldKeys {
     /// Gives the key of a duration.
     ///
     /// @param val The value.
-    /// @return The nanoseconds, or null if it isn't a duration.
+    /// @return The nanoseconds, or null if it isn't a duration, or is one of more than about 292 years, whose
+    ///         nanoseconds don't fit 64 bits, so that an index doesn't store it.
     public static Long durationKey(final Val val) {
+        if (val instanceof final ValDuration duration && holdsDuration(duration.toDuration())) {
+            return duration.toDuration().toNanos();
+        }
+        return null;
+    }
+
+    /// Tells whether an index can hold a duration, which it holds as nanoseconds in 64 bits.
+    ///
+    /// @param duration The duration.
+    /// @return False if it is more than about 292 years either way.
+    public static boolean holdsDuration(final Duration duration) {
+        try {
+            duration.toNanos();
+            return true;
+        } catch (final ArithmeticException e) {
+            return false;
+        }
+    }
+
+    /// Gives the key of a duration for an index of one event in memory, which only narrows what Stroom then
+    /// checks, and is not a store: a duration that no index can hold is held at the limit of the keys, so that
+    /// the event is still found by a term that it meets.
+    ///
+    /// @param val The value.
+    /// @return The nanoseconds, the limit of 64 bits for a longer duration, or null if it isn't a duration.
+    public static Long durationOrderKey(final Val val) {
         if (val instanceof final ValDuration duration) {
             return saturatedNanos(duration.toDuration());
         }
         return null;
+    }
+
+    /// Gives a duration as the key by which Stroom finds it in rows that it holds.
+    ///
+    /// @param val The value.
+    /// @return The duration, or null if it isn't one.
+    public static Duration durationValue(final Val val) {
+        if (val instanceof final ValDuration duration) {
+            return duration.toDuration();
+        }
+        return null;
+    }
+
+    /// Gives the ranges of keys of an index that a term of a field of durations finds. A value of the term that
+    /// is longer than an index holds is beyond every key, so `=` and `in` of it find nothing, `!=` finds every
+    /// row, and an ordering against it is right for every key.
+    ///
+    /// @param condition The term's condition.
+    /// @param values    The term's values, as [#termKeys] takes them.
+    /// @return The ranges.
+    /// @throws IllegalArgumentException As [#termKeys] throws it.
+    public static TermKeys<Long> durationTermKeys(final Condition condition, final List<String> values) {
+        final TermKeys<Duration> exact = termKeys(DURATION, condition, values);
+        final List<KeyRange<Long>> ranges = new ArrayList<>(exact.ranges().size());
+        for (final KeyRange<Duration> range : exact.ranges()) {
+            final Duration lower = range.lower();
+            final Duration upper = range.upper();
+            final boolean beyondEveryKey = (lower != null && lower.compareTo(LONGEST_KEY) > 0)
+                                           || (upper != null && upper.compareTo(LEAST_KEY) < 0);
+            if (!beyondEveryKey) {
+                // An end that is beyond the keys on the other side takes in every key on that side.
+                ranges.add(new KeyRange<>(
+                        NullSafe.get(lower, TypedFieldKeys::saturatedNanos),
+                        NullSafe.get(upper, TypedFieldKeys::saturatedNanos)));
+            }
+        }
+        return new TermKeys<>(ranges, exact.negated());
+    }
+
+    /// Says whether a term of a field of durations has a value at or beyond the limit of the keys of an index.
+    /// Where the keys are those of [#durationOrderKey], a key at the limit may be of a longer duration, so the
+    /// keys can't tell whether a row meets such a term, and Stroom must check it.
+    ///
+    /// @param condition The term's condition.
+    /// @param values    The term's values, as [#termKeys] takes them.
+    /// @return True if a value is about 292 years or more either way. False if a value can't be read, which the
+    ///         search of the term reports.
+    public static boolean isAtOrBeyondDurationKeys(final Condition condition, final List<String> values) {
+        try {
+            return termKeys(DURATION, condition, values).ranges().stream().anyMatch(range ->
+                    isAtOrBeyondKeys(range.lower()) || isAtOrBeyondKeys(range.upper()));
+        } catch (final IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static boolean isAtOrBeyondKeys(final Duration duration) {
+        return duration != null
+               && (duration.compareTo(LONGEST_KEY) >= 0 || duration.compareTo(LEAST_KEY) <= 0);
     }
 
     /// Gives the key of a day.
@@ -433,12 +527,12 @@ public final class TypedFieldKeys {
 
     // A whole number is a number of milliseconds, as an untyped value of a term of a field of durations was read
     // before the field had durations.
-    private static long readDurationNanos(final String text) {
+    private static Duration readDuration(final String text) {
         final Long millis = TextReader.readLong(text);
         if (millis != null) {
-            return saturatedNanos(Duration.ofMillis(millis));
+            return Duration.ofMillis(millis);
         }
-        return saturatedNanos(read(text, TextReader.readDuration(text), "a duration"));
+        return read(text, TextReader.readDuration(text), "a duration");
     }
 
     private static BigDecimal readDecimal(final String text) {

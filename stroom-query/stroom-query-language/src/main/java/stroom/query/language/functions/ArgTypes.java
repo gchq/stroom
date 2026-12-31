@@ -258,7 +258,7 @@ final class ArgTypes {
         } else if (given.isNumber() && "toDuration".equals(cast)) {
             return ". Make a number a duration with its unit, as in x * 1ms";
         } else if (given == Type.PERIOD && "toDuration".equals(cast)) {
-            return ". Cast it, as in toDuration(x)";
+            return ". A period has no fixed length, so is never a duration";
         } else if ("toString".equals(cast)) {
             return ". Cast it, as in toString(x)";
         }

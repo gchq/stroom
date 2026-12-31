@@ -252,9 +252,13 @@ class TestDateExpressionParser {
     void testBadDurationTokens() {
         assertBadDurationToken("1H", "'1H' has a unit in upper case");
         assertBadDurationToken("99999999999999999999s", "is out of range");
-        // These can be read, but take the time out of range.
-        assertBadDurationToken("9223372036854775807s", "");
+        assertBadDurationToken("9223372036854775808s", "is out of range");
         assertBadDurationToken("P9223372036854775807W", "");
+        // The longest duration can be read, but takes the time out of range.
+        final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(nowEpochMilli).build();
+        assertThatThrownBy(() -> DateExpressionParser.parse(tokens("second()+9223372036854775807s"),
+                dateTimeSettings))
+                .isInstanceOf(TokenException.class);
     }
 
     // A number with the unit d or w is a duration, of 24 hours a day, and a period is written apart.

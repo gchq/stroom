@@ -17,36 +17,29 @@
 package stroom.query.language.functions;
 
 import stroom.query.language.token.TimeLiteral;
+import stroom.query.language.types.TextReader;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-import java.time.Duration;
 import java.time.Period;
 import java.util.Comparator;
 import java.util.Objects;
 
-/// An amount of calendar time in months and days, each of which can be negative. A year is held as 12 months.
-/// Unlike a [ValDuration] its length depends on the date and time zone that it is added to.
+/// An amount of calendar time in months and days, each of which can be negative. A year is held as 12 months, and a
+/// week as 7 days. Unlike a [ValDuration] its length depends on the date and time zone that it is added to, so it is
+/// never a duration, and a duration is never one: `P1D` is a day of the calendar, and `24h` is exact time.
 ///
-/// A period is not a number, so has no numeric value. A period of only days can stand in for a duration of that many
-/// 24 hours, and [#toMillis()] gives its milliseconds, for code that stores them. A period with months or years has
-/// no fixed length, so never can.
+/// A period is not a number, so has no numeric value. It has no fixed length, so has no order: two periods are only
+/// the same or not, by their months and their days. A sort still has a place for it, by its months and then its days.
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class ValPeriod implements Val {
 
-    // The average lengths of the Gregorian calendar, in millionths of a day so that they are exact.
-    private static final long MICRO_DAYS_PER_MONTH = 30_436_875L;
-    private static final long MICRO_DAYS_PER_DAY = 1_000_000L;
-    private static final double MILLIS_PER_MICRO_DAY = 86.4D;
-
-    // Sorts by estimated length. Periods are only equal if both fields are, so two of the same estimated length
-    // still have an order.
+    // The place of a period in a sort, by months and then days, which is not an order of length.
     static final Comparator<ValPeriod> PERIOD_COMPARATOR = Comparator
-            .comparingLong(ValPeriod::getEstimatedMicroDays)
-            .thenComparingInt(val -> val.months)
+            .comparingInt((ValPeriod val) -> val.months)
             .thenComparingInt(val -> val.days);
     private static final Comparator<Val> COMPARATOR = ValComparators.asGenericComparator(
             ValPeriod.class, Comparator.comparing(val -> (ValPeriod) val, PERIOD_COMPARATOR));
@@ -111,26 +104,6 @@ public final class ValPeriod implements Val {
         return days;
     }
 
-    /// Tells whether the period can stand in for a duration.
-    ///
-    /// @return True if the period has no months.
-    public boolean hasOnlyDays() {
-        return months == 0;
-    }
-
-    /// Estimates the length of the period, for sorting it among other lengths of time.
-    ///
-    /// @return The length in milliseconds. This is exact if the period has no years or months.
-    public double estimateMillis() {
-        return hasOnlyDays()
-                ? (double) toMillis()
-                : getEstimatedMicroDays() * MILLIS_PER_MICRO_DAY;
-    }
-
-    private long getEstimatedMicroDays() {
-        return months * MICRO_DAYS_PER_MONTH + days * MICRO_DAYS_PER_DAY;
-    }
-
     // A period is not a number, so has no numeric value, as a duration and a datetime have none.
     @Override
     public Integer toInteger() {
@@ -157,9 +130,10 @@ public final class ValPeriod implements Val {
         return null;
     }
 
+    // The date form of ISO 8601, as its literal is written, with whole years taken out of its months.
     @Override
     public String toString() {
-        return toPeriod().toString();
+        return TextReader.formatPeriod(Period.of(0, months, days));
     }
 
     @Override
@@ -177,15 +151,6 @@ public final class ValPeriod implements Val {
     @Override
     public boolean hasNumericValue() {
         return false;
-    }
-
-    /// Gets the milliseconds of a period of only days, each of which is 24 hours.
-    ///
-    /// @return The milliseconds, or `null` if the period has months, which have no fixed length.
-    public Long toMillis() {
-        return hasOnlyDays()
-                ? Long.valueOf(Duration.ofDays(days).toMillis())
-                : null;
     }
 
     @Override

@@ -615,7 +615,7 @@ public final class ColumnConditions {
                         yield value;
                     } else if (value instanceof ValDateTime || value instanceof ValDuration
                                || value instanceof ValPeriod) {
-                        // As a column of numbers shows them, as their milliseconds, a period of days or none
+                        // As a column of numbers shows them, as their milliseconds, a period having none
                         final Long millis = Millis.cutOff(value);
                         yield millis == null
                                 ? ValNull.INSTANCE
@@ -759,14 +759,11 @@ public final class ColumnConditions {
             }
         }
 
-        // A value as a duration, or null: a period of days as 24 hours each, a number as milliseconds, as a column
-        // of them has always been shown, and text as a duration is written, or as a clock.
+        // A value as a duration, or null, as a period is: a number as milliseconds, as a column of them has always
+        // been shown, and text as a duration is written.
         private Duration duration(final Val value) {
             return switch (value) {
                 case final ValDuration duration -> duration.toDuration();
-                case final ValPeriod period -> period.hasOnlyDays()
-                        ? Duration.ofDays(period.getDays())
-                        : null;
                 case final ValNumber ignored -> kind == Kind.DURATION
                         ? Duration.ofMillis(value.toLong())
                         : null;

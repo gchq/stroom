@@ -127,7 +127,7 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
                 // If the field is indexed then add it to the in memory index, unless its value couldn't be read.
                 if (luceneIndexField.isIndexed() && fieldValue.value() != null) {
                     final Analyzer fieldAnalyzer = getAnalyser(luceneIndexField);
-                    final Collection<Field> fields = fieldFactory.create(fieldValue);
+                    final Collection<Field> fields = fieldFactory.createForMemoryIndex(fieldValue);
                     for (final Field field : fields) {
                         // OPTIMISATION: Lazily create the memory index.
                         if (memoryIndex == null) {
@@ -271,7 +271,8 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
         return searchExpressionQueryBuilderFactory.create(
                 searchRequest.getQuery().getDataSource(),
                 indexFieldCache,
-                searchRequest.getDateTimeSettings());
+                searchRequest.getDateTimeSettings())
+                .durationKeysHeldAtLimit();
     }
 
     private Analyzer getAnalyser(final LuceneIndexField indexField) {

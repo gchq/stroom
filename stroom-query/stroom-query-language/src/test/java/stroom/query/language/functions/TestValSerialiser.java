@@ -20,6 +20,7 @@ import stroom.bytebuffer.ByteBufferUtils;
 import stroom.query.language.functions.ValSerialiser.Serialiser;
 import stroom.query.language.functions.ref.KryoDataReader;
 import stroom.query.language.functions.ref.KryoDataWriter;
+import stroom.query.language.types.TextReader;
 import stroom.test.common.TestUtil;
 import stroom.util.date.DateUtil;
 import stroom.util.logging.LambdaLogger;
@@ -38,10 +39,12 @@ import java.nio.ByteOrder;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestValSerialiser {
 
@@ -185,11 +188,94 @@ class TestValSerialiser {
         assertThat(write(ValDuration.create(5L))).hasSize(1 + Long.BYTES).startsWith(Type.DURATION.getId());
         assertThat(write(nanos)).hasSize(1 + 9)
                 .startsWith(ValSerialiser.DATETIME_WITH_NANOS_ID);
-        assertThat(write(negative)).hasSize(1 + 8)
-                .startsWith(ValSerialiser.DURATION_WITH_NANOS_ID);
+        assertThat(write(negative)).hasSize(1 + DurationBytes.LONG_FORM_LENGTH)
+                .startsWith(ValSerialiser.DURATION_LONG_FORM_ID);
         for (final Val val : List.of(millis, nanos, before1970, negative, ValDuration.create(Duration.ofNanos(1L)))) {
             assertThat(read(write(val))).isEqualTo(val);
         }
+    }
+
+    // The bytes of a duration of whole milliseconds are those that were always stored: the id of its type, 10, and
+    // its milliseconds, as Kryo writes a long. Worked out by hand, and not by this code.
+    @Test
+    void durationOfWholeMillisecondsKeepsItsOldBytes() {
+        assertThat(Type.DURATION.getId()).isEqualTo((byte) 10);
+        assertThat(write(ValDuration.create(5L))).isEqualTo(HexFormat.of().parseHex("0a0500000000000000"));
+        assertThat(write(ValDuration.create(-1L))).isEqualTo(HexFormat.of().parseHex("0affffffffffffffff"));
+        assertThat(write(ValDuration.create(Duration.ofHours(1))))
+                .isEqualTo(HexFormat.of().parseHex("0a80ee360000000000"));
+        assertThat(write(ValDuration.create(Long.MAX_VALUE))).isEqualTo(HexFormat.of().parseHex("0affffffffffffff7f"));
+        assertThat(write(ValDuration.create(Long.MIN_VALUE))).isEqualTo(HexFormat.of().parseHex("0a0000000000000080"));
+        // Old bytes are read as they were, and every number of milliseconds is a duration.
+        for (final long millis : new long[]{0L, 5L, -1L, 3_600_000L, Long.MAX_VALUE, Long.MIN_VALUE}) {
+            final byte[] bytes = new byte[1 + Long.BYTES];
+            bytes[0] = 10;
+            ByteBuffer.wrap(bytes, 1, Long.BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(millis);
+            assertThat(read(bytes)).isEqualTo(ValDuration.create(millis));
+            assertThat(write(ValDuration.create(millis))).isEqualTo(bytes);
+        }
+    }
+
+    // Any other duration is the byte 65, 8 bytes of whole seconds and 4 of nanoseconds, the most significant first.
+    @Test
+    void durationInTheLongForm() {
+        assertThat(ValSerialiser.DURATION_LONG_FORM_ID).isEqualTo((byte) 65);
+        assertThat(write(ValDuration.create(Duration.ofNanos(1L))))
+                .isEqualTo(HexFormat.of().parseHex("41000000000000000000000001"));
+        assertThat(write(ValDuration.create(Duration.ofNanos(-1_500_000L))))
+                .isEqualTo(HexFormat.of().parseHex("41ffffffffffffffff3b83e6a0"));
+        assertThat(write(ValDuration.create(TextReader.MAX_DURATION)))
+                .isEqualTo(HexFormat.of().parseHex("417fffffffffffffff3b9ac9ff"));
+        for (final Duration duration : List.of(
+                Duration.ofNanos(1L),
+                Duration.ofNanos(-1L),
+                Duration.ofSeconds(5, 1_000L),
+                Duration.ofMillis(Long.MAX_VALUE).plusMillis(1),
+                Duration.ofMillis(Long.MIN_VALUE).minusMillis(1),
+                Duration.ofMillis(Long.MAX_VALUE).plusNanos(1),
+                TextReader.MAX_DURATION,
+                TextReader.MAX_DURATION.negated())) {
+            final byte[] bytes = write(ValDuration.create(duration));
+            assertThat(bytes).hasSize(1 + 12).startsWith((byte) 65);
+            assertThat(read(bytes)).isEqualTo(ValDuration.create(duration));
+        }
+    }
+
+    // A duration has one form: the long form is never written for one that fits the short one.
+    @Test
+    void longFormIsNeverWrittenForADurationThatFitsTheShortOne() {
+        for (final Duration duration : List.of(
+                Duration.ZERO,
+                Duration.ofMillis(1),
+                Duration.ofMillis(-1),
+                Duration.ofDays(1),
+                Duration.ofHours(24),
+                Duration.ofDays(106_751_991_167L),
+                Duration.ofMillis(Long.MAX_VALUE),
+                Duration.ofMillis(Long.MIN_VALUE))) {
+            assertThat(write(ValDuration.create(duration))).hasSize(1 + Long.BYTES).startsWith((byte) 10);
+            assertThatThrownBy(() -> DurationBytes.toLongForm(duration))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        // 1d and 24h are one duration, so the same bytes.
+        assertThat(write(ValDuration.create(Duration.ofDays(1)))).isEqualTo(write(ValDuration.create(86_400_000L)));
+    }
+
+    // A long form that could not have been written is an error for that value, and never a wrong duration.
+    @Test
+    void longFormWithNanosecondsThatAreNotOfASecond() {
+        final Val val = read(HexFormat.of().parseHex("4100000000000000003b9aca00"));
+        assertThat(val).isInstanceOf(ValErr.class);
+        assertThat(read(HexFormat.of().parseHex("41800000000000000000000000"))).isInstanceOf(ValErr.class);
+    }
+
+    // The type numbers that were stored before, to 13, and those of the new types, 14 to 19, never change.
+    @Test
+    void typeNumbersArePinned() {
+        assertThat(Stream.of(Type.values()).map(type -> type.name() + "=" + type.getId()))
+                .containsExactly("NULL=0", "BOOLEAN=1", "FLOAT=2", "DOUBLE=3", "INTEGER=4", "LONG=5", "DATETIME=6",
+                        "STRING=7", "ERR=9", "DURATION=10", "BYTE=11", "SHORT=12", "XML=13", "PERIOD=14",
+                        "DECIMAL=15", "IP=16", "DATE=17", "LIST=18", "JSON=19");
     }
 
     // What was stored before the range was set is read as an error for that value, and the rest is still read.

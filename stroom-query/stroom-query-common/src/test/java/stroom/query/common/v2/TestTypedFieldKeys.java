@@ -25,6 +25,7 @@ import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValIp;
 import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValPeriod;
 import stroom.query.language.functions.ValString;
 
 import org.junit.jupiter.api.Test;
@@ -67,13 +68,90 @@ class TestTypedFieldKeys {
                 .isEqualTo(ValDuration.create(Duration.ofHours(1).plusNanos(5)));
     }
 
-    // A duration longer than a long of nanoseconds holds, about 292 years, is held at the limit.
+    // A duration longer than a long of nanoseconds holds, about 292 years, has no key, so is not stored as the
+    // limit, which would be another duration.
     @Test
-    void longDurationIsHeldAtTheLimit() {
-        assertThat(TypedFieldKeys.durationKey(ValDuration.create(Duration.ofDays(400 * 365L))))
+    void longDurationHasNoKey() {
+        final Duration longest = Duration.ofNanos(Long.MAX_VALUE);
+        final Duration least = Duration.ofNanos(Long.MIN_VALUE);
+        assertThat(TypedFieldKeys.durationKey(ValDuration.create(longest))).isEqualTo(Long.MAX_VALUE);
+        assertThat(TypedFieldKeys.durationKey(ValDuration.create(least))).isEqualTo(Long.MIN_VALUE);
+        assertThat(TypedFieldKeys.holdsDuration(longest)).isTrue();
+        assertThat(TypedFieldKeys.holdsDuration(least)).isTrue();
+        for (final Duration duration : List.of(longest.plusNanos(1), least.minusNanos(1),
+                Duration.ofDays(400 * 365L), Duration.ofDays(-400 * 365L),
+                Duration.ofSeconds(Long.MAX_VALUE, 999_999_999L), Duration.ofSeconds(-Long.MAX_VALUE))) {
+            assertThat(TypedFieldKeys.durationKey(ValDuration.create(duration))).as(duration.toString()).isNull();
+            assertThat(TypedFieldKeys.holdsDuration(duration)).as(duration.toString()).isFalse();
+        }
+    }
+
+    // A value of a term that is longer than an index holds is beyond every key: nothing is equal to it, everything
+    // differs from it, and every key is on one side of it.
+    @Test
+    void termOfADurationThatNoIndexHoldsIsBeyondEveryKey() {
+        final TermKeys<Long> nothing = new TermKeys<>(List.of(), false);
+        final TermKeys<Long> everything = new TermKeys<>(List.of(new KeyRange<>(null, Long.MAX_VALUE)), false);
+        final TermKeys<Long> everythingFrom = new TermKeys<>(List.of(new KeyRange<>(Long.MIN_VALUE, null)), false);
+        assertThat(durations(Condition.EQUALS, "109500d")).isEqualTo(nothing);
+        assertThat(durations(Condition.EQUALS, "-109500d")).isEqualTo(nothing);
+        assertThat(durations(Condition.IN, "109500d", "1h"))
+                .isEqualTo(new TermKeys<>(List.of(new KeyRange<>(HOUR_NANOS, HOUR_NANOS)), false));
+        assertThat(durations(Condition.NOT_EQUALS, "109500d")).isEqualTo(new TermKeys<>(List.of(), true));
+        assertThat(durations(Condition.GREATER_THAN, "109500d")).isEqualTo(nothing);
+        assertThat(durations(Condition.GREATER_THAN_OR_EQUAL_TO, "109500d")).isEqualTo(nothing);
+        assertThat(durations(Condition.LESS_THAN, "109500d")).isEqualTo(everything);
+        assertThat(durations(Condition.LESS_THAN_OR_EQUAL_TO, "109500d")).isEqualTo(everything);
+        assertThat(durations(Condition.LESS_THAN, "-109500d")).isEqualTo(nothing);
+        assertThat(durations(Condition.GREATER_THAN, "-109500d")).isEqualTo(everythingFrom);
+        assertThat(durations(Condition.BETWEEN, "109500d", "146000d")).isEqualTo(nothing);
+        assertThat(durations(Condition.BETWEEN, "1h", "146000d"))
+                .isEqualTo(new TermKeys<>(List.of(new KeyRange<>(HOUR_NANOS, Long.MAX_VALUE)), false));
+        // The longest key is a duration that an index holds, so is found, and is less than a longer one.
+        assertThat(durations(Condition.EQUALS, "9223372036854775807ns"))
+                .isEqualTo(new TermKeys<>(List.of(new KeyRange<>(Long.MAX_VALUE, Long.MAX_VALUE)), false));
+        assertThat(durations(Condition.GREATER_THAN, "9223372036854775807ns")).isEqualTo(nothing);
+        assertThat(TypedFieldKeys.isAtOrBeyondDurationKeys(Condition.EQUALS, List.of("109500d"))).isTrue();
+        assertThat(TypedFieldKeys.isAtOrBeyondDurationKeys(Condition.EQUALS, List.of("9223372036854775807ns")))
+                .isTrue();
+        assertThat(TypedFieldKeys.isAtOrBeyondDurationKeys(Condition.IN, List.of("1h", "-109500d"))).isTrue();
+        assertThat(TypedFieldKeys.isAtOrBeyondDurationKeys(Condition.GREATER_THAN, List.of("1h"))).isFalse();
+        assertThat(TypedFieldKeys.isAtOrBeyondDurationKeys(Condition.EQUALS, List.of("an hour"))).isFalse();
+    }
+
+    // Stroom finds durations in rows that it holds as they are, so two that are longer than an index holds are
+    // still two durations.
+    @Test
+    void durationsOfRowsAreExactHoweverLong() {
+        final TermKeys<Duration> equal = TypedFieldKeys.termKeys(TypedFieldKeys.DURATION, Condition.EQUALS,
+                List.of("109500d"));
+        assertThat(equal).isEqualTo(new TermKeys<>(
+                List.of(new KeyRange<>(Duration.ofDays(109_500), Duration.ofDays(109_500))), false));
+        assertThat(TypedFieldKeys.durationValue(ValDuration.create(Duration.ofDays(146_000))))
+                .isEqualTo(Duration.ofDays(146_000));
+        assertThat(TypedFieldKeys.durationValue(ValPeriod.create(0, 0, 1))).isNull();
+        assertThat(TypedFieldKeys.termKeys(TypedFieldKeys.DURATION, Condition.GREATER_THAN,
+                List.of("9223372036854775807s999ms999us999ns")).ranges()).isEmpty();
+        assertThat(TypedFieldKeys.termKeys(TypedFieldKeys.DURATION, Condition.EQUALS, List.of("1500")))
+                .isEqualTo(new TermKeys<>(
+                        List.of(new KeyRange<>(Duration.ofMillis(1_500), Duration.ofMillis(1_500))), false));
+    }
+
+    // The index of one event in memory holds a longer duration at the limit of the keys.
+    @Test
+    void longDurationIsInOrderAtTheLimit() {
+        assertThat(TypedFieldKeys.durationOrderKey(ValDuration.create(Duration.ofDays(400 * 365L))))
                 .isEqualTo(Long.MAX_VALUE);
-        assertThat(TypedFieldKeys.durationKey(ValDuration.create(Duration.ofDays(-400 * 365L))))
+        assertThat(TypedFieldKeys.durationOrderKey(ValDuration.create(Duration.ofDays(-400 * 365L))))
                 .isEqualTo(Long.MIN_VALUE);
+        assertThat(TypedFieldKeys.durationOrderKey(ValDuration.create(Duration.ofNanos(5)))).isEqualTo(5);
+    }
+
+    // A period has no fixed length, so has no key of a duration.
+    @Test
+    void periodHasNoDurationKey() {
+        assertThat(TypedFieldKeys.durationKey(ValPeriod.create(0, 0, 1))).isNull();
+        assertThat(TypedFieldKeys.durationOrderKey(ValPeriod.create(0, 0, 1))).isNull();
     }
 
     @Test
@@ -378,7 +456,7 @@ class TestTypedFieldKeys {
     }
 
     private static TermKeys<Long> durations(final Condition condition, final String... values) {
-        return TypedFieldKeys.termKeys(TypedFieldKeys.DURATION, condition, List.of(values));
+        return TypedFieldKeys.durationTermKeys(condition, List.of(values));
     }
 
     private static TermKeys<Double> decimals(final Condition condition, final String... values) {

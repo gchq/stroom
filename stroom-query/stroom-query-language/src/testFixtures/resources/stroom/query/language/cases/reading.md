@@ -185,7 +185,11 @@ in `stroom-query-language/docs/types-and-comparisons.md`.
 | duration | `1H` | `null` | 1 |
 | duration | `5` | `null` | 1 |
 | duration | `1h-` | `null` | 1 |
-| duration | `4000000d` | `null` | 1 |
+| duration | `4000000d` | `PT96000000H` | 13 |
+| duration | `9223372036854775807s999ms999us999ns` | `PT2562047788015215H30M7.999999999S` | 13 |
+| duration | `-9223372036854775807s` | `PT-2562047788015215H-30M-7S` | 13 |
+| duration | `9223372036854775808s` | `null` | 13 |
+| duration | `106751991167301d` | `null` | 13 |
 | duration | `99999999999999999999.00:00:00` | `null` | 1 |
 | duration | `PT0,5S` | `null` | 12 |
 | duration | `PT0.5S` | `PT0.5S` | 12 |

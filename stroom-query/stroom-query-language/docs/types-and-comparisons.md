@@ -2257,6 +2257,7 @@ takes the styles and a braced pattern: see [Display and formatting](#display-and
 | --- | --- |
 | Plan B time keys | Day (2 bytes), hour (3), minute and second (4), millisecond (6) or nanosecond (8) |
 | Lucene datetime fields | Milliseconds, in 8 bytes |
+| Lucene duration fields | Nanoseconds in 64 bits, so about 292 years either way. A longer duration isn't stored, and is reported. |
 | Elasticsearch | Its `date` is milliseconds and its `date_nanos` is nanoseconds |
 | SQL | As the column |
 | Times that Stroom keeps of its own, such as `now()`, and times picked in the user interface | Milliseconds |
@@ -5700,7 +5701,7 @@ Values are stored in results, in Plan B and in messages between nodes. Each has 
 | Decimal | 1 of scale, 1 of length, and the digits as a whole number in as few as it needs, up to 16 |
 | Date | 4 |
 | Datetime | 8 of milliseconds, or with a part of a millisecond 8 for microseconds and 9 for nanoseconds |
-| Duration | 8 of milliseconds, for one of whole milliseconds that fits them. The bytes of any other are still to settle: see below. |
+| Duration | 8 of milliseconds, for one of whole milliseconds that fit them. Any other has a byte before it that is not the number of a type, and then 12: 8 of whole seconds and 4 of nanoseconds. |
 | Period | 8: months and days, 4 each |
 | IP address | 1 of length, and 4 or 16 |
 | Text, JSON, XML, error | Its own. JSON is stored as its text, so `1.10` stays `1.10`. |
@@ -5744,13 +5745,21 @@ Values are stored in results, in Plan B and in messages between nodes. Each has 
   a sign, and the nanoseconds of a second beside them. This is so in results, in Plan B, in messages between nodes,
   and in the keys and hashes that are made of a duration, so that no duration that an expression can give is cut,
   wrapped or refused when it is stored.
-- **The two forms that there are fall short of it.** 8 bytes of milliseconds reach only about 292 million years,
-  and hold nothing finer than a millisecond. The compact form of a duration with a part of a millisecond, which is
-  as a datetime's with 40 bits of seconds, reaches only about 17,000 years either way.
-- **The bytes of a stored duration are still to settle**: how its whole seconds in 64 bits, and its nanoseconds, are
-  laid out in each stored form. Whatever is settled keeps the rules above. A duration of whole milliseconds that
-  could be stored before keeps its 8 bytes, as they are who it is. Each duration has one form, which marks its own
-  end, so `1d` and `24h` are the same bytes. And the old number of its type, 10, is still read.
+- **A duration of whole milliseconds that fit 64 bits is stored as it always was**: its type, 10, and 8 bytes of
+  milliseconds, which reach about 292 million years either way. These bytes are who it is, so they never change,
+  and each store writes them in the byte order that it always did.
+- **Any other duration is in a long form**: one with a part of a millisecond, and one of more milliseconds than
+  64 bits hold. It has a byte before it that is not the number of a type, 65, and then 12 bytes: 8 of whole
+  seconds with a sign, counted towards the lesser length so that what follows is never negative, and 4 of the
+  nanoseconds after them, from 0 to 999,999,999, each with its most significant byte first. The long form is the
+  same bytes in results, in Plan B and in messages between nodes.
+- **Each duration has one form.** The long form is never written for a duration that fits the 8 bytes of
+  milliseconds, so `1d` and `24h` are the same bytes, and a duration is hashed and keyed by the form that it is
+  stored in. Each form has a fixed length, so marks its own end.
+- **Stored bytes of the long form that can't be a duration**, as nanoseconds that are not those of a second, are
+  read as an error for that value, and the rest of the read carries on.
+- **The JSON of a duration** is `{milliseconds}`, as it always was, for one of whole milliseconds that fit 64
+  bits, and `{seconds, nanos}` for any other.
 
 
 ### Sort tables

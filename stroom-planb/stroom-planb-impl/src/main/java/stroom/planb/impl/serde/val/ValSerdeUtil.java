@@ -19,6 +19,7 @@ package stroom.planb.impl.serde.val;
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.query.language.functions.CompactTime;
+import stroom.query.language.functions.DurationBytes;
 import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
@@ -97,9 +98,9 @@ public class ValSerdeUtil {
         if (val instanceof final ValDateTime dateTime && dateTime.getNanoOfMilli() != 0) {
             return writeWithNanos(ValSerialiser.DATETIME_WITH_NANOS_ID,
                     CompactTime.writeDateTime(dateTime.toInstant()), byteBuffers, function, prefix, suffix);
-        } else if (val instanceof final ValDuration duration && duration.getNanoOfMilli() != 0) {
-            return writeWithNanos(ValSerialiser.DURATION_WITH_NANOS_ID,
-                    CompactTime.writeDuration(duration.toDuration()), byteBuffers, function, prefix, suffix);
+        } else if (val instanceof final ValDuration duration && !duration.isWholeMillis()) {
+            return writeWithNanos(DurationBytes.LONG_FORM_ID,
+                    DurationBytes.toLongForm(duration.toDuration()), byteBuffers, function, prefix, suffix);
         }
         return switch (type) {
             case NULL -> byteBuffers.use(len, byteBuffer -> {
@@ -146,10 +147,10 @@ public class ValSerdeUtil {
             case LONG, DURATION, DATETIME -> byteBuffers.use(len + Long.BYTES, byteBuffer -> {
                 prefix.getConsumer().accept(byteBuffer);
                 byteBuffer.put(type.getId());
-                // As they have always been stored: a datetime or duration here has whole milliseconds.
+                // As they have always been stored: a datetime or duration here is whole milliseconds of 64 bits.
                 byteBuffer.putLong(switch (val) {
                     case final ValDateTime dateTime -> dateTime.getEpochMs();
-                    case final ValDuration duration -> duration.getMilliseconds();
+                    case final ValDuration duration -> DurationBytes.toMillis(duration.toDuration());
                     default -> val.toLong();
                 });
                 suffix.getConsumer().accept(byteBuffer);
@@ -245,8 +246,8 @@ public class ValSerdeUtil {
         };
     }
 
-    // A datetime or duration with a part of a millisecond, after a byte that is not the id of a type. One of
-    // whole milliseconds is stored as it always was.
+    // A datetime with a part of a millisecond, or a duration that is not whole milliseconds of 64 bits, after a byte
+    // that is not the id of a type. One of whole milliseconds is stored as it always was.
     private static <R> R writeWithNanos(final byte id,
                                         final byte[] bytes,
                                         final ByteBuffers byteBuffers,
@@ -268,8 +269,8 @@ public class ValSerdeUtil {
         final byte b = byteBuffer.get();
         if (b == ValSerialiser.DATETIME_WITH_NANOS_ID) {
             return ValDateTime.ofStored(CompactTime.readDateTime(byteBuffer::get));
-        } else if (b == ValSerialiser.DURATION_WITH_NANOS_ID) {
-            return ValDuration.create(CompactTime.readDuration(byteBuffer::get));
+        } else if (b == DurationBytes.LONG_FORM_ID) {
+            return readLongDuration(byteBuffer);
         }
         final Type type = Type.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(b);
         return switch (type) {
@@ -282,7 +283,7 @@ public class ValSerdeUtil {
             case FLOAT -> ValFloat.create(byteBuffer.getFloat());
             case DOUBLE -> ValDouble.create(byteBuffer.getDouble());
             case DATETIME -> ValDateTime.ofStored(byteBuffer.getLong());
-            case DURATION -> ValDuration.ofStored(byteBuffer.getLong(), 0);
+            case DURATION -> ValDuration.create(byteBuffer.getLong());
             case PERIOD -> ValPeriod.create(0, byteBuffer.getInt(), byteBuffer.getInt());
             case STRING -> ValString.create(ByteBufferUtils.toString(byteBuffer));
             case XML -> ValXml.create(ByteBufferUtils.getBytes(byteBuffer));
@@ -295,6 +296,15 @@ public class ValSerdeUtil {
             case DATE -> ValDate.ofEpochDay(byteBuffer.getInt());
             case JSON, LIST -> ValSerialiser.fromBytesAfterType(type, ByteBufferUtils.getBytes(byteBuffer));
         };
+    }
+
+    // A stored duration that can't be one is an error for that value, and the rest of the read carries on.
+    private static Val readLongDuration(final ByteBuffer byteBuffer) {
+        try {
+            return ValDuration.create(DurationBytes.readLongForm(byteBuffer));
+        } catch (final ArithmeticException | IllegalArgumentException e) {
+            return ValErr.create(e.getMessage());
+        }
     }
 
     public static void writeBoolean(final Val val, final ByteBuffer byteBuffer) {

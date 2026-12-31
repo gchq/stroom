@@ -42,7 +42,10 @@ class TestValPeriod {
         assertThat(period).hasToString("P1Y6M40D");
         assertThat(period).isEqualTo(Val.create(Period.of(0, 18, 40)));
         assertThat(period).isEqualTo(ValPeriod.create(1, 6, 40)).hasSameHashCodeAs(ValPeriod.create(1, 6, 40));
-        assertThat(ValPeriod.create(1, -13, 0)).isEqualTo(ValPeriod.create(0, -1, 0)).hasToString("P-1M");
+        assertThat(ValPeriod.create(1, -13, 0)).isEqualTo(ValPeriod.create(0, -1, 0)).hasToString("-P1M");
+        assertThat(ValPeriod.create(0, 0, 14)).hasToString("P14D");
+        assertThat(ValPeriod.create(0, 1, -3)).hasToString("P1M-3D");
+        assertThat(ValPeriod.create(0, 0, 0)).hasToString("P0D");
         assertThat(period).isNotEqualTo(ValPeriod.create(0, 19, 10));
     }
 
@@ -54,7 +57,7 @@ class TestValPeriod {
                 .isInstanceOf(ArithmeticException.class);
     }
 
-    // Not a number, so it has no numeric value. A store of milliseconds asks for those of a period of days by name.
+    // Not a number, so it has no numeric value, and no fixed length, so it has no milliseconds, whatever its parts.
     @Test
     void isNotANumber() {
         for (final ValPeriod period : List.of(ValPeriod.create(0, 0, 2), ValPeriod.create(1, 0, 2),
@@ -68,24 +71,24 @@ class TestValPeriod {
             assertThat(period.toBoolean()).isNull();
             assertThat(period.toNumber()).isNull();
         }
-        assertThat(ValPeriod.create(0, 0, 2).toMillis()).isEqualTo(172_800_000L);
-        assertThat(Millis.cutOff(ValPeriod.create(0, 0, 2))).isEqualTo(172_800_000L);
-        // A month has no fixed length.
-        assertThat(ValPeriod.create(0, 1, 2).toMillis()).isNull();
+        assertThat(Millis.cutOff(ValPeriod.create(0, 0, 2))).isNull();
+        assertThat(Millis.cutOffAsDouble(ValPeriod.create(0, 0, 2))).isNull();
         assertThat(Millis.cutOff(ValPeriod.create(0, 1, 2))).isNull();
     }
 
+    // By months and then days, and never by an estimated length: a month is not counted as a number of days.
     @Test
-    void sortsByEstimatedLength() {
+    void sortsByMonthsAndThenDays() {
         final List<Val> sorted = List.of(
                 ValPeriod.create(-1, 0, 0),
                 ValPeriod.create(0, 0, 0),
                 ValPeriod.create(0, 0, 30),
-                ValPeriod.create(0, 1, 0),
                 ValPeriod.create(0, 0, 31),
-                ValPeriod.create(0, 12, 0),
-                ValPeriod.create(1, 0, 0),
-                ValPeriod.create(0, 0, 366));
+                ValPeriod.create(0, 0, 366),
+                ValPeriod.create(0, 1, 0),
+                ValPeriod.create(0, 1, 1),
+                ValPeriod.create(0, 2, 0),
+                ValPeriod.create(1, 0, 0));
         final List<Val> reversed = new ArrayList<>(sorted.reversed());
 
         reversed.sort(ValComparators.getSortComparator(Type.PERIOD).orElseThrow());

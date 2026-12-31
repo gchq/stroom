@@ -57,7 +57,7 @@ class MemoryIndexImpl implements stroom.search.extraction.MemoryIndex {
 
             if (luceneIndexField.isIndexed()) {
                 final Analyzer fieldAnalyzer = searchExpressionQueryCache.getAnalyser(luceneIndexField);
-                for (final IndexableField field : FieldFactory.create(fieldValue)) {
+                for (final IndexableField field : FieldFactory.createForMemoryIndex(fieldValue)) {
                     final TokenStream tokenStream = field.tokenStream(fieldAnalyzer, null);
                     if (tokenStream != null) {
                         memoryIndex.addField(field.name(), tokenStream, field.boost());

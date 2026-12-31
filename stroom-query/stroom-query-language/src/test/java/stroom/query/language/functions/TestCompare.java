@@ -22,9 +22,12 @@ import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.Period;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -81,10 +84,22 @@ class TestCompare {
         assertThat(equal(ValPeriod.create(0, 1, 0), ValPeriod.create(0, 0, 30))).isEqualTo(ValBoolean.FALSE);
         assertThat(Compare.notComparable(ValPeriod.create(0, 1, 0), ValPeriod.create(0, 2, 0), true).toString())
                 .contains("A period has no order");
-        // A period of days is a length of 24 hours a day, but one of months has none.
-        assertThat(equal(ValPeriod.create(0, 0, 1), ValDuration.create(86_400_000L))).isEqualTo(ValBoolean.TRUE);
-        assertThat(Compare.notComparable(ValPeriod.create(0, 1, 0), ValDuration.create(86_400_000L), false)
-                .toString()).contains("A period of months or years has no fixed length");
+        assertThat(equal(ValPeriod.create(0, 0, 14), ValPeriod.create(Period.ofWeeks(2)))).isEqualTo(ValBoolean.TRUE);
+        assertThat(Compare.notComparable(ValPeriod.create(0, 0, 1), ValPeriod.create(0, 0, 2), true).toString())
+                .contains("daysBetween()");
+        // No period is compared with a duration, of days or of months, for equality or for order.
+        for (final ValPeriod period : List.of(ValPeriod.create(0, 0, 1), ValPeriod.create(0, 1, 0))) {
+            for (final boolean ordering : new boolean[]{false, true}) {
+                assertThat(Compare.notComparable(period, ValDuration.create(86_400_000L), ordering).toString())
+                        .contains("A period has no fixed length");
+                assertThat(Compare.notComparable(ValDuration.create(86_400_000L), period, ordering).toString())
+                        .contains("A period has no fixed length");
+            }
+        }
+        assertThat(equal(ValPeriod.create(0, 0, 1), ValDuration.create(86_400_000L)).type().isError()).isTrue();
+        // A day of a duration is 24 hours.
+        assertThat(equal(ValDuration.create(Duration.ofDays(1)), ValDuration.create(86_400_000L)))
+                .isEqualTo(ValBoolean.TRUE);
     }
 
     // A time zone of the query that can't be used is an error for the row, not one that ends the search.

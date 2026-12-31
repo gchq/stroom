@@ -88,8 +88,8 @@ class TestAbstractRoundingFunction {
             "ceilingTime(datetime('2024-05-15T10:20:00Z'), P1D)|2024-05-15T23:00:00Z",
             "roundTime(datetime('2024-05-15T10:20:00Z'), P3M)|2024-03-31T23:00:00Z",
             // A cast of ISO text of days is a duration, so P7D is 168 hours and not a week from a Monday.
-            "floorTime(datetime('2024-05-15T10:20:00Z'), toDuration(P7D))|2024-05-08T23:00:00Z",
-            "floorTime(datetime('2024-05-15T10:20:00Z'), toDuration(P7D), "
+            "floorTime(datetime('2024-05-15T10:20:00Z'), 7d)|2024-05-08T23:00:00Z",
+            "floorTime(datetime('2024-05-15T10:20:00Z'), 7d, "
                 + "datetime('2024-01-01T00:00:00Z'))|2024-05-12T23:00:00Z",
             "floorTime(datetime('2024-05-15T10:20:00Z'), P1W)|2024-05-12T23:00:00Z",
             "floorTime(datetime('2024-05-15T10:20:00Z'), toPeriod('P3M'))|2024-03-31T23:00:00Z",

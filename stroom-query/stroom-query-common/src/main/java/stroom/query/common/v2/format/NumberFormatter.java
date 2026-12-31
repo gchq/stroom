@@ -46,12 +46,16 @@ public class NumberFormatter implements Formatter {
         if (value == null || value.type().isNull()) {
             result = null;
         } else {
-            // A datetime, duration or period of days has no numeric value, so is its milliseconds in a column of
-            // numbers, as it has always been.
-            final Number number = value instanceof ValDateTime || value instanceof ValDuration
-                                  || value instanceof ValPeriod
+            // A datetime or a duration has no numeric value, so is its milliseconds in a column of numbers, as it
+            // has always been. A period has no fixed length, so has none, and nor has a duration of more
+            // milliseconds than 64 bits hold: each is shown as it is.
+            final boolean isLength = value instanceof ValDuration || value instanceof ValPeriod;
+            final Number number = value instanceof ValDateTime || isLength
                     ? Millis.cutOff(value)
                     : value.toNumber();
+            if (number == null && isLength) {
+                return value.toString();
+            }
 
             if (number != null) {
                 if (numberFormat != null) {

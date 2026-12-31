@@ -35,8 +35,8 @@ public final class StroomQLLiterals {
             1_000_000L, 1_000L, 1L};
     // The parts of a period, in the order that a literal has them.
     private static final String PERIOD_PARTS = "YMWD";
-    // The longest duration, in nanoseconds: the time from the start of the year 1 to the end of the year 9999.
-    private static final BigInteger MAX_DURATION_NANOS = new BigInteger("315537897599999999999");
+    // The longest duration, in nanoseconds: the most whole seconds of 64 bits and 999,999,999 nanoseconds.
+    private static final BigInteger MAX_DURATION_NANOS = new BigInteger("9223372036854775807999999999");
     private static final long DAYS_PER_WEEK = 7L;
     private static final long MONTHS_PER_YEAR = 12L;
 
@@ -173,8 +173,8 @@ public final class StroomQLLiterals {
         return false;
     }
 
-    // Whether a duration that is shaped as one is one that StroomQL reads, as its reader works it out: at most the
-    // time between the earliest datetime and the latest.
+    // Whether a duration that is shaped as one is one that StroomQL reads, as its reader works it out: at most whole
+    // seconds in 64 bits and the nanoseconds of a second beside them, which is about 292 billion years.
     static boolean isDurationInRange(final String value, final int start) {
         BigInteger totalNanos = BigInteger.ZERO;
         int i = start;

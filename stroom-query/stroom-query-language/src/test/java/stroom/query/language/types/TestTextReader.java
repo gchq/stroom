@@ -68,14 +68,25 @@ class TestTextReader {
         assertThat(TextReader.readIp("::ffff:10.0.0.1")).isEqualTo(TextReader.readIp("10.0.0.1"));
     }
 
+    // Whole seconds in 64 bits and the nanoseconds of a second, either way.
     @Test
-    void longestDurationIsTheDifferenceOfAnyTwoDatetimes() {
-        assertThat(TextReader.MAX_DURATION)
-                .isEqualTo(Duration.between(TextReader.MIN_DATE_TIME, TextReader.MAX_DATE_TIME));
+    void longestDurationIsAbout292BillionYears() {
+        assertThat(TextReader.MAX_DURATION).isEqualTo(Duration.ofSeconds(Long.MAX_VALUE, 999_999_999L));
+        assertThat(TextReader.readDuration("9223372036854775807s999ms999us999ns"))
+                .isEqualTo(TextReader.MAX_DURATION);
+        assertThat(TextReader.readDuration("-9223372036854775807s999ms999us999ns"))
+                .isEqualTo(TextReader.MAX_DURATION.negated());
+        assertThat(TextReader.readDuration("9223372036854775808s")).isNull();
+        assertThat(TextReader.readDuration("-9223372036854775808s")).isNull();
+        assertThat(TextReader.duration("9223372036854775808s").reason())
+                .isEqualTo("'9223372036854775808s' is out of range, as a duration is at most about 292 billion "
+                           + "years either way");
         final long days = TextReader.MAX_DURATION.toDays();
         assertThat(TextReader.readDuration(days + "d")).isEqualTo(Duration.ofDays(days));
         assertThat(TextReader.readDuration("-" + days + "d")).isEqualTo(Duration.ofDays(-days));
         assertThat(TextReader.readDuration((days + 1) + "d")).isNull();
+        assertThat(TextReader.isDurationInRange(Duration.ofSeconds(Long.MIN_VALUE))).isFalse();
+        assertThat(TextReader.isDurationInRange(Duration.ofSeconds(Long.MIN_VALUE, 1))).isTrue();
     }
 
     // Long.MAX_VALUE means no limit to callers, and is no datetime, so its date term is left out.

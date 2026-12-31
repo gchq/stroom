@@ -47,6 +47,22 @@ class TestIndexFieldUtil {
                 .hasMessageContaining("'f'");
     }
 
+    // An index holds a duration as nanoseconds in 64 bits, so one that is longer is not stored as the longest that
+    // fits, which would be another duration, but is an error that the indexing filter reports.
+    @Test
+    void durationThatAnIndexCantHoldIsAnError() {
+        assertThat(IndexFieldUtil.convertValue(field(FieldType.DURATION), "9223372036854775807ns"))
+                .isEqualTo(ValDuration.create(Duration.ofNanos(Long.MAX_VALUE)));
+        assertThat(IndexFieldUtil.convertValue(field(FieldType.DURATION), "106751d"))
+                .isEqualTo(ValDuration.create(Duration.ofDays(106_751)));
+        for (final String text : new String[]{"106752d", "-106752d", "9223372036854775807s"}) {
+            assertThatThrownBy(() -> IndexFieldUtil.convertValue(field(FieldType.DURATION), text))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("The duration '" + text + "' is more than an index holds, which is about 292 years "
+                                + "either way, so is not stored for the field 'f'");
+        }
+    }
+
     @Test
     void noValueIsNull() {
         assertThat(IndexFieldUtil.convertValue(field(FieldType.DAY), null)).isNull();

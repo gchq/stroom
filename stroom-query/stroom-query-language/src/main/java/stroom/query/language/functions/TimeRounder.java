@@ -17,6 +17,7 @@
 package stroom.query.language.functions;
 
 import stroom.query.language.token.TimeLiteral;
+import stroom.query.language.types.TextReader;
 import stroom.util.shared.time.SimpleDuration;
 
 import java.math.BigDecimal;
@@ -90,7 +91,8 @@ final class TimeRounder {
     /// @param duration The duration, which is a whole number of milliseconds.
     /// @param origin   The time to count multiples from, or `null` for local midnight on 1 January 1970.
     /// @return The rounder.
-    /// @throws IllegalArgumentException If the duration is not at least a millisecond, or has a part of one.
+    /// @throws IllegalArgumentException If the duration is not at least a millisecond, has a part of one, or is
+    ///                                  more milliseconds than 64 bits hold.
     static TimeRounder ofDuration(final Mode mode, final Duration duration, final Origin origin) {
         if (duration.compareTo(Duration.ofMillis(1)) < 0) {
             throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatCompound(duration)
@@ -99,7 +101,12 @@ final class TimeRounder {
             throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatCompound(duration)
                                                + " - it must be a whole number of milliseconds");
         }
-        return new TimeRounder(mode, duration.toMillis(), 0, 0, origin);
+        final Long millis = DurationBytes.wholeMillis(duration);
+        if (millis == null) {
+            throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatCompound(duration)
+                                               + " - it is too long");
+        }
+        return new TimeRounder(mode, millis, 0, 0, origin);
     }
 
     /// Creates a rounder that rounds to multiples of a period.
@@ -208,7 +215,14 @@ final class TimeRounder {
                 ? floor
                 : floor.add(multipleNanos);
         final BigInteger[] secondsAndNanos = rounded.divideAndRemainder(BigInteger.valueOf(NANOS_PER_SECOND));
-        return Duration.ofSeconds(secondsAndNanos[0].longValueExact(), secondsAndNanos[1].longValue());
+        if (secondsAndNanos[0].bitLength() > Long.SIZE - 1) {
+            throw new ArithmeticException(ValDuration.OUT_OF_RANGE);
+        }
+        final Duration result = Duration.ofSeconds(secondsAndNanos[0].longValue(), secondsAndNanos[1].longValue());
+        if (!TextReader.isDurationInRange(result)) {
+            throw new ArithmeticException(ValDuration.OUT_OF_RANGE);
+        }
+        return result;
     }
 
     private static BigInteger toNanos(final Duration duration) {

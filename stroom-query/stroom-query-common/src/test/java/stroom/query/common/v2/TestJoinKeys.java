@@ -26,18 +26,22 @@ import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValPeriod;
 import stroom.query.language.functions.ValString;
 
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.Period;
 import java.util.List;
 import java.util.Map;
 
@@ -151,7 +155,34 @@ class TestJoinKeys {
                 compile(List.of("toDateTime(${b.Code})"), right),
                 List.of(new JoinKey("${Day}", "toDateTime(${b.Code})"))))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("a date and a datetime");
+                .hasMessage("The keys of a join must be of one kind, but are a date and a datetime, which never "
+                            + "match. Take the date of the datetime, as in date(x), or the start of the day of the "
+                            + "date, as in startOfDay(x): Day = toDateTime(b.Code)");
+    }
+
+    // A period is never a duration, so a key that is one is never joined with a key that is the other, and where the
+    // types aren't known until the query runs a day of the calendar never matches 24 hours.
+    @Test
+    void periodIsNeverJoinedWithADuration() {
+        final FieldIndex left = new FieldIndex();
+        left.setFieldType("Elapsed", FieldType.DURATION);
+        final FieldIndex right = new FieldIndex();
+        assertThatThrownBy(() -> JoinKeys.checkKinds(compile(List.of("${Elapsed}"), left),
+                compile(List.of("P1D"), right),
+                List.of(new JoinKey("${Elapsed}", "P1D"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("The keys of a join must be of one kind, but are a duration and a period, which never "
+                            + "match. A period has no fixed length: Elapsed = P1D");
+        JoinKeys.checkKinds(compile(List.of("${Elapsed}"), left), compile(List.of("24h"), right),
+                List.of(new JoinKey("${Elapsed}", "24h")));
+
+        final JoinKeys keys = compile(List.of("${Id}"), new FieldIndex());
+        assertThat(keys.getKey(new Val[]{ValPeriod.create(0, 0, 1)}))
+                .isNotEqualTo(keys.getKey(new Val[]{ValDuration.create(Duration.ofHours(24))}));
+        assertThat(keys.getKey(new Val[]{ValDuration.create(Duration.ofDays(1))}))
+                .isEqualTo(keys.getKey(new Val[]{ValDuration.create(Duration.ofHours(24))}));
+        assertThat(keys.getKey(new Val[]{ValPeriod.create(0, 0, 14)}))
+                .isEqualTo(keys.getKey(new Val[]{ValPeriod.create(Period.ofWeeks(2))}));
     }
 
     @Test

@@ -17,8 +17,6 @@
 package stroom.query.language.functions;
 
 import java.text.ParseException;
-import java.time.ZoneId;
-import java.util.function.Supplier;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
@@ -47,25 +45,27 @@ class Min extends AbstractAggregateFunction {
 
     static final String NAME = "min";
 
-    private final Supplier<ZoneId> zone;
-
     /// Creates the function.
     ///
-    /// @param expressionContext The context of the expression, whose time zone a date widens to a datetime in.
+    /// @param expressionContext The context of the expression.
     /// @param name              The name the function was called by.
     public Min(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, new Calc());
-        zone = new QueryZone(expressionContext);
     }
 
     // Constants given as arguments are of one type, and a whole number written in the expression is a long.
     @Override
     public void setParams(final Param[] given) throws ParseException {
+        for (final Param param : given) {
+            if (StaticTypes.valueOf(param) == Type.PERIOD) {
+                throw new ParseException(DateArithmetic.NO_ORDER, 0);
+            }
+        }
         if (given.length < 2) {
             super.setParams(given);
             return;
         }
-        final OneType oneType = OneType.of(name, given, zone);
+        final OneType oneType = OneType.of(name, given);
         final Param[] params = new Param[given.length];
         for (int i = 0; i < given.length; i++) {
             params[i] = oneType.fitConstant(given[i]);
@@ -76,7 +76,7 @@ class Min extends AbstractAggregateFunction {
     // The values of a row given as arguments are of one type. Those of a column, which has one type, are as they are.
     @Override
     ValErr prepare(final Val[] vals) {
-        return OneType.fitAll(name, vals, zone);
+        return OneType.fitAll(name, vals);
     }
 
 

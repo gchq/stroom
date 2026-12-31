@@ -45,6 +45,8 @@ import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 import java.util.Set;
@@ -150,6 +152,86 @@ class TestLuceneMemoryIndex {
                             .toList();
                     assertThat(found).containsExactlyElementsOf(typedCase.rows());
                 }));
+    }
+
+    // A duration of more than about 292 years is more than an index holds. The index of one event is not a store,
+    // so it holds such a duration at the limit of its keys, and the event is still found by a term that it meets.
+    // A term whose own value is that long is left to Stroom's check, which compares the durations as they are.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "GREATER_THAN|1h|109500d|true",
+            "GREATER_THAN|1h|-109500d|false",
+            "LESS_THAN|1h|-109500d|true",
+            "EQUALS|1h|109500d|false",
+            "NOT_EQUALS|1h|109500d|true",
+            "BETWEEN|1h,2h|109500d|false",
+            "EQUALS|109500d|146000d|false",
+            "EQUALS|146000d|146000d|true",
+            "IN|1h,146000d|146000d|true",
+            "NOT_EQUALS|109500d|146000d|true",
+            "NOT_EQUALS|146000d|146000d|false",
+            "GREATER_THAN|109500d|146000d|true",
+            "GREATER_THAN|146000d|109500d|false",
+            "GREATER_THAN_OR_EQUAL_TO|146000d|146000d|true",
+            "LESS_THAN|146000d|109500d|true",
+            "LESS_THAN|109500d|146000d|false",
+            "LESS_THAN|109500d|1h|true",
+            "GREATER_THAN|109500d|1h|false",
+            "BETWEEN|109500d,146000d|120000d|true",
+            "BETWEEN|109500d,120000d|146000d|false",
+            // The longest that an index holds, to the nanosecond, is not a longer one.
+            "EQUALS|9223372036854775807ns|109500d|false",
+            "EQUALS|9223372036854775807ns|9223372036854775807ns|true",
+            "LESS_THAN|109500d|9223372036854775807ns|true"})
+    void durationLongerThanAnIndexHolds(final Condition condition,
+                                        final String value,
+                                        final String event,
+                                        final boolean expected) {
+        final SearchRequest rule = rule(ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field("Duration").condition(condition).value(value).build())
+                .build());
+        final List<FieldValue> row = List.of(new FieldValue(
+                LuceneIndexField.builder()
+                        .fldName("Duration")
+                        .fldType(FieldType.DURATION)
+                        .indexed(true)
+                        .stored(true)
+                        .build(),
+                FieldValueReader.read(FieldType.DURATION, event)));
+
+        assertThat(index().match(rule, row)).isEqualTo(expected);
+    }
+
+    // An event with a duration that is longer than an index holds has a value, so is not null, and an event with
+    // two values of the field is found if either meets the term, whether by the keys or by Stroom's check.
+    @Test
+    void durationLongerThanAnIndexHoldsIsAValue() {
+        final LuceneIndexField field = LuceneIndexField.builder()
+                .fldName("Duration")
+                .fldType(FieldType.DURATION)
+                .indexed(true)
+                .stored(true)
+                .build();
+        final List<FieldValue> longEvent = List.of(
+                new FieldValue(field, FieldValueReader.read(FieldType.DURATION, "146000d")));
+        final List<FieldValue> twoValues = List.of(
+                new FieldValue(field, FieldValueReader.read(FieldType.DURATION, "1h")),
+                new FieldValue(field, FieldValueReader.read(FieldType.DURATION, "146000d")));
+
+        assertThat(index().match(durationRule(Condition.IS_NULL, null), longEvent)).isFalse();
+        assertThat(index().match(durationRule(Condition.IS_NOT_NULL, null), longEvent)).isTrue();
+        assertThat(index().match(durationRule(Condition.EQUALS, "1h"), twoValues)).isTrue();
+        assertThat(index().match(durationRule(Condition.EQUALS, "146000d"), twoValues)).isTrue();
+        assertThat(index().match(durationRule(Condition.GREATER_THAN, "109500d"), twoValues)).isTrue();
+        assertThat(index().match(durationRule(Condition.LESS_THAN, "109500d"), twoValues)).isTrue();
+        assertThat(index().match(durationRule(Condition.EQUALS, "109500d"), twoValues)).isFalse();
+        assertThat(index().match(durationRule(Condition.BETWEEN, "2h,109500d"), twoValues)).isFalse();
+    }
+
+    private static SearchRequest durationRule(final Condition condition, final String value) {
+        return rule(ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field("Duration").condition(condition).value(value).build())
+                .build());
     }
 
     // A rule that can't be read is warned of and matches nothing, as a rule of another type of field is.

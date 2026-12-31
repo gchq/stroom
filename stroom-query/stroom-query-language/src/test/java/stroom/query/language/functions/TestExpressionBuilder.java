@@ -87,7 +87,7 @@ class TestExpressionBuilder {
             "P3M|period P3M",
             "P1Y2M|period P1Y2M",
             "P1W2D|period P9D",
-            "-P1M|period P-1M",
+            "-P1M|period -P1M",
             "period(0, 1, -3)|period P1M-3D",
             "period(1, 2, 3)|period P1Y2M3D"})
     void literals(final String expression, final String expected) throws ParseException {
@@ -146,7 +146,8 @@ class TestExpressionBuilder {
             "1 +|It ends before it is finished",
             "from + 1|'from' is a keyword, so a name that is one is written ${from}",
             "1 # 2|'#' is not part of StroomQL",
-            "1h in (P1M)|A period of months or years has no fixed length",
+            "1h in (P1M)|A period has no fixed length",
+            "1h in (P1D)|A period has no fixed length",
             "1 is distinct from 'a'|Can't compare a long and a string",
             "1 in (2, null)|A comparison with null is null whatever the other value is, so is never true",
             "field = null|Ask whether a value is null with x is null, or isNull(x)",

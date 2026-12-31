@@ -53,8 +53,11 @@ public final class TextReader {
     public static final Instant MIN_DATE_TIME = Instant.parse("0001-01-01T00:00:00Z");
     /// The latest datetime, at the end of year 9999.
     public static final Instant MAX_DATE_TIME = Instant.parse("9999-12-31T23:59:59.999999999Z");
-    /// The longest duration, which is the difference of any two datetimes.
-    public static final Duration MAX_DURATION = Duration.between(MIN_DATE_TIME, MAX_DATE_TIME);
+    /// The longest duration, which is whole seconds in 64 bits and the nanoseconds of a second beside them, about
+    /// 292 billion years. A duration is as long either way, so the shortest is this negated.
+    public static final Duration MAX_DURATION = Duration.ofSeconds(Long.MAX_VALUE, 999_999_999L);
+    /// What a message says of a duration that is out of range.
+    public static final String DURATION_RANGE = "a duration is at most about 292 billion years either way";
 
     private static final Pattern NUMBER = Pattern.compile("[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?");
     // The longest exponent that is read, past which no long, double or decimal is anything but zero or too large.
@@ -366,7 +369,7 @@ public final class TextReader {
     ///
     /// @param text The text.
     /// @return The duration, nothing for blank text, or the reason that the text is bad, as it is if it is longer
-    ///         than the difference of any two datetimes.
+    ///         than about 292 billion years.
     public static TextReading<Duration> duration(final String text) {
         final String trimmed = trim(text);
         if (trimmed == null) {
@@ -685,14 +688,22 @@ public final class TextReader {
         }
         final Duration duration = Duration.ofSeconds(secondsAndNanos[0].longValueExact(),
                 secondsAndNanos[1].longValueExact());
-        return duration.abs().compareTo(MAX_DURATION) > 0
-                ? TextReading.bad(tooLong(text))
-                : TextReading.of(duration);
+        return isDurationInRange(duration)
+                ? TextReading.of(duration)
+                : TextReading.bad(tooLong(text));
+    }
+
+    /// Tells whether a duration is one that the language has: no longer than [#MAX_DURATION] either way, so that
+    /// every duration can be negated.
+    ///
+    /// @param duration A duration.
+    /// @return False only for the one duration of `java.time` that is a nanosecond longer than the longest negated.
+    public static boolean isDurationInRange(final Duration duration) {
+        return duration.getSeconds() != Long.MIN_VALUE || duration.getNano() != 0;
     }
 
     private static String tooLong(final String text) {
-        return "'" + text + "' is out of range, as it is longer than the time between the earliest datetime and "
-               + "the latest";
+        return "'" + text + "' is out of range, as " + DURATION_RANGE;
     }
 
     // The short form of a number of nanoseconds, from days down.

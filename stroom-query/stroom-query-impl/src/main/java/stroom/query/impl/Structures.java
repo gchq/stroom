@@ -157,9 +157,10 @@ class Structures {
 
                         Several joins can follow `from`, and a later join's keys can use an earlier
                         join's fields. Keys match as rows are grouped: text with case, and numbers by
-                        value, so `5` matches `5.0`, and a period of days the duration of its length, so
-                        `1d` matches `24h`. Values of different kinds never match: text `'5'` and number `5`,
-                        or a date and a datetime, so cast one side, as in `toLong(x)`. Keys of different kinds are refused where both types are known, and
+                        value, so `5` matches `5.0`, and durations by length, so
+                        `1d` matches `24h`. Values of different kinds never match. For text `'5'` and number
+                        `5`, cast one side, as in `toLong(x)`. A date never matches a datetime, nor a period a
+                        duration. Keys of different kinds are refused where both types are known, and
                         a warning says so where they aren't. Blank text is a value, so matches blank text,
                         but a null never matches.
 
@@ -272,8 +273,8 @@ class Structures {
                         A field with no value is neither equal nor not equal to a value, so it matches neither
                         `UserId = 'bob'` nor `UserId != 'bob'`. Ask for one with `is null` or `is not null`.
                         A value is only compared with one of its own kind: cast text to compare it with a
-                        number, as in `toLong(Port) = 80`. A period of days is compared with a duration as
-                        24 hours a day, as in `Age > 1d`. A condition that isn't a field compared with a
+                        number, as in `toLong(Port) = 80`. A duration is compared with a duration, a day
+                        of one being 24 hours, as in `Age > 1d`, and never with a period. A condition that isn't a field compared with a
                         value, such as `lowerCase(UserId) = 'bob'`, is worked out by Stroom for each row that
                         the rest of the conditions find.
 
@@ -357,9 +358,9 @@ class Structures {
                         are `w`, `d`, `h`, `m` for minutes, `s`, `ms`, `us` and `ns`, in lower case, the largest
                         first, and a day is 24 hours. A period is a step of the calendar, written as `P1D`,
                         `P1W`, `P3M` or `P1Y2M3D`. `EventTime + P1D` is the same local time on the next day,
-                        and `EventTime + 24h` or `EventTime + 1d` is exactly 24 hours later. A period of days
-                        is compared with a duration as 24 hours a day, as in `Elapsed > P1D`, but months and
-                        years have no fixed length so can't be. A period and a duration don't add, so write
+                        and `EventTime + 24h` or `EventTime + 1d` is exactly 24 hours later. A period
+                        has no fixed length, so is never compared with a duration and has no order: write
+                        `Elapsed > 1d`, and not `Elapsed > P1D`. A period and a duration don't add, so write
                         `EventTime + P1D + 2h`.
 
                         A date and time is made from text, as `datetime('2024-07-03T09:00:00Z')`, and a day

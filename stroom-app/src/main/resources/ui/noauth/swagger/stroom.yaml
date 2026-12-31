@@ -24681,9 +24681,12 @@ components:
           milliseconds:
             type: integer
             format: int64
-          nanoOfMilli:
+          nanos:
             type: integer
             format: int32
+          seconds:
+            type: integer
+            format: int64
     ValErr:
       type: object
       allOf:

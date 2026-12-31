@@ -90,11 +90,11 @@ class TestDateArithmetic {
             "parseDuration('1d2h30m')|95400000",
             "max(1h, 25m)|3600000",
             "min(1h, 25m)|1500000",
-            "max(P1D, P1W)|604800000",
+            "max(1d, 1w)|604800000",
             "average(1h, 2h)|5400000",
-            "average(P1D, P3D)|172800000",
+            "average(1d, 3d)|172800000",
             "stDev(1h, 3h)|3600000",
-            "stDev(P1D, P3D)|86400000",
+            "stDev(1d, 3d)|86400000",
             "stDev(3h, 1h)|3600000",
             "stDev(2h, 0)|3600000",
             // Too many milliseconds for a double to be exact.
@@ -213,8 +213,8 @@ class TestDateArithmetic {
             "toInteger(1h)|A duration is not a number",
             "toLong(datetime('2024-01-01T00:00:00Z'))|A datetime is not a number. Use toEpoch",
             "toDouble(datetime('2024-01-01T00:00:00Z'))|A datetime is not a number",
-            "toLong(P1D)|A period is not a number. Make a period of days a duration",
-            "toLong(P1M)|one of months or years has no fixed length",
+            "toLong(P1D)|A period is not a number, and has no fixed length",
+            "toLong(P1M)|A period is not a number, and has no fixed length",
             "toDouble(P1M)|A period is not a number",
             "toInteger(P1D)|A period is not a number"})
     void notANumber(final String expression, final String message) {
@@ -223,16 +223,19 @@ class TestDateArithmetic {
                 .hasMessageContaining(message);
     }
 
-    // A duration and a period aren't of one type, so max() and min() of them are refused.
+    // A period has no order, so max() and min() of one are refused, with a duration or without.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "min(90m, P1D)|The values that min() gives must be of one type, but are a duration and a period",
-            "max(90m, P1D)|The values that max() gives must be of one type, but are a duration and a period",
-            "max(P1M, 1000h)|must be of one type",
-            "min(1000h, P1M)|must be of one type",
-            "min(P1M, P1D, 1h)|must be of one type",
-            "min(1h, P1D, P1M)|must be of one type",
-            "max(1h, P1D, P1Y)|must be of one type"})
+            "min(90m, P1D)|A period has no order",
+            "max(90m, P1D)|A period has no order",
+            "max(P1M, 1000h)|A period has no order",
+            "min(1000h, P1M)|A period has no order",
+            "min(P1M, P1D, 1h)|A period has no order",
+            "min(1h, P1D, P1M)|A period has no order",
+            "max(1h, P1D, P1Y)|A period has no order",
+            "max(P1D, P1W)|A period has no order",
+            "min(P1D, P2D)|A period has no order",
+            "max(P1M)|A period has no order"})
     void durationsAndPeriodsAreNotOneType(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)
@@ -244,7 +247,7 @@ class TestDateArithmetic {
             "-1500us / 1ms|-1.5",
             "1h / 1s|3600",
             "toEpoch(datetime('2024-01-01T00:00:00Z'), 's')|1704067200",
-            "toDuration(P36D) / 24h|36"})
+            "36d / 24h|36"})
     void madeNumbersByTheirUnit(final String expression, final double expected) throws ParseException {
         assertThat(eval(expression).toDouble()).isEqualTo(expected);
     }
@@ -289,8 +292,7 @@ class TestDateArithmetic {
                 .hasMessageContaining("stDev() takes a number, a duration or a period as its 1st argument, but is "
                                       + "given a datetime");
         assertThat(eval("variance(1s, 3s)")).isEqualTo(ValDouble.create(1_000_000));
-        // A period of days is as many 24 hours.
-        assertThat(eval("variance(P1D, P3D)")).isEqualTo(ValDouble.create(86_400_000.0 * 86_400_000.0));
+        assertThat(eval("variance(1d, 3d)")).isEqualTo(ValDouble.create(86_400_000.0 * 86_400_000.0));
         assertThat(eval("sum(datetime('1970-01-01T00:00:01Z'), datetime('1970-01-01T00:00:02Z'))").toString())
                 .contains("Can't add a date to a date");
     }
@@ -334,14 +336,25 @@ class TestDateArithmetic {
             "P1M * 1.5|only be multiplied by a whole number",
             "P1M * 3000000000|too long",
             "1h / 0|is not a number",
-            "1h * 10000000000000|is longer than any two datetimes are apart",
+            "1h * 10000000000000000|The duration is out of range",
+            "9223372036854775807s + 1s|The duration is out of range",
+            "-9223372036854775807s - 1s|The duration is out of range",
             "1h % 0|Both must be durations",
             "1h % 0h|Result of 1h % 0s is not a number",
             "1h / 0|Result of 1h / 0 is not a number",
             "5 % 0|Can't divide by zero",
             "P1D > 'P1M'|A period has no order",
-            "1h = P1M|A period of months or years has no fixed length",
-            "P1M > 1h|A period has no order",
+            "1h = P1M|A period has no fixed length",
+            "24h = P1D|A period has no fixed length",
+            "25h > P1D|A period has no fixed length",
+            "P1D != 24h|A period has no fixed length",
+            "P1W = 168h|A period has no fixed length",
+            "P1D <= 23h|A period has no fixed length",
+            "inRange(2h, 1h, P1D)|A period has no fixed length",
+            "1h in (P1D, 60m)|A period has no fixed length",
+            "24h is distinct from P1D|A period has no fixed length",
+            "toDuration(P1D)|A period has no fixed length, so can't be made a duration",
+            "P1M > 1h|A period has no fixed length",
             "P1M < P31D|A period has no order",
             "P1Y <= P12M|A period has no order",
             "P1Y >= P1Y|A period has no order",
@@ -353,13 +366,12 @@ class TestDateArithmetic {
             "datetime('2024-01-01T00:00:00Z') < P1D|A period has no order",
             "parseDuration(parsePeriod('P1M'))|parseDuration() takes a string, but is given a period",
             "average(parsePeriod('P1M'), P1Y)|Can't average a period",
-            "max(P1M)|A period of months or years can't be compared",
-            "max(P1Y, P1Y)|A period of months or years can't be compared",
-            "inRange(P1D, 1h, P1M)|A period has no order",
+            "max(P1Y, P1Y)|A period has no order",
+            "inRange(P1D, 1h, P1M)|A period has no fixed length",
             "inRange(P12M, P1Y, P2Y)|A period has no order",
             "inRange(datetime('2024-01-01T00:00:00Z'), P1D, P7D)|A period has no order",
-            "inRange(P1M, 1h, 2h)|A period has no order",
-            "inRange(1h, 1m, P1M)|A period of months or years has no fixed length",
+            "inRange(P1M, 1h, 2h)|A period has no fixed length",
+            "inRange(1h, 1m, P1M)|A period has no fixed length",
             "inRange(datetime('2024-07-03T10:00:00Z'), '2024-07-01', '2024-07-31')|Can't compare a datetime and a "
                 + "string",
             "inRange(1h, 'now', '2h')|Can't compare a duration and a string",
@@ -377,36 +389,34 @@ class TestDateArithmetic {
             "inRange(90m, '1h', '2h')|Can't compare a duration and a string",
             "inRange('90m', 1h, P1D)|Can't compare a string and a duration",
             "inRange(10, '9', '11')|Can't compare a long and a string",
-            "formatDuration(parsePeriod('P1M'))|but is given a period. Cast it, as in toDuration(x)",
-            "formatISODuration(parsePeriod('P1Y'))|but is given a period. Cast it, as in toDuration(x)",
-            "parseDuration('106751991167d8h')|is out of range"})
+            "formatDuration(parsePeriod('P1M'))|but is given a period. A period has no fixed length",
+            "formatISODuration(parsePeriod('P1Y'))|but is given a period. A period has no fixed length",
+            "parseDuration('106751991167301d')|is out of range"})
     void errors(final String expression, final String message) throws ParseException {
         assertRefusedOrError(expression, message);
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "25h > toDuration(P1D)|true",
-            "24h = toDuration(P1D)|true",
-            "toDuration(P1D) >= 25h|false",
+            "25h > 1d|true",
+            "24h = 1d|true",
+            "1d >= 25h|false",
             "P1W = P7D|true",
             "P1Y = P12M|true",
             "P1Y = P1Y|true",
             "P1Y != P12M|false",
-            "toDuration(P1D) < toDuration(P1W)|true",
-            "toDuration(P1W) <= toDuration(P7D)|true",
-            "inRange(2h, 1h, toDuration(P1D))|true",
-            "inRange(toDuration(P2D), 1h, toDuration(P1D))|false",
-            "inRange(toDuration(P2D), toDuration(P1D), toDuration(P1W))|true",
-            // A period of days is compared with a duration as 24 hours a day.
-            "25h > P1D|true",
-            "24h = P1D|true",
-            "P1D != 24h|false",
-            "P1W = 168h|true",
-            "P1D <= 23h|false",
-            "inRange(2h, 1h, P1D)|true",
-            "1h in (P1D, 60m)|true",
-            "24h is distinct from P1D|false",
+            "1d < 1w|true",
+            "1w <= 7d|true",
+            "inRange(2h, 1h, 1d)|true",
+            "inRange(2d, 1h, 1d)|false",
+            "inRange(2d, 1d, 1w)|true",
+            // A day and a week of a duration are 24 and 168 hours.
+            "1w = 168h|true",
+            "1d <= 23h|false",
+            "1h in (1d, 60m)|true",
+            "24h is distinct from 1d|false",
+            // A duration that was once too long to be one.
+            "106751991167d8h > 3652059d|true",
             // Two texts are only text.
             "equals('1M', 'P1M')|false",
             "inRange(datetime('2024-07-03T10:00:00Z'), toDateTime('2024-07-03T09:00:00Z'), "
@@ -433,10 +443,15 @@ class TestDateArithmetic {
         assertThat(eval("P1M = ${field}")).isEqualTo(ValNull.INSTANCE);
     }
 
-    /// A period of days is compared with a duration, and a period with anything else is refused without the advice
-    /// to make it a duration, which wouldn't help.
+    /// A period is never compared with a duration, and nothing advises making it one.
     @Test
-    void theAdviceToCastAPeriodIsOnlyForADuration() {
+    void nothingAdvisesCastingAPeriodToADuration() {
+        assertThatThrownBy(() -> eval("1h = P1D"))
+                .hasMessageContaining("A period has no fixed length")
+                .hasMessageNotContaining("toDuration");
+        assertThatThrownBy(() -> eval("P1D < P2D"))
+                .hasMessageContaining("daysBetween()")
+                .hasMessageNotContaining("toDuration");
         assertThatThrownBy(() -> eval("5 = P1D"))
                 .hasMessageContaining("Can't compare a long and a period")
                 .hasMessageNotContaining("toDuration");
@@ -485,7 +500,7 @@ class TestDateArithmetic {
             "round(1.5)|double",
             "P1D|period",
             "negate(1h)|duration",
-            "toLong(toDuration(P1D) / 24h)|long",
+            "toLong(1d / 24h)|long",
             "average(1h)|duration",
             "stDev(1h)|duration",
             "100m % 1h|duration"})
@@ -570,7 +585,7 @@ class TestDateArithmetic {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "(1h < 2h) = true()|true",
-            "(toDuration(P1D) = 24h) = true()|true",
+            "(1d = 24h) = true()|true",
             "(1h = 2h) = false()|true",
             "(datetime('2024-01-01T00:00:00Z') < datetime('2024-01-02T00:00:00Z')) != false()|true"})
     void chainedComparisons(final String expression, final boolean expected) throws ParseException {
@@ -613,10 +628,14 @@ class TestDateArithmetic {
 
         assertThat(evalGroup("average(${field})", one, three)).isEqualTo(two);
         assertThat(evalGroup("stDev(${field})", one, three)).isEqualTo(one);
-        assertThat(evalGroup("stDev(${field})", day, ValPeriod.create(0, 0, 3)))
-                .isEqualTo(ValDuration.create(86_400_000));
-        assertThat(evalGroup("average(${field})", day, ValPeriod.create(0, 0, 3)))
-                .isEqualTo(ValDuration.create(172_800_000));
+        // A period has no fixed length, of days or not, so is left out of a spread and is not averaged.
+        assertThat(evalGroup("stDev(${field})", day, ValPeriod.create(0, 0, 3))).isEqualTo(ValNull.INSTANCE);
+        assertThat(evalGroup("average(${field})", day, ValPeriod.create(0, 0, 3)).toString())
+                .contains("Can't average a period");
+        assertThat(evalGroup("max(${field})", day, ValPeriod.create(0, 0, 3)).toString())
+                .contains("A period has no order");
+        assertThat(evalGroup("min(${field})", ValDuration.create(1), day).toString())
+                .contains("A period has no order");
         // Whichever is first, and whether or not the other is skipped.
         assertThat(evalGroup("stDev(${field})", ValLong.create(0), two)).isEqualTo(one);
         assertThat(evalGroup("stDev(${field})", two, ValLong.create(0))).isEqualTo(one);
