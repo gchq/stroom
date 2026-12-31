@@ -32,7 +32,7 @@ import java.util.function.Supplier;
                 args = {
                         @FunctionArg(
                                 name = "host",
-                                argType = ValString.class,
+                                argType = Val.class,
                                 description = "The host address or name.")
                 }
         )
@@ -98,7 +98,8 @@ class HostName extends AbstractFunction {
     }
 
     private Val resolveHostName(final Val val) {
-        if (val == null || val.type().isError()) {
+        // A null gives null, and not the name of this host, which is what an empty name is.
+        if (val == null || !val.type().isValue()) {
             return val;
         }
         final String host = val.toString();

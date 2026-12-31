@@ -25,11 +25,11 @@ import stroom.query.api.token.QuotedStringUtil;
 
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 
 /// Tests for [FloorMapQueryBuilder] — verifying that the generated
 /// StroomQL queries and column aliases are correct for both JSON and XML
@@ -74,7 +74,7 @@ class TestFloorMapQueryBuilder {
                 ValueFormat.JSON);
 
         assertThat(query).contains(
-                "toLong(EffectiveTime) as \"" + FloorMapFactHistory.EFFECTIVE_TIME_MS_COLUMN + "\"");
+                "toEpoch(EffectiveTime, 'ms') as \"" + FloorMapFactHistory.EFFECTIVE_TIME_MS_COLUMN + "\"");
     }
 
     @Test
@@ -95,7 +95,7 @@ class TestFloorMapQueryBuilder {
                 ValueFormat.XML);
 
         assertThat(query).contains(
-                "toLong(EffectiveTime) as \"" + FloorMapFactHistory.EFFECTIVE_TIME_MS_COLUMN + "\"");
+                "toEpoch(EffectiveTime, 'ms') as \"" + FloorMapFactHistory.EFFECTIVE_TIME_MS_COLUMN + "\"");
     }
 
     @Test
@@ -439,7 +439,7 @@ class TestFloorMapQueryBuilder {
 
         // The width is a parameter, not substituted text: it changes on every zoom, and rewriting a
         // query the user may have edited on every range change is what that would cost.
-        assertThat(query).contains("floorTime(EffectiveTime, param('bucketWidth'))");
+        assertThat(query).contains("floor(EffectiveTime, parseDuration(param('bucketWidth')))");
 
         // Ordered, so the client can place counts without sorting them itself.
         assertThat(query).contains("sort by bucket");
@@ -459,6 +459,26 @@ class TestFloorMapQueryBuilder {
         assertThat(query.indexOf("sort by ")).isLessThan(query.indexOf("select "));
     }
 
+    /// The whole text of each query, which `TestWhatStroomWritesStroomReads` reads with the language, as no module
+    /// with the language can see this one. A change here is made there too.
+    @Test
+    void theTextOfEachQueryIsTheOneThatTheLanguageIsCheckedToRead() {
+        assertThat(FloorMapQueryBuilder.buildFactsQuery(List.of(), ValueFormat.JSON))
+                .isEqualTo("from param('FactStore')\nselect \n  Key, \n  EffectiveTime, \n"
+                           + "  toEpoch(EffectiveTime, 'ms') as \"Effective Time Ms\"");
+        assertThat(FloorMapQueryBuilder.defaultHistogramQuery())
+                .isEqualTo("from param('EventStore')\n"
+                           + "eval bucket = floor(EffectiveTime, parseDuration(param('bucketWidth')))\n"
+                           + "group by bucket\n"
+                           + "sort by bucket\n"
+                           + "select bucket, count()");
+        assertThat(FloorMapQueryBuilder.defaultExtentQuery())
+                .isEqualTo("from param('EventStore')\n"
+                           + "eval allRows = 1\n"
+                           + "group by allRows\n"
+                           + "select allRows, min(EffectiveTime), max(EffectiveTime)");
+    }
+
     @Test
     void theBucketWidthParameterNameMatchesTheOneTheControllerSends() {
         // The query and the parameter are set in two places; this is what keeps them the same one.
@@ -466,22 +486,22 @@ class TestFloorMapQueryBuilder {
                 .contains("param('" + FloorMapQueryBuilder.PARAM_BUCKET_WIDTH + "')");
     }
 
-    /// Every width the ladder can produce must be a duration `floorTime` accepts.
+    /// Every width the ladder can produce must be text that `parseDuration` reads.
     ///
-    /// The query no longer embeds the width, so this checks the ladder itself rather than the
-    /// query text: an ISO-8601 duration of digits and unit letters, which is what
-    /// `Duration.parse` takes.
+    /// No module with the language can see this one, so the widths are pinned here as the whole of what the
+    /// ladder sends, and `TestWhatStroomWritesStroomReads` checks that the language reads each of them as the
+    /// length that it is. A change here is made there too.
     @Test
-    void everyWidthOnTheLadderIsAnIsoDuration() {
-        final long[] ranges = {0L, 3600_000L, 86_400_000L, 30L * 86_400_000L, 400L * 86_400_000L};
-        for (final long range : ranges) {
-            final String iso = FloorMapHistogramBuckets.durationFor(range);
-            // Parsed rather than pattern-matched: a regex admits P1W and P1M, which floorTime's
-            // Duration.parse rejects, so matching one would prove nothing about what the store sees.
-            assertThatCode(() -> Duration.parse(iso))
-                    .as("range %d gives %s", range, iso)
-                    .doesNotThrowAnyException();
+    void everyWidthOnTheLadderIsOneThatTheLanguageIsCheckedToRead() {
+        final Set<String> widths = new TreeSet<>();
+        // Every range from nothing to ten years, in steps of a minute and then of a day.
+        for (long range = 0; range <= 4L * 86_400_000L; range += 60_000L) {
+            widths.add(FloorMapHistogramBuckets.durationFor(range));
         }
+        for (long range = 0; range <= 3_650L * 86_400_000L; range += 86_400_000L) {
+            widths.add(FloorMapHistogramBuckets.durationFor(range));
+        }
+        assertThat(widths).containsExactlyInAnyOrder("5m", "10m", "1h", "1d", "30d");
     }
 
     @Test

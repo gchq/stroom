@@ -111,6 +111,7 @@ public class IndexFieldEditorController extends Controller {
         view.setTermPositions(indexField.isTermPositions());
         view.setAnalyzerType(indexField.getAnalyzerType());
         view.setCaseSensitive(indexField.isCaseSensitive());
+        view.setManyValues(indexField.isManyValues());
         denseVectorField.read(NullSafe.getOrElse(
                 indexField,
                 IndexField::getDenseVectorFieldConfig,
@@ -132,6 +133,7 @@ public class IndexFieldEditorController extends Controller {
                 .termPositions(view.isTermPositions())
                 .analyzerType(view.getAnalyzerType())
                 .caseSensitive(view.isCaseSensitive())
+                .manyValues(view.isManyValues())
                 .denseVectorFieldConfig(denseVectorField.write())
                 .build();
     }

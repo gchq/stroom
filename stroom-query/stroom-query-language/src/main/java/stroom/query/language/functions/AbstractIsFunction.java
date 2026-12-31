@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
+import java.util.Set;
 import java.util.function.Supplier;
 
 abstract class AbstractIsFunction extends AbstractFunction {
@@ -70,6 +71,16 @@ abstract class AbstractIsFunction extends AbstractFunction {
             return function.requiresChildData();
         }
         return super.requiresChildData();
+    }
+
+    /// Makes a test of whether a value is of one of some types.
+    ///
+    /// @param types The types.
+    /// @return The test, which is true for a value of one of them and false for anything else, null and errors
+    ///         included.
+    static Test ofTypes(final Type... types) {
+        final Set<Type> set = Set.of(types);
+        return val -> ValBoolean.create(set.contains(val.type()));
     }
 
     interface Test {

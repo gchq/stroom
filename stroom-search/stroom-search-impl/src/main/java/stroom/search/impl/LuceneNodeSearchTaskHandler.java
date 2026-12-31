@@ -20,6 +20,7 @@ import stroom.annotation.shared.AnnotationDecorationFields;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.Query;
 import stroom.query.common.v2.Coprocessors;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.SearchProgressLog;
 import stroom.query.common.v2.SearchProgressLog.SearchPhase;
 import stroom.search.extraction.ExpressionFilter;
@@ -31,6 +32,7 @@ import stroom.task.api.ExecutorProvider;
 import stroom.task.api.TaskContext;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
 
@@ -91,14 +93,19 @@ class LuceneNodeSearchTaskHandler implements NodeSearchTaskHandler {
         SearchProgressLog.increment(task.getKey(), SearchPhase.CLUSTER_SEARCH_TASK_HANDLER_SEARCH);
 
         try {
-            final ExtractionDecorator extractionDecorator = extractionDecoratorFactory.create(task.getKey());
-            final StoredDataQueue storedDataQueue = extractionDecorator.createStoredDataQueue(coprocessors, query);
-
             // Search all index shards.
             final ExpressionFilter expressionFilter = ExpressionFilter.builder()
                     .addPrefixExcludeFilter(AnnotationDecorationFields.ANNOTATION_FIELD_PREFIX)
                     .build();
             final ExpressionOperator expression = expressionFilter.copy(query.getExpression());
+
+            // Stroom checks each row for what the index only narrows, or leaves to the check.
+            final IndexSearchPlan plan = luceneSearcher.createSearchPlan(query.getDataSource());
+            plan.nearestMatchesWarnings(expression).forEach(warning ->
+                    coprocessors.getErrorConsumer().add(Severity.WARNING, () -> warning));
+            final ExtractionDecorator extractionDecorator = extractionDecoratorFactory.create(task.getKey());
+            final StoredDataQueue storedDataQueue = extractionDecorator.createStoredDataQueue(
+                    coprocessors, query, expression, plan);
             final CompletableFuture<Void> indexShardSearchFuture = luceneSearcher.search(
                     task,
                     expression,

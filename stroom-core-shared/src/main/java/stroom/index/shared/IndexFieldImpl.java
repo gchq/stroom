@@ -49,6 +49,10 @@ public class IndexFieldImpl implements IndexField {
     private final boolean caseSensitive;
     @JsonProperty
     private final DenseVectorFieldConfig denseVectorFieldConfig;
+    // True if a document can have more than one value of the field, held only when true so that the JSON of a field
+    // that can't is as it was.
+    @JsonProperty
+    private final Boolean manyValues;
 
     @JsonCreator
     public IndexFieldImpl(@JsonProperty("fldName") final String fldName,
@@ -58,7 +62,8 @@ public class IndexFieldImpl implements IndexField {
                           @JsonProperty("stored") final Boolean stored,
                           @JsonProperty("termPositions") final Boolean termPositions,
                           @JsonProperty("caseSensitive") final Boolean caseSensitive,
-                          @JsonProperty("denseVectorFieldConfig") final DenseVectorFieldConfig denseVectorFieldConfig) {
+                          @JsonProperty("denseVectorFieldConfig") final DenseVectorFieldConfig denseVectorFieldConfig,
+                          @JsonProperty("manyValues") final Boolean manyValues) {
         this.fldName = fldName;
         this.fldType = fldType;
         this.analyzerType = analyzerType;
@@ -67,6 +72,9 @@ public class IndexFieldImpl implements IndexField {
         this.termPositions = Objects.requireNonNullElse(termPositions, false);
         this.caseSensitive = Objects.requireNonNullElse(caseSensitive, false);
         this.denseVectorFieldConfig = denseVectorFieldConfig;
+        this.manyValues = Boolean.TRUE.equals(manyValues)
+                ? Boolean.TRUE
+                : null;
     }
 
     @Override
@@ -118,6 +126,18 @@ public class IndexFieldImpl implements IndexField {
     }
 
     @Override
+    public boolean isManyValues() {
+        return manyValues != null;
+    }
+
+    /// Gets whether a document can have more than one value of the field, as it is written in JSON.
+    ///
+    /// @return True if it can, or null if not.
+    public Boolean getManyValues() {
+        return manyValues;
+    }
+
+    @Override
     public boolean equals(final Object o) {
         if (this == o) {
             return true;
@@ -130,6 +150,7 @@ public class IndexFieldImpl implements IndexField {
                stored == that.stored &&
                termPositions == that.termPositions &&
                caseSensitive == that.caseSensitive &&
+               Objects.equals(manyValues, that.manyValues) &&
                Objects.equals(fldName, that.fldName) &&
                fldType == that.fldType &&
                analyzerType == that.analyzerType &&
@@ -145,7 +166,8 @@ public class IndexFieldImpl implements IndexField {
                 indexed, stored,
                 termPositions,
                 caseSensitive,
-                denseVectorFieldConfig);
+                denseVectorFieldConfig,
+                manyValues);
     }
 
     @Override
@@ -180,6 +202,7 @@ public class IndexFieldImpl implements IndexField {
         private boolean termPositions;
         private boolean caseSensitive;
         private DenseVectorFieldConfig denseVectorFieldConfig;
+        private boolean manyValues;
 
         private Builder() {
         }
@@ -193,6 +216,7 @@ public class IndexFieldImpl implements IndexField {
             this.termPositions = indexField.isTermPositions();
             this.caseSensitive = indexField.isCaseSensitive();
             this.denseVectorFieldConfig = indexField.getDenseVectorFieldConfig();
+            this.manyValues = indexField.isManyValues();
         }
 
         public Builder fldName(final String fldName) {
@@ -235,6 +259,16 @@ public class IndexFieldImpl implements IndexField {
             return this;
         }
 
+        /// Sets whether a document can have more than one value of the field, so that a search gives them all as a
+        /// list.
+        ///
+        /// @param manyValues True if a document can have many values of the field.
+        /// @return This builder.
+        public Builder manyValues(final boolean manyValues) {
+            this.manyValues = manyValues;
+            return this;
+        }
+
         public IndexFieldImpl build() {
             return new IndexFieldImpl(
                     fldName,
@@ -244,7 +278,8 @@ public class IndexFieldImpl implements IndexField {
                     stored,
                     termPositions,
                     caseSensitive,
-                    denseVectorFieldConfig);
+                    denseVectorFieldConfig,
+                    manyValues);
         }
     }
 }

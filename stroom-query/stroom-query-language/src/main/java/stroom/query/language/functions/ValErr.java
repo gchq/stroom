@@ -128,7 +128,10 @@ public final class ValErr implements Val {
         return TYPE;
     }
 
-    String getMessage() {
+    /// Gets why the value is an error.
+    ///
+    /// @return The message.
+    public String getMessage() {
         return message;
     }
 

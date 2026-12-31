@@ -145,6 +145,20 @@ public class IndexFieldRecord extends UpdatableRecordImpl<IndexFieldRecord> {
         return (JSON) get(8);
     }
 
+    /**
+     * Setter for <code>stroom.index_field.many_values</code>.
+     */
+    public void setManyValues(Boolean value) {
+        set(9, value);
+    }
+
+    /**
+     * Getter for <code>stroom.index_field.many_values</code>.
+     */
+    public Boolean getManyValues() {
+        return (Boolean) get(9);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -168,7 +182,7 @@ public class IndexFieldRecord extends UpdatableRecordImpl<IndexFieldRecord> {
     /**
      * Create a detached, initialised IndexFieldRecord
      */
-    public IndexFieldRecord(Integer fkIndexFieldSourceId, Byte type, String name, String analyzer, Boolean indexed, Boolean stored, Boolean termPositions, Boolean caseSensitive, JSON denseVector) {
+    public IndexFieldRecord(Integer fkIndexFieldSourceId, Byte type, String name, String analyzer, Boolean indexed, Boolean stored, Boolean termPositions, Boolean caseSensitive, JSON denseVector, Boolean manyValues) {
         super(IndexField.INDEX_FIELD);
 
         setFkIndexFieldSourceId(fkIndexFieldSourceId);
@@ -180,6 +194,7 @@ public class IndexFieldRecord extends UpdatableRecordImpl<IndexFieldRecord> {
         setTermPositions(termPositions);
         setCaseSensitive(caseSensitive);
         setDenseVector(denseVector);
+        setManyValues(manyValues);
         resetTouchedOnNotNull();
     }
 }

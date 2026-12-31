@@ -40,27 +40,29 @@ public class TimeRanges {
 
     // Present
     public static final TimeRange THIS_HOUR =
-            new TimeRange("This hour", "hour()", "now()");
+            new TimeRange("This hour", "startOfHour()", "now()");
     public static final TimeRange TODAY =
-            new TimeRange("Today", "day()", "now()");
+            new TimeRange("Today", "startOfDay()", "now()");
     public static final TimeRange THIS_WEEK =
-            new TimeRange("This week", "week()", "now()");
+            new TimeRange("This week", "startOfWeek()", "now()");
     public static final TimeRange THIS_MONTH =
-            new TimeRange("This month", "month()", "now()");
+            new TimeRange("This month", "startOfMonth()", "now()");
     public static final TimeRange THIS_YEAR =
-            new TimeRange("This year", "year()", "now()");
+            new TimeRange("This year", "startOfYear()", "now()");
 
-    // Past
+    // Past. A step of a day or more is a period, a step of the calendar, so that yesterday is a whole local day
+    // where the clocks change. Yesterday steps the date, so that it starts at yesterday's midnight even on a day
+    // whose own midnight the clocks skip.
     public static final TimeRange LAST_HOUR =
-            new TimeRange("Last hour", "hour()-1h", "hour()");
+            new TimeRange("Last hour", "startOfHour() - 1h", "startOfHour()");
     public static final TimeRange YESTERDAY =
-            new TimeRange("Yesterday", "day()-1d", "day()");
+            new TimeRange("Yesterday", "startOfDay(today() - P1D)", "startOfDay()");
     public static final TimeRange LAST_WEEK =
-            new TimeRange("Last week", "week()-1w", "week()");
+            new TimeRange("Last week", "startOfWeek() - P1W", "startOfWeek()");
     public static final TimeRange LAST_MONTH =
-            new TimeRange("Last month", "month()-1M", "month()");
+            new TimeRange("Last month", "startOfMonth() - P1M", "startOfMonth()");
     public static final TimeRange LAST_YEAR =
-            new TimeRange("Last year", "year()-1y", "year()");
+            new TimeRange("Last year", "startOfYear() - P1Y", "startOfYear()");
 
     public static final TimeRange[] RELATIVE_RANGES = new TimeRange[]{
             RELATIVE_MINUTE,

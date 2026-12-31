@@ -7,7 +7,8 @@
              xmlns:form="urn:import:stroom.widget.form.client">
 
     <g:FlowPanel styleName="max form">
-        <form:FormGroup identity="timeZone"
+        <form:FormGroup ui:field="timeZoneGroup"
+                        identity="timeZone"
                         label="Time Zone"
                         helpText="Time zone used for times in this setting: Local, UTC, Id (a named zone) or Offset (a fixed offset from UTC). Default is UTC."
                         screenReaderText="Local, UTC, Id or Offset. Default is UTC.">

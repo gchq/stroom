@@ -87,7 +87,7 @@ class TestStreamingAnalytics extends AbstractAnalyticsTest {
 
     private static final String QUERY = """
             from index_view
-            where UserId = user5
+            where UserId = 'user5'
             select StreamId, EventId, UserId""";
 
     @Test
@@ -95,12 +95,23 @@ class TestStreamingAnalytics extends AbstractAnalyticsTest {
         basicTest(QUERY, 9, 6);
     }
 
+    // A streaming rule finds the same events by has, which Stroom checks of a field of exact terms, and by a condition
+    // item, which it works out for each event.
+    @Test
+    void testHasAndConditionItem() {
+        final String query = """
+                from index_view
+                where UserId has 'user5' and lowerCase(UserId) = 'user5'
+                select StreamId, EventId, UserId""";
+        basicTest(query, 9, 6);
+    }
+
     @Test
     void testMissingField() {
         final String query = """
                 from index_view
-                where UserId = user5
-                and MissingField = bob
+                where UserId = 'user5'
+                and MissingField = 'bob'
                 select StreamId, EventId, UserId""";
         basicTest(query, 8, 1);
     }
@@ -117,7 +128,7 @@ class TestStreamingAnalytics extends AbstractAnalyticsTest {
     void testCompoundWhere() {
         final String query = """
                 from index_view
-                where UserId = user5 and  (UserId = user5 or MissingField = bob)
+                where UserId = 'user5' and  (UserId = 'user5' or MissingField = 'bob')
                 select StreamId, EventId, UserId""";
         basicTest(query, 9, 6);
     }

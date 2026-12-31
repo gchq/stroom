@@ -43,7 +43,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "input",
                                 description = "The string to measure.",
-                                argType = ValString.class)}))
+                                argType = Val.class)}))
 class ShannonEntropy extends AbstractFunction {
 
     static final String NAME = "shannonEntropy";

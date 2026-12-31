@@ -18,7 +18,7 @@ package stroom.dataconnection.impl;
 
 import stroom.dataconnection.shared.DataColumnType;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -46,7 +46,7 @@ class TestDataValues {
         assertThat(DataValues.read(" Red ", DataColumnType.TEXT)).isEqualTo(ValString.create(" Red "));
         assertThat(DataValues.read("Red", null)).isEqualTo(ValString.create("Red"));
         assertThat(DataValues.read("2026-11-11T09:30:00Z", DataColumnType.DATE))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-11T09:30:00Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-11T09:30:00Z")));
     }
 
     @Test

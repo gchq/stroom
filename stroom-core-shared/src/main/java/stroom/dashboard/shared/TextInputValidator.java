@@ -30,24 +30,32 @@ public final class TextInputValidator {
     private static final String NUMBER_REGEX = "[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?";
 
     // An absolute ISO 8601 date-time, with optional seconds, fraction and offset, e.g.
-    // 2026-01-31T13:45:00.000Z or 2026-01-31T13:45:00.000+10:00. The server can't parse an
-    // offset without a colon, e.g. +1000
+    // 2026-01-31T13:45:00.000Z or 2026-01-31T13:45:00.000+10:00. An offset can also have no colon, as
+    // the formatDate() function writes it, e.g. +1000, or no minutes, e.g. +10
     private static final String ISO_DATE_TIME_REGEX =
-            "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:\\d{2})?";
+            "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}(:?\\d{2})?)?";
 
-    // The date point functions understood by the server side date expression parser.
-    private static final String DATE_POINT_REGEX = "(now|second|minute|hour|day|week|month|year)\\(\\)";
+    // Anything that starts with a call of a function, as now() - 1d, today(), startOfDay(today() - P1D),
+    // floor(now(), 1h) or addPeriod(now(), -P1M, 'UTC'). The language of expressions is the server's to read, so
+    // the rest is left to it, which answers a mistake with its own message. A copy of its rules here would refuse
+    // what it takes.
+    private static final String FUNCTION_CALL_REGEX = "[A-Za-z_][A-Za-z0-9_]*\\s*\\([\\s\\S]*";
 
-    // One or more signed durations, e.g. -1d, + 2h30m
-    private static final String DURATIONS_REGEX = "(\\s*[+-]\\s*(\\d+[smhdwMy])+)*";
+    // One or more signed durations or periods after an absolute date-time, e.g. -1d, + 2h30m, - P1M. A duration
+    // is whole numbers and units in lower case, each unit once and the largest first, and a period is P and whole
+    // numbers with the parts Y, M, W and D in upper case, in that order.
+    private static final String DURATION_REGEX =
+            "(?=\\d)(\\d+w)?(\\d+d)?(\\d+h)?(\\d+m)?(\\d+s)?(\\d+ms)?(\\d+us)?(\\d+ns)?";
+    private static final String PERIOD_REGEX = "P(?=\\d)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?";
+    private static final String DURATIONS_REGEX =
+            "(\\s*[+-]\\s*(" + DURATION_REGEX + "|" + PERIOD_REGEX + "))*";
 
     private static final String DATE_TIME_REGEX = "\\s*("
                                                   + ISO_DATE_TIME_REGEX
-                                                  + "|"
-                                                  + DATE_POINT_REGEX
-                                                  + ")"
                                                   + DURATIONS_REGEX
-                                                  + "\\s*";
+                                                  + "|"
+                                                  + FUNCTION_CALL_REGEX
+                                                  + ")\\s*";
 
     private TextInputValidator() {
         // Static utility class.
@@ -120,11 +128,12 @@ public final class TextInputValidator {
         }
     }
 
-    /// Tests whether a value is an absolute ISO 8601 date-time or a relative date expression,
-    /// e.g. `now()-1d` or `day()+2h30m`.
+    /// Tests whether a value is an absolute ISO 8601 date-time, which can have durations and periods added to it,
+    /// or starts with a call of a function, e.g. `now()-1d`, `today()` or `startOfDay(today() - P1D)`. What
+    /// follows the name of a function is not checked here, as the server reads it and says what is wrong with it.
     ///
     /// @param value The value to test.
-    /// @return `true` if `value` is a date-time the dashboard query can parse.
+    /// @return `true` if `value` is a date-time, or may be an expression that gives one.
     static boolean isValidDateTime(final String value) {
         return value != null && value.matches(DATE_TIME_REGEX);
     }

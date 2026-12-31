@@ -19,6 +19,7 @@ package stroom.analytics.client.component;
 import stroom.analytics.shared.AnalyticRuleDoc;
 import stroom.docref.DocRef;
 import stroom.document.client.editor.HasToolbar;
+import stroom.query.api.UserTimeZone;
 import stroom.query.client.component.QueryEditorController;
 import stroom.widget.component.client.Controller;
 
@@ -27,6 +28,7 @@ import com.google.inject.Inject;
 import com.google.web.bindery.event.shared.EventBus;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /// The Query tab of an analytic rule: its query ([QueryEditorController]), time range and table preferences.
 public class AnalyticQueryEditorController
@@ -53,6 +55,14 @@ public class AnalyticQueryEditorController
     @Override
     public List<Widget> getToolbars() {
         return queryEdit.getToolbars();
+    }
+
+    /// Has the query run here in the time zone that the rule would run it in.
+    ///
+    /// @param timeZone Gives the zone that is set on the rule as it is edited, saved or not, or `null` where it has
+    ///                 none, which is UTC.
+    public void setTimeZone(final Supplier<UserTimeZone> timeZone) {
+        queryEdit.setRuleTimeZone(timeZone);
     }
 
     /// Shows the document's query, time range and table preferences.

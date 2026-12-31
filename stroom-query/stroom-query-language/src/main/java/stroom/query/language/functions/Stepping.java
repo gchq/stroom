@@ -16,10 +16,6 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.language.functions.ref.StoredValues;
-
-import java.util.function.Supplier;
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Stepping.NAME,
@@ -33,7 +29,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The link text to display.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Stepping.ARG_ID,
                                         description = "The ID of the stream to step.",
@@ -46,7 +42,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The link text to display.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Stepping.ARG_ID,
                                         description = "The ID of the stream to step.",
@@ -66,7 +62,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The link text to display.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Stepping.ARG_ID,
                                         description = "The ID of the stream to step.",
@@ -105,42 +101,23 @@ class Stepping extends AbstractLink {
 
     private static final class Gen extends AbstractLinkGen {
 
-
         Gen(final Generator[] childGenerators) {
             super(childGenerators);
         }
 
         @Override
-        public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+        Val link(final Val[] values) {
             final StringBuilder sb = new StringBuilder();
 
-            append(storedValues, sb, 1, ARG_ID);
-            append(storedValues, sb, 2, ARG_PART_NO);
-            append(storedValues, sb, 3, ARG_RECORD_NO);
+            append(values, sb, 1, ARG_ID);
+            append(values, sb, 2, ARG_PART_NO);
+            append(values, sb, 3, ARG_RECORD_NO);
 
             return makeLink(
-                    getEscapedString(childGenerators[0].eval(storedValues, childDataSupplier)),
+                    getEscapedString(values[0]),
                     EncodingUtil.encodeUrl(sb.toString()),
                     "stepping");
         }
 
-        private void append(final StoredValues storedValues,
-                            final StringBuilder sb,
-                            final int index,
-                            final String key) {
-            if (index < childGenerators.length) {
-                final Val val = childGenerators[index].eval(storedValues, null);
-                if (val.type().isValue()) {
-                    if (sb.length() > 0) {
-                        sb.append("&");
-                    } else {
-                        sb.append("?");
-                    }
-                    sb.append(key);
-                    sb.append("=");
-                    sb.append(getEscapedString(val));
-                }
-            }
-        }
     }
 }

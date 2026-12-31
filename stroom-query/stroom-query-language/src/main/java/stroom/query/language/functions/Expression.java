@@ -19,9 +19,16 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
 
 import java.util.Map;
+import java.util.regex.Pattern;
 
 @ArchitecturalFunction
 public class Expression implements Function {
+
+    // A call of a function that reads the window of its row. Each one is written with the windows that it reads as
+    // its last parameter, so it is found by its name in the text of the expression.
+    private static final Pattern WINDOW_FUNCTION = Pattern.compile("\\b(?:" + WindowStart.NAME + "|"
+                                                                   + WindowEnd.NAME + "|" + WindowKey.NAME + "|"
+                                                                   + Lag.NAME + "|" + Lead.NAME + ")\\(");
 
     private Function function;
     private boolean hasAggregate;
@@ -43,6 +50,13 @@ public class Expression implements Function {
     /// @return The function, or `null` if the expression has not been given one.
     Function getFunction() {
         return function;
+    }
+
+    @Override
+    public Type staticType() {
+        return function == null
+                ? null
+                : function.staticType();
     }
 
     @Override
@@ -81,6 +95,14 @@ public class Expression implements Function {
     @Override
     public boolean hasAggregate() {
         return hasAggregate;
+    }
+
+    /// Whether the expression reads the window of its row, as `windowStart()` and `lag()` do, which only a row that
+    /// has been put into its windows has.
+    ///
+    /// @return True if it calls a function that reads the window.
+    public boolean usesWindow() {
+        return WINDOW_FUNCTION.matcher(toString()).find();
     }
 
     @Override

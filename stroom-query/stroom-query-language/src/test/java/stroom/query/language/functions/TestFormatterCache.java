@@ -44,7 +44,10 @@ class TestFormatterCache {
                     final String dateStr = testCase.getInput()._1;
                     final String pattern = testCase.getInput()._2;
                     final String timeZone = testCase.getInput()._3;
-                    final long epochMs = FormatterCache.parse(dateStr, pattern, timeZone);
+                    final long epochMs = stroom.query.language.functions.DateUtil.parse(
+                            dateStr,
+                            FormatterCache.getFormatter(pattern, Mode.PARSE),
+                            FormatterCache.getZoneId(timeZone));
 
                     // Make sure FormatterCache is dishing out same instances each time
                     final DateTimeFormatter formatter1 = FormatterCache.getFormatter(pattern, Mode.PARSE);
@@ -65,11 +68,11 @@ class TestFormatterCache {
                 .addCase(Tuple.of("2010-01-01", "yyyy-MM-dd", null), "2010-01-01T00:00:00.000Z")
                 // Use timezone arg
                 .addCase(
-                        Tuple.of("2010-01-01T14:15:16.123", "yyyy-MM-dd'T'HH:mm:ss.SSS", "+0200"),
+                        Tuple.of("2010-01-01T14:15:16.123", "yyyy-MM-dd'T'HH:mm:ss.SSS", "+02:00"),
                         "2010-01-01T12:15:16.123Z")
                 // Timezone arg ignored as dateStr has a timezone
                 .addCase(
-                        Tuple.of("2010-01-01T14:15:16.123Z", "yyyy-MM-dd'T'HH:mm:ss.SSSXX", "+0200"),
+                        Tuple.of("2010-01-01T14:15:16.123Z", "yyyy-MM-dd'T'HH:mm:ss.SSSXX", "+02:00"),
                         "2010-01-01T14:15:16.123Z")
                 .build();
     }

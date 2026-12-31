@@ -42,7 +42,8 @@ import java.util.stream.Collectors;
         "queryable",
         "conditionSet",
         "queryOptionSet",
-        "supportsTopValues"
+        "supportsTopValues",
+        "manyValues"
 })
 @JsonInclude(Include.NON_NULL)
 public class QueryField implements Field, HasDisplayValue {
@@ -68,6 +69,9 @@ public class QueryField implements Field, HasDisplayValue {
     private final QueryOptionSet queryOptionSet;
     @JsonProperty
     private final Boolean supportsTopValues;
+    // True if a row can have more than one value of the field, which is then a list.
+    @JsonProperty
+    private final Boolean manyValues;
 
     @JsonCreator
     public QueryField(@Deprecated @JsonProperty("type") final String type,
@@ -78,7 +82,8 @@ public class QueryField implements Field, HasDisplayValue {
                       @JsonProperty("docRefType") final String docRefType,
                       @JsonProperty("queryable") final Boolean queryable,
                       @JsonProperty("queryOptionSet") final QueryOptionSet queryOptionSet,
-                      @JsonProperty("supportsTopValues") final Boolean supportsTopValues) {
+                      @JsonProperty("supportsTopValues") final Boolean supportsTopValues,
+                      @JsonProperty("manyValues") final Boolean manyValues) {
         // Don't use NullSafe as this breaks some tests
         this.fldName = fldName != null
                 ? fldName
@@ -89,6 +94,7 @@ public class QueryField implements Field, HasDisplayValue {
         this.queryable = queryable;
         this.queryOptionSet = queryOptionSet;
         this.supportsTopValues = supportsTopValues;
+        this.manyValues = manyValues;
     }
 
     private FieldType convertLegacyType(final FieldType fieldType, final String type) {
@@ -115,6 +121,16 @@ public class QueryField implements Field, HasDisplayValue {
                         return FieldType.KEYWORD;
                     case "IpV4Address":
                         return FieldType.IPV4_ADDRESS;
+                    case "Duration":
+                        return FieldType.DURATION;
+                    case "Decimal":
+                        return FieldType.DECIMAL;
+                    case "Day":
+                        return FieldType.DAY;
+                    case "Any":
+                        return FieldType.ANY;
+                    case "Json":
+                        return FieldType.JSON;
                     case "DocRef":
                         return FieldType.DOC_REF;
                 }
@@ -222,6 +238,91 @@ public class QueryField implements Field, HasDisplayValue {
                 .build();
     }
 
+    /// Creates a field of durations, exact lengths of time.
+    ///
+    /// @param name The name of the field.
+    /// @return The field, which can be queried.
+    public static QueryField createDuration(final String name) {
+        return createDuration(name, true);
+    }
+
+    /// Creates a field of durations, exact lengths of time.
+    ///
+    /// @param name      The name of the field.
+    /// @param queryable Whether it can be queried.
+    /// @return The field.
+    public static QueryField createDuration(final String name,
+                                            final Boolean queryable) {
+        return builder()
+                .fldName(name)
+                .fldType(FieldType.DURATION)
+                .conditionSet(ConditionSet.DEFAULT_NUMERIC)
+                .queryable(queryable)
+                .build();
+    }
+
+    /// Creates a field of exact decimals.
+    ///
+    /// @param name The name of the field.
+    /// @return The field, which can be queried.
+    public static QueryField createDecimal(final String name) {
+        return createDecimal(name, true);
+    }
+
+    /// Creates a field of exact decimals.
+    ///
+    /// @param name      The name of the field.
+    /// @param queryable Whether it can be queried.
+    /// @return The field.
+    public static QueryField createDecimal(final String name,
+                                           final Boolean queryable) {
+        return builder()
+                .fldName(name)
+                .fldType(FieldType.DECIMAL)
+                .conditionSet(ConditionSet.DEFAULT_NUMERIC)
+                .queryable(queryable)
+                .build();
+    }
+
+    /// Creates a field of days, dates in no time zone.
+    ///
+    /// @param name The name of the field.
+    /// @return The field, which can be queried.
+    public static QueryField createDay(final String name) {
+        return createDay(name, true);
+    }
+
+    /// Creates a field of days, dates in no time zone.
+    ///
+    /// @param name      The name of the field.
+    /// @param queryable Whether it can be queried.
+    /// @return The field.
+    public static QueryField createDay(final String name,
+                                       final Boolean queryable) {
+        return builder()
+                .fldName(name)
+                .fldType(FieldType.DAY)
+                .conditionSet(ConditionSet.DEFAULT_DATE)
+                .queryable(queryable)
+                .build();
+    }
+
+    /// Creates a field whose values can be of any type, and differ from row to row, whose terms match the text of a
+    /// value.
+    ///
+    /// @param name      The name of the field.
+    /// @param queryable Whether it can be queried.
+    /// @return The field.
+    public static QueryField createAny(final String name,
+                                       final Boolean queryable) {
+        return builder()
+                .fldName(name)
+                .fldType(FieldType.ANY)
+                .conditionSet(ConditionSet.DEFAULT_TEXT)
+                .queryable(queryable)
+                .build();
+    }
+
     public static QueryField createBoolean(final String name) {
         return createBoolean(name, true);
     }
@@ -292,7 +393,7 @@ public class QueryField implements Field, HasDisplayValue {
      * <p>
      * Prefer this to {@link #createText(String)} for any such field. {@code createText} declares
      * {@link ConditionSet#DEFAULT_TEXT}, which omits {@code CONTAINS} - and {@code CONTAINS} is
-     * the condition {@code SimpleStringExpressionParser} gives every term that carries no sigil,
+     * the condition {@code FilterReader} gives every term that carries no match type,
      * qualified or not. A quick filter field declaring {@code DEFAULT_TEXT} is therefore promising
      * strictly less than the plainest thing a user can type.
      * <p>
@@ -438,6 +539,20 @@ public class QueryField implements Field, HasDisplayValue {
         return Boolean.TRUE.equals(supportsTopValues);
     }
 
+    /// Gets whether a row can have more than one value of the field.
+    ///
+    /// @return True if it can, or null if not.
+    public Boolean getManyValues() {
+        return manyValues;
+    }
+
+    /// Whether a row can have more than one value of the field, which is then a list.
+    ///
+    /// @return True if it can.
+    public boolean manyValues() {
+        return Boolean.TRUE.equals(manyValues);
+    }
+
     @JsonIgnore
     public boolean isNumeric() {
         return getFldType().isNumeric();
@@ -504,6 +619,7 @@ public class QueryField implements Field, HasDisplayValue {
         private Boolean queryable;
         private QueryOptionSet queryOptionSet;
         private Boolean supportsTopValues;
+        private Boolean manyValues;
 
         private Builder() {
         }
@@ -516,6 +632,7 @@ public class QueryField implements Field, HasDisplayValue {
             this.queryable = queryField.queryable;
             this.queryOptionSet = queryField.queryOptionSet;
             this.supportsTopValues = queryField.supportsTopValues;
+            this.manyValues = queryField.manyValues;
         }
 
         public Builder fldName(final String fldName) {
@@ -557,6 +674,13 @@ public class QueryField implements Field, HasDisplayValue {
             return this;
         }
 
+        /// @param manyValues True if a row can have more than one value of the field, which is then a list.
+        /// @return This builder.
+        public Builder manyValues(final Boolean manyValues) {
+            this.manyValues = manyValues;
+            return this;
+        }
+
         public QueryField build() {
             if (conditionSet == null && fldType != null) {
                 conditionSet = ConditionSet.getDefault(fldType);
@@ -570,7 +694,8 @@ public class QueryField implements Field, HasDisplayValue {
                     docRefType,
                     queryable,
                     queryOptionSet,
-                    supportsTopValues);
+                    supportsTopValues,
+                    manyValues);
         }
     }
 }

@@ -67,22 +67,14 @@ public class SimpleMapper implements ItemMapper {
         }
 
         try {
-            // Map original columns to their position.
-            final Map<String, Integer> originalColumnIndex = new HashMap<>();
-            for (int i = 0; i < originalColumns.size(); i++) {
-                final Column column = originalColumns.get(i);
-                Objects.requireNonNull(column.getId(), "Null column id");
-                final Integer existing = originalColumnIndex.put(column.getId(), i);
-                if (existing != null) {
-                    throw new RuntimeException("Duplicate original column id: " + column.getId());
-                }
-            }
+            // Match the columns as a sort does, so a row shows the stored column that its sort reads.
+            final ColumnMap columnMap = new ColumnMap(originalColumns, newColumns);
             final int[] arr = new int[newColumns.size()];
             for (int i = 0; i < newColumns.size(); i++) {
-                final Column column = newColumns.get(i);
-                Objects.requireNonNull(column.getId(), "Null column id");
-                final Integer index = originalColumnIndex.get(column.getId());
-                arr[i] = Objects.requireNonNullElse(index, -1);
+                final Column originalColumn = columnMap.getOriginalColumnFromNewColumn(newColumns.get(i));
+                arr[i] = originalColumn == null
+                        ? -1
+                        : originalColumns.indexOf(originalColumn);
             }
             return arr;
 

@@ -21,6 +21,8 @@ import stroom.query.client.FieldInfoSelectionItem;
 import stroom.widget.selection.client.AbstractSelectionListModel;
 import stroom.widget.task.client.TaskMonitorFactory;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 public class SimpleFieldSelectionListModel
@@ -39,6 +41,15 @@ public class SimpleFieldSelectionListModel
                     .findFirst()
                     .ifPresent(item -> consumer.accept(item.getField()));
         }
+    }
+
+    /// @return The names of the fields in the list, in order.
+    public List<String> getFieldNames() {
+        final List<String> names = new ArrayList<>(items.size());
+        for (final FieldInfoSelectionItem item : items) {
+            names.add(item.getField().getFldName());
+        }
+        return names;
     }
 
     @Override

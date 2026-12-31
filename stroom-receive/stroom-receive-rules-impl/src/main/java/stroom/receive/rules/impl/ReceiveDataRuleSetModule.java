@@ -17,10 +17,12 @@
 package stroom.receive.rules.impl;
 
 import stroom.docstore.api.DocDependencyProviderBinder;
+import stroom.query.check.SavedQueryContentProvider;
 import stroom.receive.common.DataReceiptPolicyAttributeMapFilterFactory;
 import stroom.receive.common.DataReceiptPolicyAttributeMapFilterFactoryImpl;
 import stroom.receive.common.ReceiveDataRuleSetResourceImpl;
 import stroom.receive.common.ReceiveDataRuleSetService;
+import stroom.util.guice.GuiceUtil;
 import stroom.util.guice.RestResourcesBinder;
 
 import com.google.inject.AbstractModule;
@@ -33,6 +35,8 @@ public class ReceiveDataRuleSetModule extends AbstractModule {
         bind(ReceiveDataRuleSetStore.class).to(ReceiveDataRuleSetStoreImpl.class);
         DocDependencyProviderBinder.create(binder())
                 .bind(ReceiveDataRuleSetStoreImpl.class);
+        GuiceUtil.buildMultiBinder(binder(), SavedQueryContentProvider.class)
+                .addBinding(ReceiveDataRulesContentProvider.class);
         bind(DataReceiptPolicyAttributeMapFilterFactory.class).to(DataReceiptPolicyAttributeMapFilterFactoryImpl.class);
 
 //        GuiceUtil.buildMultiBinder(binder(), ExplorerActionHandler.class)

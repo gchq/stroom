@@ -18,9 +18,11 @@ package stroom.explorer.client.component;
 
 import stroom.docref.DocRef;
 import stroom.explorer.client.model.TagListModel;
+import stroom.quickfilter.client.TextFilter;
 import stroom.util.shared.NullSafe;
 import stroom.widget.button.client.ToolbarButton;
 import stroom.widget.component.client.Component;
+import stroom.widget.form.client.FieldValidity;
 import stroom.widget.form.client.FormGroup;
 import stroom.widget.form.client.TextBox;
 import stroom.widget.selection.client.SelectionList;
@@ -36,6 +38,7 @@ import com.google.gwt.regexp.shared.RegExp;
 import com.google.gwt.regexp.shared.SplitResult;
 import com.google.gwt.uibinder.client.UiBinder;
 import com.google.gwt.uibinder.client.UiField;
+import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.Widget;
 
 import java.util.ArrayList;
@@ -44,7 +47,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /// Edits a document's tags, or picks tags to add to several documents: tags are typed in (which
@@ -57,8 +59,9 @@ import java.util.stream.Collectors;
 public class ExplorerNodeEditTags extends Component {
 
     private static final Binder BINDER = GWT.create(Binder.class);
+    // How long after typing stops the known tags are filtered
+    private static final int FILTER_DELAY_MS = 300;
     private static final RegExp TAG_SPLIT_REGEX = RegExp.compile(" +");
-    private static final Predicate<String> ALWAYS_TRUE_PREDICATE = (str) -> true;
 
     private final KeyPressHandler tagsKeyPressHandler = new TagsKeyPressHandler();
     private final TagListModel allTagsModel = new TagListModel();
@@ -86,6 +89,21 @@ public class ExplorerNodeEditTags extends Component {
     @UiField
     SelectionList<String, SimpleSelectionItemWrapper<String>> nodeTagsList;
     private List<DocRef> docRefs;
+    // Filters the known tags by what is typed, as a quick filter, or null for a plain contains
+    private TextFilter tagFilter;
+    // The input's title, which a mistake in what is typed replaces
+    private String inputTitle;
+    // Counts the requests of the tag filter, so a reply to text that has since changed, or been cleared, is dropped
+    private int tagFilterRequest;
+    // The text that the known tags were last filtered by, so a key that doesn't change it asks nothing
+    private String filteredText = "";
+    // Filters the known tags a moment after typing stops, as the quick filters do
+    private final Timer filterTimer = new Timer() {
+        @Override
+        public void run() {
+            updateAllTagsListContents();
+        }
+    };
 
     /// Makes an empty editor.
     public ExplorerNodeEditTags() {
@@ -109,6 +127,7 @@ public class ExplorerNodeEditTags extends Component {
 
         textBox.addKeyPressHandler(tagsKeyPressHandler);
         textBox.addKeyUpHandler(this::handleTextBoxKeyUpEvent);
+        inputTitle = textBox.getTitle();
 
         allTagsList.setModel(allTagsModel);
         allTagsList.getSelectionModel().addSelectionHandler(event -> {
@@ -147,7 +166,9 @@ public class ExplorerNodeEditTags extends Component {
                 break;
             default:
                 updateButtonStates();
-                updateAllTagsListContents();
+                if (!NullSafe.string(textBox.getText()).equals(filteredText)) {
+                    filterTimer.schedule(FILTER_DELAY_MS);
+                }
         }
     }
 
@@ -238,25 +259,45 @@ public class ExplorerNodeEditTags extends Component {
         nodeTagsModel.setTags(nodeTagsList, tagsList);
     }
 
+    // The known tags that the node hasn't, which what is typed filters, as a quick filter, where a filter is set
     private void updateAllTagsListContents() {
-        final String filter = textBox.getText();
-
-        final Predicate<String> predicate;
-        if (NullSafe.isBlankString(filter)) {
-            predicate = ALWAYS_TRUE_PREDICATE;
-        } else {
-            final String lowerCaseFilter = cleanTag(filter);
-            predicate = tag -> tag.contains(lowerCaseFilter);
-        }
-
+        filterTimer.cancel();
+        final int request = ++tagFilterRequest;
+        final String filter = NullSafe.string(textBox.getText());
+        filteredText = filter;
         final List<String> tagsList = allTags.stream()
                 .filter(tag -> !nodeTags.contains(tag)) // No point including ones we already have on the node
-                .filter(predicate)
                 .distinct()
                 .sorted()
                 .collect(Collectors.toList());
+        if (tagFilter == null || NullSafe.isBlankString(filter)) {
+            final String lowerCaseFilter = cleanTag(NullSafe.string(filter));
+            showAllTags(tagsList.stream()
+                    .filter(tag -> lowerCaseFilter.isEmpty() || tag.contains(lowerCaseFilter))
+                    .collect(Collectors.toList()), null);
+        } else {
+            tagFilter.filter(filter, tagsList, (matches, filterError) -> {
+                if (request == tagFilterRequest) {
+                    showAllTags(matches, filterError);
+                }
+            });
+        }
+    }
+
+    private void showAllTags(final List<String> tagsList, final String filterError) {
         allTagsModel.setTags(allTagsList, tagsList);
+        FieldValidity.setInvalid(textBox.getElement(), filterError != null);
+        textBox.setTitle(filterError == null
+                ? inputTitle
+                : filterError);
         updateButtonStates();
+    }
+
+    /// Sets what says which known tags match what is typed, as a quick filter.
+    ///
+    /// @param tagFilter What filters the tags.
+    public void setTagFilter(final TextFilter tagFilter) {
+        this.tagFilter = tagFilter;
     }
 
     private void updateButtonStates() {
@@ -305,6 +346,13 @@ public class ExplorerNodeEditTags extends Component {
         textBox.setText("");
         updateButtonStates();
         updateAllLists();
+    }
+
+
+    @Override
+    protected void onUnload() {
+        filterTimer.cancel();
+        super.onUnload();
     }
 
 

@@ -17,10 +17,10 @@
 package stroom.query.common.v2;
 
 import stroom.query.api.Column;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.Sort;
-import stroom.query.language.functions.Val;
+import stroom.query.common.v2.ComparatorFactory.ColumnSort;
 
-import java.util.Comparator;
 import java.util.List;
 
 public class CompiledSorters<E extends Item> {
@@ -30,10 +30,13 @@ public class CompiledSorters<E extends Item> {
     private CompiledSorter<E>[] compiledSorters;
     private final boolean hasSort;
     private final boolean limitResultCount;
+    private final DateTimeSettings dateTimeSettings;
 
     public CompiledSorters(final CompiledDepths compiledDepths,
-                           final List<Column> columns) {
+                           final List<Column> columns,
+                           final DateTimeSettings dateTimeSettings) {
         this.columns = columns;
+        this.dateTimeSettings = dateTimeSettings;
         this.maxDepth = compiledDepths.getMaxDepth();
         @SuppressWarnings("unchecked") final CompiledSorter<E>[] sorters = new CompiledSorter[maxDepth + 1];
         boolean hasSort = false;
@@ -43,11 +46,12 @@ public class CompiledSorters<E extends Item> {
                 final Column column = columns.get(columnIndex);
                 if (column.getSort() != null && (column.getGroup() == null || column.getGroup() >= depth)) {
                     // Get an appropriate comparator.
-                    final Comparator<Val> comparator = ComparatorFactory.create(column);
+                    final ColumnSort columnSort = ComparatorFactory.createColumnSort(column, dateTimeSettings);
 
                     // Remember sorting info.
                     final Sort sort = column.getSort();
-                    final CompiledSort compiledSort = new CompiledSort(columnIndex, sort, comparator);
+                    final CompiledSort compiledSort = new CompiledSort(columnIndex, sort,
+                            columnSort.sortValue(), columnSort.order());
 
                     CompiledSorter<E> sorter = sorters[depth];
                     if (sorter == null) {
@@ -96,11 +100,12 @@ public class CompiledSorters<E extends Item> {
                         }
 
                         // Get an appropriate comparator.
-                        final Comparator<Val> comparator = ComparatorFactory.create(newColumn);
+                        final ColumnSort columnSort = ComparatorFactory.createColumnSort(newColumn, dateTimeSettings);
 
                         // Remember sorting info.
                         final Sort sort = newColumn.getSort();
-                        final CompiledSort compiledSort = new CompiledSort(columnIndex, sort, comparator);
+                        final CompiledSort compiledSort = new CompiledSort(columnIndex, sort,
+                            columnSort.sortValue(), columnSort.order());
 
                         CompiledSorter<E> sorter = sorters[depth];
                         if (sorter == null) {

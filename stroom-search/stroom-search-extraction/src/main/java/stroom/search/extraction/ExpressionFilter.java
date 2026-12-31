@@ -17,6 +17,7 @@
 package stroom.search.extraction;
 
 import stroom.query.api.ExpressionTerm;
+import stroom.query.api.StroomQLLiterals;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -95,7 +96,14 @@ public class ExpressionFilter extends ExpressionCopier {
             final Pattern pattern = Pattern.compile(find, Pattern.LITERAL);
             final Function<ExpressionTerm.Builder, ExpressionTerm.Builder> function = builder -> {
                 final ExpressionTerm expressionTerm = builder.build();
-                if (expressionTerm.getValue() != null) {
+                if (expressionTerm.hasLiteral()) {
+                    // Only text is changed, and each value of a list on its own, so that a literal stays one.
+                    builder.literal(StroomQLLiterals.mapValues(expressionTerm.getLiteral(), value ->
+                            List.of(StroomQLLiterals.isText(value)
+                                    ? StroomQLLiterals.quote(pattern.matcher(StroomQLLiterals.text(value))
+                                            .replaceAll(replace))
+                                    : value)));
+                } else if (expressionTerm.getValue() != null) {
                     builder.value(pattern.matcher(expressionTerm.getValue()).replaceAll(replace));
                 }
                 return builder;

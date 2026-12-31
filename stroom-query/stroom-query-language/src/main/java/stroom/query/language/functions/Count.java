@@ -48,6 +48,11 @@ class Count extends AbstractFunction implements AggregateFunction {
     }
 
     @Override
+    Type resultType() {
+        return Type.LONG;
+    }
+
+    @Override
     public Generator createGenerator() {
         return new Gen(countReference);
     }

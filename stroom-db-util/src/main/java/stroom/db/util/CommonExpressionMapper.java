@@ -16,6 +16,7 @@
 
 package stroom.db.util;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -81,7 +82,21 @@ public final class CommonExpressionMapper implements Function<ExpressionItem, Co
         return optional.orElse(DSL.noCondition());
     }
 
+    /// Converts a quick filter's expression into a condition, as [#apply(ExpressionItem)] does, but with the text
+    /// of each term that a [QuickFilterTermHandler] maps compared as a quick filter compares it, so that a list gives
+    /// the same result whether the database or Stroom filters it.
+    ///
+    /// @param item The expression that the quick filter is read as.
+    /// @return The condition, which is no condition where the expression has none.
+    public Condition applyQuickFilter(final ExpressionItem item) {
+        return innerApply(item, true).orElse(DSL.noCondition());
+    }
+
     public Optional<Condition> innerApply(final ExpressionItem item) {
+        return innerApply(item, false);
+    }
+
+    private Optional<Condition> innerApply(final ExpressionItem item, final boolean quickFilter) {
         Optional<Condition> result = Optional.empty();
 
         if (item != null && item.enabled()) {
@@ -104,12 +119,17 @@ public final class CommonExpressionMapper implements Function<ExpressionItem, Co
                         throw new UnsupportedConditionException(abstractField, term);
                     }
 
-                    result = Optional.of(termHandler.apply(term));
+                    result = Optional.of(quickFilter && termHandler instanceof final QuickFilterTermHandler handler
+                            ? handler.applyQuickFilter(term)
+                            : termHandler.apply(term));
                 } else if (delegateItemHandler != null) {
                     result = Optional.of(delegateItemHandler.apply(term));
                 } else if (!ignoredFields.contains(term.getField())) {
                     throw new RuntimeException("No term handler supplied for term '" + term.getField() + "'");
                 }
+
+            } else if (item instanceof final ExpressionCondition condition) {
+                throw new UnsupportedOperationException(condition.notSearchableMessage());
 
             } else if (item instanceof final ExpressionOperator operator) {
                 List<ExpressionItem> items = operator.getChildren();
@@ -119,7 +139,7 @@ public final class CommonExpressionMapper implements Function<ExpressionItem, Co
 
                 final List<Condition> children = items
                         .stream()
-                        .map(this::innerApply)
+                        .map(child -> innerApply(child, quickFilter))
                         .filter(Optional::isPresent)
                         .map(Optional::get)
                         .toList();
@@ -134,7 +154,8 @@ public final class CommonExpressionMapper implements Function<ExpressionItem, Co
 
                 } else if (!children.isEmpty()) {
                     if (Op.NOT.equals(operator.op())) {
-                        result = Optional.of(DSL.not(DSL.and(children)));
+                        // Not of several children is that none of them is true, as it is everywhere in Stroom.
+                        result = Optional.of(DSL.not(DSL.or(children)));
                     } else if (Op.AND.equals(operator.op())) {
                         result = Optional.of(DSL.and(children));
                     } else if (Op.OR.equals(operator.op())) {

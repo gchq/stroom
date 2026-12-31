@@ -36,11 +36,14 @@ public interface ReceiveDataRuleSetService {
 
     ReceiveDataRules updateReceiveDataRules(final ReceiveDataRules receiveDataRules);
 
-    /**
-     * @return Obfuscated {@link ReceiveDataRules} wrapped in {@link HashedReceiveDataRules}
-     * along with details of the obfuscation.
-     */
-    HashedReceiveDataRules getHashedReceiveDataRules();
+    /// Gives the rules for a proxy, with the values of obfuscated fields hashed, along with the details of the
+    /// hashing.
+    ///
+    /// @param typedForm Whether the proxy asks for the typed form, with literals and condition items, which a proxy
+    ///                  of this version reads; if not, the old form, which an older proxy reads, without any rule
+    ///                  that has a condition item.
+    /// @return The hashed rules.
+    HashedReceiveDataRules getHashedReceiveDataRules(boolean typedForm);
 
     /**
      * @return The {@link ReceiveDataRules} along with a {@link WordListProvider} and

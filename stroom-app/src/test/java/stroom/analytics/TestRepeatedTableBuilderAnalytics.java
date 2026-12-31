@@ -67,9 +67,9 @@ class TestRepeatedTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testHavingCount() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 eval count = count()
-                eval EventTime = floorYear(EventTime)
+                eval EventTime = floor(EventTime, P1Y)
                 group by EventTime, UserId
                 having count > 3
                 select EventTime, UserId, count""";

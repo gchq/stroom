@@ -18,6 +18,8 @@ package stroom.util.scheduler;
 
 import stroom.util.shared.scheduler.Schedule;
 
+import java.time.ZoneId;
+
 public class TriggerFactory {
 
     private TriggerFactory() {
@@ -25,13 +27,20 @@ public class TriggerFactory {
     }
 
     public static Trigger create(final Schedule schedule) {
+        return create(schedule, null);
+    }
+
+    /// @param schedule The schedule.
+    /// @param zoneId   The time zone that the times of a cron schedule are read in, or null for UTC.
+    /// @return The trigger of the schedule.
+    public static Trigger create(final Schedule schedule, final ZoneId zoneId) {
         if (schedule == null || schedule.getType() == null) {
             throw new RuntimeException("Null schedule");
         }
         return switch (schedule.getType()) {
             case INSTANT -> new InstantTrigger();
             case FREQUENCY -> new FrequencyTrigger(schedule.getExpression());
-            case CRON -> new CronTrigger(schedule.getExpression());
+            case CRON -> new CronTrigger(schedule.getExpression(), zoneId);
         };
     }
 }

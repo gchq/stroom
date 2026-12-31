@@ -45,7 +45,7 @@ final class TraceHistograms {
     static final long DEFAULT_MAX_WINDOW_MS = 24L * 60 * 60 * 1000;
 
     // Bucket widths the histogram may use, narrowest first. The width is chosen from this ladder
-    // rather than by dividing the window, because a relative range like day() to now() grows by a
+    // rather than by dividing the window, because a relative range like startOfDay() to now() grows by a
     // millisecond every millisecond: a derived width would grow with it, every bucket edge would
     // creep, and traces near an edge would move between buckets on each request with no new data.
     // A ladder width only changes when the window crosses a rung, so the same data gives the same

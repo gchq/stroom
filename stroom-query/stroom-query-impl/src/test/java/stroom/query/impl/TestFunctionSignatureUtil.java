@@ -82,7 +82,7 @@ class TestFunctionSignatureUtil {
                         simpleArgs("apple", "pear"),
                         Collections.singletonList(new Arg(
                                 "val",
-                                Type.STRING,
+                                List.of(Type.STRING),
                                 false,
                                 true,
                                 2,
@@ -96,7 +96,7 @@ class TestFunctionSignatureUtil {
     private static List<Arg> simpleArgs(final String... argNames) {
         return Arrays.stream(argNames)
                 .map(argName -> new Arg(argName,
-                        Type.STRING,
+                        List.of(Type.STRING),
                         false,
                         false,
                         0,
@@ -109,7 +109,7 @@ class TestFunctionSignatureUtil {
     private static List<Arg> optionalArgs(final String... argNames) {
         return Arrays.stream(argNames)
                 .map(argName -> new Arg(argName,
-                        Type.STRING,
+                        List.of(Type.STRING),
                         true,
                         false,
                         0,

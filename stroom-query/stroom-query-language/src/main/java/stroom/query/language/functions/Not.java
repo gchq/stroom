@@ -34,7 +34,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "value",
                                 description = "Field, function or a constant that evaluates to a boolean.",
-                                argType = Val.class)
+                                argType = ValBoolean.class)
                 }))
 class Not extends AbstractFunction {
 
@@ -56,12 +56,11 @@ class Not extends AbstractFunction {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
         } else {
-            final Boolean condition = ((Val) params[0]).toBoolean();
-            if (condition == null) {
-                throw new ParseException("Expecting a condition for first argument of '" + name + "' function", 0);
-            }
             // Static computation.
-            gen = new StaticValueFunction(ValBoolean.create(!condition)).createGenerator();
+            final Val val = (Val) params[0];
+            gen = new StaticValueFunction(val.type().isValue()
+                    ? ValBoolean.create(!ArgTypes.condition(name, val))
+                    : val).createGenerator();
         }
     }
 
@@ -108,11 +107,7 @@ class Not extends AbstractFunction {
             }
 
             try {
-                final Boolean condition = val.toBoolean();
-                if (condition == null) {
-                    return ValErr.create("Expecting a condition");
-                }
-                return ValBoolean.create(!condition);
+                return ValBoolean.create(!ArgTypes.condition(NAME, val));
             } catch (final RuntimeException e) {
                 return ValErr.create(e.getMessage());
             }

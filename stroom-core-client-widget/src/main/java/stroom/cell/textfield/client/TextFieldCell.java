@@ -82,6 +82,22 @@ public class TextFieldCell extends TextInputCell {
     /// @param name    The field's name, e.g. "Filter Name".
     /// @param sb      What the field's HTML is added to.
     public void render(final Context context, final String value, final String name, final SafeHtmlBuilder sb) {
+        render(context, value, name, null, sb);
+    }
+
+    /// Renders the field with a name of its own, marked invalid where it has a mistake, which is its title, so it is
+    /// shown on hover and is the field's description to assistive technology.
+    ///
+    /// @param context The cell's context.
+    /// @param value   The field's value, or null for none.
+    /// @param name    The field's name, e.g. "Filter Name".
+    /// @param error   The mistake in the field's value, or null for none.
+    /// @param sb      What the field's HTML is added to.
+    public void render(final Context context,
+                       final String value,
+                       final String name,
+                       final String error,
+                       final SafeHtmlBuilder sb) {
         // As TextInputCell.render, so an edit not yet given to the field updater survives a redraw
         final Object key = context.getKey();
         ViewData viewData = getViewData(key);
@@ -95,9 +111,15 @@ public class TextFieldCell extends TextInputCell {
         final String text = current == null
                 ? ""
                 : current;
-        sb.append(readOnly
-                ? TEMPLATE.readOnlyInput(text, nullToEmpty(name))
-                : TEMPLATE.input(text, nullToEmpty(name)));
+        if (error != null) {
+            sb.append(readOnly
+                    ? TEMPLATE.readOnlyInvalidInput(text, nullToEmpty(name), error)
+                    : TEMPLATE.invalidInput(text, nullToEmpty(name), error));
+        } else {
+            sb.append(readOnly
+                    ? TEMPLATE.readOnlyInput(text, nullToEmpty(name))
+                    : TEMPLATE.input(text, nullToEmpty(name)));
+        }
     }
 
     private static String nullToEmpty(final String value) {
@@ -119,5 +141,13 @@ public class TextFieldCell extends TextInputCell {
         @Template("<input type=\"text\" class=\"text-field text-field--cell\" value=\"{0}\" aria-label=\"{1}\" "
                   + "readonly></input>")
         SafeHtml readOnlyInput(String value, String name);
+
+        @Template("<input type=\"text\" class=\"text-field text-field--cell\" value=\"{0}\" aria-label=\"{1}\" "
+                  + "aria-invalid=\"true\" title=\"{2}\"></input>")
+        SafeHtml invalidInput(String value, String name, String error);
+
+        @Template("<input type=\"text\" class=\"text-field text-field--cell\" value=\"{0}\" aria-label=\"{1}\" "
+                  + "aria-invalid=\"true\" title=\"{2}\" readonly></input>")
+        SafeHtml readOnlyInvalidInput(String value, String name, String error);
     }
 }

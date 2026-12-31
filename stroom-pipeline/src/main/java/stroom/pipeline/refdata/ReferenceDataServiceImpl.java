@@ -36,6 +36,7 @@ import stroom.pipeline.refdata.store.RefStoreEntry;
 import stroom.pipeline.shared.ReferenceDataFields;
 import stroom.pipeline.shared.data.PipelineReference;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -44,10 +45,11 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.DateExpressionParser;
+import stroom.query.common.v2.DateTermResolver;
 import stroom.query.common.v2.FieldInfoResultPageFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -752,6 +754,10 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
                        final DateTimeSettings dateTimeSettings,
                        final ValuesConsumer valuesConsumer,
                        final ErrorConsumer errorConsumer) {
+        if (criteria != null) {
+            criteria.setExpression(DateTermResolver.resolve(
+                    criteria.getExpression(), getFields(), dateTimeSettings));
+        }
         withPermissionCheck(() -> LOGGER.logDurationIfInfoEnabled(
                 () -> taskContextFactory.context("Querying reference data store", taskContext ->
                                 doSearch(criteria, fieldIndex, valuesConsumer, taskContext))
@@ -858,6 +864,8 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
                 return convertExpressionOperator((ExpressionOperator) expressionItem);
             } else if (expressionItem instanceof ExpressionTerm) {
                 return convertExpressionTerm((ExpressionTerm) expressionItem);
+            } else if (expressionItem instanceof final ExpressionCondition condition) {
+                throw new UnsupportedOperationException(condition.notSearchableMessage());
             } else {
                 throw new RuntimeException("Unknown class " + expressionItem.getClass().getName());
             }
@@ -1128,7 +1136,7 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
             case TEXT -> ValString.create((String) object);
             case INTEGER -> ValInteger.create((Integer) object);
             case LONG, ID -> ValLong.create((long) object);
-            case DATE -> ValDate.create((long) object);
+            case DATE -> ValDateTime.ofStored((long) object);
             case DOC_REF -> getPipelineNameAsVal((DocRef) object);
             default -> throw new RuntimeException("Unexpected field type " + field.getFldType());
         };

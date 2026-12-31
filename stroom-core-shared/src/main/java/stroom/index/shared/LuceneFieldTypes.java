@@ -32,7 +32,11 @@ public class LuceneFieldTypes {
         FIELD_TYPES.add(FieldType.LONG);
         FIELD_TYPES.add(FieldType.FLOAT);
         FIELD_TYPES.add(FieldType.DOUBLE);
+        FIELD_TYPES.add(FieldType.DECIMAL);
         FIELD_TYPES.add(FieldType.DATE);
+        FIELD_TYPES.add(FieldType.DAY);
+        FIELD_TYPES.add(FieldType.DURATION);
+        FIELD_TYPES.add(FieldType.IPV4_ADDRESS);
         FIELD_TYPES.add(FieldType.TEXT);
         FIELD_TYPES.add(FieldType.DENSE_VECTOR);
     }

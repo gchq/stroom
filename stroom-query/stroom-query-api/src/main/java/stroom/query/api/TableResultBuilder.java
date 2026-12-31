@@ -17,8 +17,10 @@
 package stroom.query.api;
 
 import stroom.util.shared.ErrorMessage;
+import stroom.util.shared.TokenError;
 
 import java.util.List;
+import java.util.Map;
 
 public interface TableResultBuilder {
 
@@ -33,6 +35,15 @@ public interface TableResultBuilder {
     TableResultBuilder resultRange(OffsetRange resultRange);
 
     TableResultBuilder totalResults(Long totalResults);
+
+    /// Sets the mistake in the filter of each column whose filter has one, which a builder that doesn't keep them
+    /// ignores.
+    ///
+    /// @param columnFilterErrors The mistakes by the id of the column.
+    /// @return This.
+    default TableResultBuilder columnFilterErrors(final Map<String, TokenError> columnFilterErrors) {
+        return this;
+    }
 
     TableResult build();
 }

@@ -46,18 +46,21 @@ import stroom.query.api.TimeFilter;
 import stroom.query.common.v2.AbstractResultStoreConfig;
 import stroom.query.common.v2.AnalyticResultStoreConfig;
 import stroom.query.common.v2.AnnotationMapperFactory;
+import stroom.query.common.v2.DataSourceFieldTypes;
 import stroom.query.common.v2.DataStoreSettings;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.ErrorConsumerImpl;
 import stroom.query.common.v2.ExpressionContextFactory;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.HasResultStoreInfo;
+import stroom.query.common.v2.LeftOutLog;
 import stroom.query.common.v2.LmdbDataStore;
 import stroom.query.common.v2.TableResultCreator;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.concurrent.StripedLock;
@@ -123,6 +126,7 @@ public class AnalyticDataStores implements HasResultStoreInfo {
     private final AnnotationMapperFactory annotationMapperFactory;
     private final AnalyticRuleStore analyticRuleStore;
     final WordListProvider wordListProvider;
+    private final DataSourceFieldTypes dataSourceFieldTypes;
 
     @Inject
     public AnalyticDataStores(final LmdbEnvDirFactory lmdbEnvDirFactory,
@@ -137,7 +141,8 @@ public class AnalyticDataStores implements HasResultStoreInfo {
                               final ByteBufferFactory bufferFactory,
                               final ExpressionPredicateFactory expressionPredicateFactory,
                               final AnnotationMapperFactory annotationMapperFactory,
-                              final WordListProvider wordListProvider) {
+                              final WordListProvider wordListProvider,
+                              final DataSourceFieldTypes dataSourceFieldTypes) {
         this.lmdbEnvDirFactory = lmdbEnvDirFactory;
         this.analyticRuleStore = analyticRuleStore;
         this.analyticStoreConfigProvider = analyticStoreConfigProvider;
@@ -150,6 +155,7 @@ public class AnalyticDataStores implements HasResultStoreInfo {
         this.expressionPredicateFactory = expressionPredicateFactory;
         this.annotationMapperFactory = annotationMapperFactory;
         this.wordListProvider = wordListProvider;
+        this.dataSourceFieldTypes = dataSourceFieldTypes;
 
         this.analyticResultStoreDir = getLocalDir(analyticStoreConfigProvider.get(), pathCreator);
 
@@ -413,8 +419,9 @@ public class AnalyticDataStores implements HasResultStoreInfo {
             throw new RuntimeException("Rule needs to reference a view");
         }
 
-        // Create a field index map.
-        final FieldIndex fieldIndex = new FieldIndex();
+        // Create a field index map, with the types that the view declares, so that the rule's expressions are
+        // compiled as a search of the view compiles them.
+        final FieldIndex fieldIndex = dataSourceFieldTypes.fieldIndexOf(dataSource);
 
         // Create a parameter map.
         final Map<String, String> paramMap = ParamUtil.createParamMap(searchRequest.getQuery().getParams());
@@ -425,8 +432,13 @@ public class AnalyticDataStores implements HasResultStoreInfo {
         final String componentId = getComponentId(searchRequest);
         final TableSettings tableSettings = getTableSettings(searchRequest);
         final DataStoreSettings dataStoreSettings = DataStoreSettings.createAnalyticStoreSettings();
+        // The store is fed for as long as the rule runs, so never finishes to report what its filter and aggregates
+        // leave out as errors: they are logged as they happen.
         final ExpressionContext expressionContext = expressionContextFactory
-                .createContext(searchRequest);
+                .createContext(searchRequest)
+                .copy()
+                .leftOut(new LeftOut(LeftOutLog::add))
+                .build();
         return createAnalyticLmdbDataStore(
                 searchRequest.getKey(),
                 componentId,

@@ -43,6 +43,7 @@ import stroom.importexport.client.component.ImportConfigController;
 import stroom.index.client.component.IndexVolumeGroupsController;
 import stroom.node.client.component.DatabaseTablesController;
 import stroom.pathways.client.component.TracesEditor;
+import stroom.query.client.component.SavedQueryProblemsTabController;
 import stroom.query.client.component.SearchResultStoresController;
 import stroom.receive.content.client.component.ContentTemplateTabController;
 import stroom.xmlschema.client.XMLSchemaPlugin;
@@ -160,6 +161,9 @@ public interface ContentScreenGinjector extends ScreenGinjector {
 
     /// @return The 'Search Result Stores' dialog, shown by its `show` method.
     SearchResultStoresController getSearchResultStoresController();
+
+    /// @return The 'Saved Query Problems' tab, as `SavedQueryProblemsPlugin` opens it.
+    SavedQueryProblemsTabController getSavedQueryProblemsTabController();
 
     /// @return The 'Traces' tab, as `TracesPlugin` opens it for `ShowTracesEvent`.
     TracesEditor getTracesEditor();

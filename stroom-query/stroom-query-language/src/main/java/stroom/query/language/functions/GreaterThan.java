@@ -16,6 +16,9 @@
 
 package stroom.query.language.functions;
 
+import java.time.ZoneId;
+import java.util.function.Supplier;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = GreaterThan.NAME,
@@ -24,8 +27,9 @@ package stroom.query.language.functions;
         commonReturnType = ValBoolean.class,
         commonReturnDescription = "True if arg1 is greater than arg2.",
         signatures = @FunctionSignature(
-                description = "Tests if arg1 is greater than arg2. It will attempt to convert the type of the " +
-                        "second parameter to that of the first. Can be expressed as '${field1}>${field2}'.",
+                description = "Tests if arg1 is greater than arg2, as '<' compares them. Values of different " +
+                        "kinds, as text and a number, are not compared: cast one, as in toLong(x). It is null if " +
+                        "either is null. Can be expressed as 'a > b'.",
                 args = {
                         @FunctionArg(
                                 name = "arg1",
@@ -40,33 +44,14 @@ class GreaterThan extends AbstractEqualityFunction {
     static final String NAME = ">";
     static final String ALIAS = "greaterThan";
     static final String SHORT_ALIAS = "gt";
-    private static final GreaterThanEvaluator EVALUATOR = new GreaterThanEvaluator();
 
-    public GreaterThan(final String name) {
-        super(name, NAME);
+    public GreaterThan(final ExpressionContext expressionContext, final String name) {
+        super(expressionContext, name, NAME);
     }
 
+    // The first is the greater.
     @Override
-    Evaluator createEvaluator() {
-        return EVALUATOR;
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private static class GreaterThanEvaluator extends Evaluator {
-
-        @Override
-        protected Val evaluate(final Val a, final Val b) {
-            if (a.type().isNull() || b.type().isNull()) {
-                return ValBoolean.FALSE;
-            }
-
-            final int compareResult = ValComparators.GENERIC_CASE_SENSITIVE_COMPARATOR.compare(a, b);
-            return compareResult > 0
-                    ? ValBoolean.TRUE
-                    : ValBoolean.FALSE;
-        }
+    boolean test(final Val a, final Val b, final Supplier<ZoneId> zone) {
+        return Compare.order(a, b, zone) > 0;
     }
 }

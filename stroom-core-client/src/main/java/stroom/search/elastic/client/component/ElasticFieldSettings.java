@@ -19,6 +19,7 @@ package stroom.search.elastic.client.component;
 import stroom.explorer.client.component.DocSelectionController;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
+import stroom.quickfilter.client.TextFilter;
 import stroom.search.elastic.client.model.FieldNameSelectionListModel;
 import stroom.search.elastic.shared.ElasticVirtualFieldGroup;
 import stroom.util.client.DataGridUtil;
@@ -27,6 +28,7 @@ import stroom.widget.button.client.ToolbarButton;
 import stroom.widget.component.client.Component;
 import stroom.widget.datagrid.client.DataGrid;
 import stroom.widget.dropdowntree.client.DropDownBox;
+import stroom.widget.form.client.FormGroup;
 import stroom.widget.form.client.InputChecks;
 import stroom.widget.form.client.TextBox;
 import stroom.widget.selection.client.BaseSelectionBox;
@@ -63,6 +65,10 @@ public class ElasticFieldSettings extends Component {
     TickBox enabled;
     @UiField
     Label enabledNote;
+    @UiField
+    FormGroup manyValuesGroup;
+    @UiField
+    TickBox manyValues;
     @UiField
     FlowPanel denseVectorSection;
     @UiField
@@ -101,6 +107,8 @@ public class ElasticFieldSettings extends Component {
     private VectorSimilarityFunctionType similarityFunction;
     private Runnable onEnabledChange = () -> {
     };
+    private Runnable onManyValuesChange = () -> {
+    };
     private Runnable onDenseVectorChange = () -> {
     };
     private Consumer<GroupAction> onGroupAction = action -> {
@@ -121,6 +129,7 @@ public class ElasticFieldSettings extends Component {
                 DenseVectorFieldConfig.checkSimilarityThresholdText(text, similarityFunction));
 
         enabled.setOnChange(ticked -> onEnabledChange.run());
+        manyValues.setOnChange(ticked -> onManyValuesChange.run());
         nearestNeighbourCount.setOnChange(value -> onDenseVectorChange.run());
         similarityThreshold.addValueChangeHandler(e -> onDenseVectorChange.run());
         rerankBatchSize.setOnChange(value -> onDenseVectorChange.run());
@@ -141,6 +150,13 @@ public class ElasticFieldSettings extends Component {
         editGroup.setOnClick(() -> onGroupAction.accept(GroupAction.EDIT));
         removeGroup.setOnClick(() -> onGroupAction.accept(GroupAction.REMOVE));
         updateGroupButtons();
+    }
+
+    /// Sets what says which of the rerank text field's names match the text typed in its filter.
+    ///
+    /// @param nameFilter What filters the names.
+    public void setRerankTextFieldFilter(final TextFilter nameFilter) {
+        rerankTextFieldModel.setNameFilter(nameFilter);
     }
 
     /// @return The embedding model's picker, for the controller to attach to.
@@ -180,6 +196,26 @@ public class ElasticFieldSettings extends Component {
     /// @param onEnabledChange Run when the user ticks or unticks Enabled.
     public void setOnEnabledChange(final Runnable onEnabledChange) {
         this.onEnabledChange = Objects.requireNonNull(onEnabledChange, "onEnabledChange");
+    }
+
+    /// Shows whether a hit can have many values of the field.
+    ///
+    /// @param visible Whether the field can be set as having many values, as a field of the mapping can.
+    /// @param ticked  Whether it is set.
+    public void setManyValuesState(final boolean visible, final boolean ticked) {
+        manyValuesGroup.setVisible(visible);
+        manyValues.setValue(ticked);
+        manyValues.setEnabled(!isReadOnly());
+    }
+
+    /// @return Whether Many Values is ticked.
+    public boolean isManyValuesTicked() {
+        return Boolean.TRUE.equals(manyValues.getValue());
+    }
+
+    /// @param onManyValuesChange Run when the user ticks or unticks Many Values.
+    public void setOnManyValuesChange(final Runnable onManyValuesChange) {
+        this.onManyValuesChange = Objects.requireNonNull(onManyValuesChange, "onManyValuesChange");
     }
 
     /// @param visible Whether to show the `dense_vector` field's vector search settings.
@@ -311,6 +347,7 @@ public class ElasticFieldSettings extends Component {
     @Override
     protected void onReadOnlyChange(final boolean readOnly) {
         enabled.setEnabled(enabledEditable && !readOnly);
+        manyValues.setEnabled(!readOnly);
         nearestNeighbourCount.setReadOnly(readOnly);
         similarityThreshold.setReadOnly(readOnly);
         rerankBatchSize.setReadOnly(readOnly);

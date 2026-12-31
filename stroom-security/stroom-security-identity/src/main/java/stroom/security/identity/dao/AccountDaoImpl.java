@@ -222,7 +222,7 @@ public class AccountDaoImpl implements AccountDao {
 
         final Condition filterConditions = NullSafe.getOrElseGet(
                 expressionMapper(System.currentTimeMillis()),
-                mapper -> mapper.apply(expression),
+                mapper -> mapper.applyQuickFilter(expression),
                 DSL::trueCondition);
         // Sort on user_id if no sort supplied
         final Collection<OrderField<?>> orderFields = JooqUtil.getOrderFields(FIELD_MAP, request, ACCOUNT.USER_ID);

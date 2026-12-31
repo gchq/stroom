@@ -177,6 +177,8 @@ public class ScheduledProcessEditorController extends Controller {
         setNode(executionSchedule);
         setScheduleBounds(executionSchedule.getScheduleBounds());
         view.getScheduleBox().setValue(executionSchedule.getSchedule());
+        // Its times are shown in the time zone of its rule or report, as the user chosen to run it as
+        scheduleBox.setOwner(executionSchedule.getOwningDoc(), runAsUser::getSelected);
         runAsUser.setSelected(executionSchedule.getRunAsUser() == null
                 ? clientSecurityContext.getUserRef()
                 : executionSchedule.getRunAsUser());

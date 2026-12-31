@@ -36,3 +36,8 @@
 .column-value-cell--unavailable .column-value-cell__text {
 	opacity: 0.6;
 }
+
+/* The entry of the rows that have no value, which isn't a value's text */
+.column-value-cell__text--none {
+	font-style: italic;
+}

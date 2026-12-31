@@ -69,6 +69,7 @@ public class ExpressionTreePanel extends TreePanel<Item> {
     // Moved into whichever item's box is edited, so not in the layout
     private final OperatorEditor operatorEditor = new OperatorEditor();
     private final TermEditor termEditor = new TermEditor();
+    private final ConditionEditor conditionEditor = new ConditionEditor();
     private TreeRenderer<Item> renderer;
     private TreeLayout<Item> treeLayout;
     private ExpressionItemRenderer cellRenderer;
@@ -87,7 +88,7 @@ public class ExpressionTreePanel extends TreePanel<Item> {
         if (canvas != null) {
             final Context2d arrowContext = canvas.getLayer(TreeRenderer.ARROW_LAYER).getContext2d();
 
-            cellRenderer = new ExpressionItemRenderer(boxPanel, operatorEditor, termEditor);
+            cellRenderer = new ExpressionItemRenderer(boxPanel, operatorEditor, termEditor, conditionEditor);
             final ConnectorRenderer<Item> connectorRenderer = new BracketConnectorRenderer<>(arrowContext,
                     item -> faded.test(item), "--expression-tree__bracket");
 
@@ -114,6 +115,11 @@ public class ExpressionTreePanel extends TreePanel<Item> {
     /// [stroom.query.client.component.TermEditorController]).
     public TermEditor getTermEditor() {
         return termEditor;
+    }
+
+    /// @return Its condition editor, for its controller to attach to (see [ConditionEditorController]).
+    public ConditionEditor getConditionEditor() {
+        return conditionEditor;
     }
 
     @Override
@@ -271,6 +277,9 @@ public class ExpressionTreePanel extends TreePanel<Item> {
         if (termEditor != null) {
             termEditor.write();
         }
+        if (conditionEditor != null) {
+            conditionEditor.write();
+        }
     }
 
     /// Sets which items are faded, with the brackets to their items, e.g. those detached to be
@@ -302,6 +311,9 @@ public class ExpressionTreePanel extends TreePanel<Item> {
         if (termEditor != null) {
             termEditor.endEdit();
         }
+        if (conditionEditor != null) {
+            conditionEditor.endEdit();
+        }
     }
 
     /// @param onChange Run when the user changes an item in its editor.
@@ -313,6 +325,7 @@ public class ExpressionTreePanel extends TreePanel<Item> {
     /// @param onSearch Run when Enter is pressed in a term's value, to run the query.
     public void setOnSearch(final Runnable onSearch) {
         termEditor.setOnSearch(onSearch);
+        conditionEditor.setOnSearch(onSearch);
     }
 
 

@@ -19,9 +19,9 @@ package stroom.query.api;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.IndexFieldFields;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
+import stroom.query.language.filter.FilterReader;
 
 import org.junit.jupiter.api.Test;
 
@@ -70,7 +70,7 @@ class TestStringExpressionUtil {
 
     private static ExpressionTerm parseSingleTerm(final QueryField field, final String filter) {
         final FieldProvider fieldProvider = new FieldProviderImpl(List.of(field), List.of(field));
-        final Optional<ExpressionOperator> optional = SimpleStringExpressionParser.create(fieldProvider, filter);
+        final Optional<ExpressionOperator> optional = FilterReader.readQuickFilter(filter, fieldProvider);
 
         assertThat(optional).isPresent();
         final List<ExpressionItem> children = optional.get().getChildren();

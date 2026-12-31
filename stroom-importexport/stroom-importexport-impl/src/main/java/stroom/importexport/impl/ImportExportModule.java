@@ -19,6 +19,8 @@ package stroom.importexport.impl;
 import stroom.importexport.api.ImportExportActionHandlers;
 import stroom.importexport.api.ImportExportDocumentEventLog;
 import stroom.importexport.api.ImportExportSerializer;
+import stroom.importexport.api.ImportListener;
+import stroom.util.guice.GuiceUtil;
 
 import com.google.inject.AbstractModule;
 
@@ -30,6 +32,9 @@ public class ImportExportModule extends AbstractModule {
         bind(ImportExportSerializer.class).to(ImportExportSerializerImplV2.class);
         bind(ImportExportDocumentEventLog.class).to(ImportExportDocumentEventLogImpl.class);
         bind(ImportExportActionHandlers.class).to(ImportExportActionHandlersImpl.class);
+
+        // Makes sure the set of listeners exists even if nothing listens.
+        GuiceUtil.buildMultiBinder(binder(), ImportListener.class);
     }
 
 }

@@ -22,15 +22,79 @@ import stroom.test.common.TestUtil;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestDateUtil {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2024-02-30T10:00:00Z", "2023-02-29T10:00:00.000Z", "2024-04-31T00:00:00+01:00",
+            "2024-04-31T00:00:00+0100", "2024-04-31T23:59:59-18", "2024-02-30T24:00:00Z", "2024-06-31T10:00Z"})
+    void dayThatTheMonthDoesNotHave(final String text) {
+        assertThatThrownBy(() -> DateUtil.parseNormalDateTimeString(text))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unable to parse date: \"" + text + "\": ")
+                .hasMessageContaining("Invalid date '");
+        assertThatThrownBy(() -> DateUtil.parseNormalDateTimeStringToInstant(text))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> DateUtil.parseUnknownString(text))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid date '");
+        assertThatThrownBy(() -> DateUtil.normaliseDate(text, false))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid date '");
+        assertThat(DateUtil.normaliseDate(text, true)).isEqualTo(text);
+    }
+
+    @Test
+    void dateThatIsTooLarge() {
+        for (final String text : new String[]{"+999999999-06-10T00:00:00Z", "-999999999-06-10T00:00:00Z"}) {
+            assertThatThrownBy(() -> DateUtil.parseNormalDateTimeString(text))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Unable to parse date: \"" + text + "\": It is too large");
+            assertThatThrownBy(() -> DateUtil.parseUnknownString(text))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Unable to parse date: \"" + text + "\": It is too large");
+            assertThat(DateUtil.parseNormalDateTimeStringToInstant(text)).isNotNull();
+        }
+    }
+
+    @Test
+    void numbersThatLookLikeDates() {
+        assertThat(DateUtil.parseUnknownString("-5")).isEqualTo(-5);
+        assertThat(DateUtil.parseUnknownString("+5")).isEqualTo(5);
+        assertThatThrownBy(() -> DateUtil.parseUnknownString("soon"))
+                .hasMessageContaining("as numeric milliseconds since epoch");
+        assertThatThrownBy(() -> DateUtil.parseUnknownString("2024-13-01T00:00:00Z"))
+                .hasMessageContaining("Invalid value for MonthOfYear");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2024-02-29T10:00:00Z,2024-02-29T10:00:00Z",
+            "2023-02-28T24:00:00Z,2023-03-01T00:00:00Z",
+            "2024-02-29T24:00:00Z,2024-03-01T00:00:00Z",
+            "2023-12-31T24:00:00Z,2024-01-01T00:00:00Z",
+            "2024-03-01T00:00:00Z,2024-03-01T00:00:00Z",
+            "2024-01-31T23:00:00-18:00,2024-02-01T17:00:00Z",
+            "2024-04-30T00:30:00+01:00,2024-04-29T23:30:00Z"})
+    void dayThatTheMonthHas(final String text, final Instant expected) {
+        assertThat(DateUtil.parseNormalDateTimeStringToInstant(text)).isEqualTo(expected);
+        assertThat(DateUtil.parseUnknownString(text)).isEqualTo(expected.toEpochMilli());
+        assertThat(DateUtil.parseNormalDateTimeStringToInstant(DateUtil.normaliseDate(text, false)))
+                .isEqualTo(expected);
+    }
 
     @TestFactory
     Stream<DynamicTest> testSimpleZuluTimes() {
@@ -229,5 +293,25 @@ class TestDateUtil {
         time = DateUtil.parseNormalDateTimeStringToInstant("2010-01-01T23:29:59.000Z");
         rounded = DateUtil.roundDown(time, Duration.parse("PT30M"));
         assertThat(rounded).isEqualTo(DateUtil.parseNormalDateTimeStringToInstant("2010-01-01T23:00:00.000Z"));
+    }
+
+    // A date in a time zone has its offset there, as ISO 8601 writes it, or Z where it is 0; in a file name, with no
+    // colon
+    @Test
+    void testDateTimeStringsInATimeZone() {
+        final Instant summer = Instant.parse("2024-07-01T09:00:00Z");
+        assertThat(DateUtil.createNormalDateTimeString(summer, ZoneId.of("Europe/London")))
+                .isEqualTo("2024-07-01T10:00:00.000+01:00");
+        assertThat(DateUtil.createNormalDateTimeString(summer, ZoneId.of("America/New_York")))
+                .isEqualTo("2024-07-01T05:00:00.000-04:00");
+        assertThat(DateUtil.createNormalDateTimeString(summer, ZoneOffset.UTC))
+                .isEqualTo(DateUtil.createNormalDateTimeString(summer));
+        assertThat(DateUtil.createNormalDateTimeString(summer, null)).isEqualTo("2024-07-01T09:00:00.000Z");
+        assertThat(DateUtil.createNormalDateTimeString(null, ZoneOffset.UTC)).isEmpty();
+
+        assertThat(DateUtil.createFileDateTimeString(summer, ZoneId.of("Europe/London")))
+                .isEqualTo("2024-07-01T10#00#00,000+0100");
+        assertThat(DateUtil.createFileDateTimeString(summer, null))
+                .isEqualTo(DateUtil.createFileDateTimeString(summer.toEpochMilli()));
     }
 }

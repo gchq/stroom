@@ -53,7 +53,7 @@
       "fields" : [ {
         "id" : "table-BKJT6|GEJY0",
         "name" : "EventTime",
-        "expression" : "floorMinute(${EventTime})",
+        "expression" : "floor(${EventTime}, 1m)",
         "sort" : {
           "order" : 0,
           "direction" : "ASCENDING"
@@ -110,7 +110,7 @@
       "fields" : [ {
         "id" : "table-78LF4|UA32R",
         "name" : "EventTime",
-        "expression" : "roundMinute(${EventTime})",
+        "expression" : "round(${EventTime}, 1m)",
         "format" : {
           "type" : "DATE_TIME"
         },

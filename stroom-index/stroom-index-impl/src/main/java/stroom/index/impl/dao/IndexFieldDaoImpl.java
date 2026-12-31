@@ -36,9 +36,9 @@ import stroom.query.api.datasource.IndexField;
 import stroom.query.api.datasource.IndexFieldFields;
 import stroom.query.api.token.TokenErrorUtil;
 import stroom.query.api.token.TokenException;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
+import stroom.query.language.filter.FilterReader;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -51,7 +51,7 @@ import jakarta.inject.Inject;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
-import org.jooq.InsertValuesStep9;
+import org.jooq.InsertValuesStep10;
 import org.jooq.JSON;
 import org.jooq.OrderField;
 import org.jooq.Record1;
@@ -64,6 +64,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -85,7 +86,8 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
             IndexFieldFields.INDEX, INDEX_FIELD.INDEXED,
             IndexFieldFields.POSITIONS, INDEX_FIELD.TERM_POSITIONS,
             IndexFieldFields.ANALYSER, INDEX_FIELD.ANALYZER,
-            IndexFieldFields.CASE_SENSITIVE, INDEX_FIELD.CASE_SENSITIVE);
+            IndexFieldFields.CASE_SENSITIVE, INDEX_FIELD.CASE_SENSITIVE,
+            IndexFieldFields.MANY_VALUES, INDEX_FIELD.MANY_VALUES);
 
     private final IndexDbConnProvider queryDatasourceDbConnProvider;
     private final ExpressionMapper expressionMapper;
@@ -96,13 +98,16 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
         this.queryDatasourceDbConnProvider = queryDatasourceDbConnProvider;
         expressionMapper = expressionMapperFactory.create();
         expressionMapper.map(IndexFieldFields.NAME_FIELD, INDEX_FIELD.NAME, string -> string);
-        expressionMapper.map(IndexFieldFields.TYPE_FIELD, INDEX_FIELD.TYPE, string ->
-                NullSafe.get(FieldType.fromDisplayValue(string), FieldType::getPrimitiveValue));
+        expressionMapper.map(IndexFieldFields.TYPE_FIELD,
+                INDEX_FIELD.TYPE,
+                string -> NullSafe.get(FieldType.fromDisplayValue(string), FieldType::getPrimitiveValue),
+                IndexFieldDaoImpl::exactType);
         expressionMapper.map(IndexFieldFields.STORE_FIELD, INDEX_FIELD.STORED, Boolean::valueOf);
         expressionMapper.map(IndexFieldFields.INDEX_FIELD, INDEX_FIELD.INDEXED, Boolean::valueOf);
         expressionMapper.map(IndexFieldFields.POSITIONS_FIELD, INDEX_FIELD.TERM_POSITIONS, Boolean::valueOf);
         expressionMapper.map(IndexFieldFields.ANALYSER_FIELD, INDEX_FIELD.ANALYZER, string -> string);
         expressionMapper.map(IndexFieldFields.CASE_SENSITIVE_FIELD, INDEX_FIELD.CASE_SENSITIVE, Boolean::valueOf);
+        expressionMapper.map(IndexFieldFields.MANY_VALUES_FIELD, INDEX_FIELD.MANY_VALUES, Boolean::valueOf);
     }
 
     private void ensureFieldSource(final DocRef docRef) {
@@ -180,7 +185,7 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                                 .fetch(INDEX_FIELD.NAME));
 
                         // Insert any new fields under lock
-                        InsertValuesStep9<
+                        InsertValuesStep10<
                                 IndexFieldRecord,
                                 Integer,
                                 Byte,
@@ -190,7 +195,8 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                                 Boolean,
                                 Boolean,
                                 Boolean,
-                                JSON> c = txnContext.insertInto(INDEX_FIELD,
+                                JSON,
+                                Boolean> c = txnContext.insertInto(INDEX_FIELD,
                                 INDEX_FIELD.FK_INDEX_FIELD_SOURCE_ID,
                                 INDEX_FIELD.TYPE,
                                 INDEX_FIELD.NAME,
@@ -199,10 +205,11 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                                 INDEX_FIELD.STORED,
                                 INDEX_FIELD.TERM_POSITIONS,
                                 INDEX_FIELD.CASE_SENSITIVE,
-                                INDEX_FIELD.DENSE_VECTOR);
+                                INDEX_FIELD.DENSE_VECTOR,
+                                INDEX_FIELD.MANY_VALUES);
 
                         int fieldCount = 0;
-                        for (final IndexField field : fields) {
+                        for (final IndexField field : byName(fields)) {
                             if (!existingFieldNames.contains(field.getFldName())) {
                                 c = c.values(
                                         fieldSourceId,
@@ -213,7 +220,8 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                                         field.isStored(),
                                         field.isTermPositions(),
                                         field.isCaseSensitive(),
-                                        writeDenseVector(field.getDenseVectorFieldConfig()));
+                                        writeDenseVector(field.getDenseVectorFieldConfig()),
+                                        field.isManyValues());
                                 fieldCount++;
                             }
                         }
@@ -224,6 +232,7 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                                     .set(INDEX_FIELD.FK_INDEX_FIELD_SOURCE_ID, fieldSourceId)
                                     .execute();
                         }
+                        markManyValues(txnContext, fieldSourceId, fields, existingFieldNames);
                     });
                     success = true;
                 } catch (final Exception e) {
@@ -267,12 +276,13 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                         IndexFieldFields.INDEX_FIELD,
                         IndexFieldFields.POSITIONS_FIELD,
                         IndexFieldFields.ANALYSER_FIELD,
-                        IndexFieldFields.CASE_SENSITIVE_FIELD));
+                        IndexFieldFields.CASE_SENSITIVE_FIELD,
+                        IndexFieldFields.MANY_VALUES_FIELD));
         try {
-            final Optional<ExpressionOperator> optionalExpressionOperator = SimpleStringExpressionParser
-                    .create(fieldProvider, criteria.getQuickFilter());
+            final Optional<ExpressionOperator> optionalExpressionOperator = FilterReader
+                    .readQuickFilter(criteria.getQuickFilter(), fieldProvider);
             optionalExpressionOperator.ifPresent(expressionOperator ->
-                    conditions.add(expressionMapper.apply(expressionOperator)));
+                    conditions.add(expressionMapper.applyQuickFilter(expressionOperator)));
         } catch (final TokenException e) {
             // A rejected filter must not look like a filter that matched nothing, so send the
             // reason back with the (empty) results. See ResultPage.filterError.
@@ -300,7 +310,8 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                                 INDEX_FIELD.STORED,
                                 INDEX_FIELD.TERM_POSITIONS,
                                 INDEX_FIELD.CASE_SENSITIVE,
-                                INDEX_FIELD.DENSE_VECTOR)
+                                INDEX_FIELD.DENSE_VECTOR,
+                                INDEX_FIELD.MANY_VALUES)
                         .from(INDEX_FIELD)
                         .where(conditions)
                         .orderBy(orderFields)
@@ -315,6 +326,7 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                     final boolean termPositions = r.get(INDEX_FIELD.TERM_POSITIONS);
                     final boolean caseSensitive = r.get(INDEX_FIELD.CASE_SENSITIVE);
                     final JSON denseVector = r.get(INDEX_FIELD.DENSE_VECTOR);
+                    final boolean manyValues = r.get(INDEX_FIELD.MANY_VALUES);
 
                     final FieldType fieldType = FieldType.fromTypeId(typeId);
                     final AnalyzerType analyzerType = AnalyzerType.fromDisplayValue(analyzer);
@@ -328,9 +340,49 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                             .termPositions(termPositions)
                             .caseSensitive(caseSensitive)
                             .denseVectorFieldConfig(readDenseVector(denseVector))
+                            .manyValues(manyValues)
                             .build();
                 });
         return ResultPage.createCriterialBasedList(fieldInfoList, criteria);
+    }
+
+    /// Gives one field for each name, so a multi-row insert holds each name once.
+    /// A field marked as having many values wins over an unmarked one of the same name,
+    /// else the first of the name is kept.
+    ///
+    /// @param fields The fields, which may hold more than one of a name.
+    /// @return One field for each name, in the order the names were first seen.
+    static Collection<IndexField> byName(final Collection<IndexField> fields) {
+        final Map<String, IndexField> map = new LinkedHashMap<>();
+        for (final IndexField field : fields) {
+            map.merge(field.getFldName(), field, (existing, other) ->
+                    !existing.isManyValues() && other.isManyValues()
+                            ? other
+                            : existing);
+        }
+        return map.values();
+    }
+
+    // Marks the fields that were found to have more than one value of a document, of those that the index already
+    // had, as having many. A field is never unmarked here, as other documents may still have many of it.
+    private static void markManyValues(final DSLContext txnContext,
+                                       final int fieldSourceId,
+                                       final Collection<IndexField> fields,
+                                       final Set<String> existingFieldNames) {
+        final List<String> names = fields.stream()
+                .filter(IndexField::isManyValues)
+                .map(IndexField::getFldName)
+                .filter(existingFieldNames::contains)
+                .toList();
+        if (!names.isEmpty()) {
+            txnContext
+                    .update(INDEX_FIELD)
+                    .set(INDEX_FIELD.MANY_VALUES, true)
+                    .where(INDEX_FIELD.FK_INDEX_FIELD_SOURCE_ID.eq(fieldSourceId))
+                    .and(INDEX_FIELD.NAME.in(names))
+                    .and(INDEX_FIELD.MANY_VALUES.isFalse())
+                    .execute();
+        }
     }
 
     private DenseVectorFieldConfig readDenseVector(final JSON denseVector) {
@@ -394,7 +446,8 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                             INDEX_FIELD.STORED,
                             INDEX_FIELD.TERM_POSITIONS,
                             INDEX_FIELD.CASE_SENSITIVE,
-                            INDEX_FIELD.DENSE_VECTOR)
+                            INDEX_FIELD.DENSE_VECTOR,
+                            INDEX_FIELD.MANY_VALUES)
                     .values(fieldSourceId,
                             field.getFldType().getPrimitiveValue(),
                             field.getFldName(),
@@ -403,7 +456,8 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                             field.isStored(),
                             field.isTermPositions(),
                             field.isCaseSensitive(),
-                            writeDenseVector(field.getDenseVectorFieldConfig()))
+                            writeDenseVector(field.getDenseVectorFieldConfig()),
+                            field.isManyValues())
                     .execute();
         });
     }
@@ -431,6 +485,7 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                     .set(INDEX_FIELD.TERM_POSITIONS, field.isTermPositions())
                     .set(INDEX_FIELD.CASE_SENSITIVE, field.isCaseSensitive())
                     .set(INDEX_FIELD.DENSE_VECTOR, writeDenseVector(field.getDenseVectorFieldConfig()))
+                    .set(INDEX_FIELD.MANY_VALUES, field.isManyValues())
                     .where(INDEX_FIELD.FK_INDEX_FIELD_SOURCE_ID.eq(fieldSourceId))
                     .and(INDEX_FIELD.NAME.eq(updateField.getFieldName()))
                     .execute();
@@ -491,7 +546,8 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                             INDEX_FIELD.STORED,
                             INDEX_FIELD.TERM_POSITIONS,
                             INDEX_FIELD.CASE_SENSITIVE,
-                            INDEX_FIELD.DENSE_VECTOR)
+                            INDEX_FIELD.DENSE_VECTOR,
+                            INDEX_FIELD.MANY_VALUES)
                     .select(DSL.select(
                                     DSL.val(destId),
                                     INDEX_FIELD.TYPE,
@@ -501,11 +557,21 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                                     INDEX_FIELD.STORED,
                                     INDEX_FIELD.TERM_POSITIONS,
                                     INDEX_FIELD.CASE_SENSITIVE,
-                                    INDEX_FIELD.DENSE_VECTOR)
+                                    INDEX_FIELD.DENSE_VECTOR,
+                                    INDEX_FIELD.MANY_VALUES)
                             .from(INDEX_FIELD)
                             .where(INDEX_FIELD.FK_INDEX_FIELD_SOURCE_ID.eq(sourceId)))
                     .execute();
         });
     }
-}
 
+    // The type of exactly the name a row shows, or null if there is none.
+    private static Byte exactType(final String displayValue) {
+        for (final FieldType type : FieldType.values()) {
+            if (type.getDisplayValue().equals(displayValue)) {
+                return type.getPrimitiveValue();
+            }
+        }
+        return null;
+    }
+}

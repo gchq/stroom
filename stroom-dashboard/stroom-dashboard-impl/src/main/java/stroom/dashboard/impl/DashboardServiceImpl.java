@@ -49,6 +49,8 @@ import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.SearchResponse;
 import stroom.query.api.TableResultBuilder;
+import stroom.query.api.token.TokenException;
+import stroom.query.common.v2.DataSourceFieldTypes;
 import stroom.query.common.v2.DataStore;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.ResultCreator;
@@ -130,6 +132,8 @@ class DashboardServiceImpl implements DashboardService {
     private final QueryNodeResolver queryNodeResolver;
     private final DocFinder docFinder;
 
+    private final DataSourceFieldTypes dataSourceFieldTypes;
+
     @Inject
     DashboardServiceImpl(final DashboardStore dashboardStore,
                          final StoredQueryService queryService,
@@ -146,8 +150,10 @@ class DashboardServiceImpl implements DashboardService {
                          final ExpressionPredicateFactory expressionPredicateFactory,
                          final ColumnValuesFinder columnValuesFinder,
                          final QueryNodeResolver queryNodeResolver,
-                         final DocFinder docFinder) {
+                         final DocFinder docFinder,
+                         final DataSourceFieldTypes dataSourceFieldTypes) {
         this.dashboardStore = dashboardStore;
+        this.dataSourceFieldTypes = dataSourceFieldTypes;
         this.queryService = queryService;
         this.documentResourceHelper = documentResourceHelper;
         this.searchRequestMapper = searchRequestMapper;
@@ -177,9 +183,15 @@ class DashboardServiceImpl implements DashboardService {
 
     @Override
     public ValidateExpressionResult validateExpression(final String expressionString) {
+        return validateExpression(expressionString, null);
+    }
+
+    @Override
+    public ValidateExpressionResult validateExpression(final String expressionString, final DocRef dataSourceRef) {
         try {
             final ExpressionContext expressionContext = new ExpressionContext();
-            final FieldIndex fieldIndex = new FieldIndex();
+            // The fields have the types that the data source declares, as in a search of it.
+            final FieldIndex fieldIndex = dataSourceFieldTypes.fieldIndexOf(dataSourceRef);
             final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(new HashMap<>()));
             final Expression expression = expressionParser.parse(expressionContext, fieldIndex, expressionString);
             String correctedExpression = "";
@@ -187,7 +199,8 @@ class DashboardServiceImpl implements DashboardService {
                 correctedExpression = expression.toString();
             }
             return new ValidateExpressionResult(true, correctedExpression, false);
-        } catch (final ParseException e) {
+        } catch (final ParseException | TokenException e) {
+            // A refusal of a type, as of a text field used as a number, is a token exception.
             return new ValidateExpressionResult(false, e.getMessage(), false);
         }
     }

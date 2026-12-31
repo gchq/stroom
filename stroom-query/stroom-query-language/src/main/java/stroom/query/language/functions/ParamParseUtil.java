@@ -53,6 +53,9 @@ public class ParamParseUtil {
             final Param param = params[pos];
             if (param instanceof Function) {
                 function = (Function) param;
+            } else if (param instanceof final Val val && !val.type().isValue()) {
+                // A null gives null and an error that error, for each row.
+                function = new StaticValueFunction(val);
             } else if (!(param instanceof ValString)) {
                 throw new ParseException("String or function expected as " + getPos(pos) + " argument of '" +
                                          functionName + "' function", 0);
@@ -111,7 +114,8 @@ public class ParamParseUtil {
         boolean simple = true;
         if (params != null) {
             for (final Param param : params) {
-                if (!(param instanceof Val)) {
+                // A null or an error is given by each row, as it is for a field.
+                if (!(param instanceof final Val val) || !val.type().isValue()) {
                     simple = false;
                     break;
                 }

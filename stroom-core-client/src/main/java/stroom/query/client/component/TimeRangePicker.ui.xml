@@ -11,12 +11,12 @@
             <form:QuickSettings ui:field="quickSettings" addStyleNames="w-100"/>
         </form:FormGroup>
         <form:FormGroup identity="timeRangeFrom" label="After Time (inclusive)" addStyleNames="dock-min"
-                        helpText="Start of the time range; this time is included. Enter a date and time such as 2026-01-01T00:00:00.000Z, or an expression such as now()-1d or day(). Leave blank for no start limit."
+                        helpText="Start of the time range; this time is included. Enter a date and time such as 2026-01-01T00:00:00.000Z, or an expression such as now()-1d or startOfDay(). Leave blank for no start limit."
                         screenReaderText="Date and time, or e.g. now()-1d. Blank means no start limit.">
             <datetimebox:DateTimeBox ui:field="timeFrom" expressionsAllowed="true"/>
         </form:FormGroup>
         <form:FormGroup identity="timeRangeTo" label="Before Time (exclusive)" addStyleNames="dock-min"
-                        helpText="End of the time range; this time is not included. Enter a date and time such as 2026-01-02T00:00:00.000Z, or an expression such as now() or day(). Leave blank for no end limit."
+                        helpText="End of the time range; this time is not included. Enter a date and time such as 2026-01-02T00:00:00.000Z, or an expression such as now() or startOfDay(). Leave blank for no end limit."
                         screenReaderText="Date and time, or e.g. now(). Blank means no end limit.">
             <datetimebox:DateTimeBox ui:field="timeTo" expressionsAllowed="true"/>
         </form:FormGroup>

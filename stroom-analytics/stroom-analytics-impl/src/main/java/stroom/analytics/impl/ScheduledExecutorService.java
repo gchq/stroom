@@ -502,7 +502,8 @@ public final class ScheduledExecutorService<T> implements HasUserDependencies {
 
         // See if it is time to execute this query.
         final Instant executionTime = Instant.now();
-        final Trigger trigger = TriggerFactory.create(schedule);
+        // A cron schedule is read in the time zone of the rule or report
+        final Trigger trigger = TriggerFactory.create(schedule, scheduledExecutable.getZoneId(doc));
 
         final Instant effectiveExecutionTime;
         if (schedule.getType().equals(ScheduleType.INSTANT)) {

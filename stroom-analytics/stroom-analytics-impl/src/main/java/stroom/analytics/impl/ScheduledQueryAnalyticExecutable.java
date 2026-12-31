@@ -25,7 +25,6 @@ import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentNotFoundException;
 import stroom.pipeline.errorhandler.ErrorReceiverProxy;
 import stroom.query.api.Column;
-import stroom.query.api.DateTimeSettings;
 import stroom.query.api.DestroyReason;
 import stroom.query.api.HoppingWindow;
 import stroom.query.api.OffsetRange;
@@ -39,6 +38,7 @@ import stroom.query.api.TableSettings;
 import stroom.query.api.TimeFilter;
 import stroom.query.api.TimeRange;
 import stroom.query.common.v2.CompiledColumns;
+import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.ConditionalFormattingMapper;
 import stroom.query.common.v2.DataStore;
 import stroom.query.common.v2.DateExpressionParser;
@@ -62,8 +62,10 @@ import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.security.api.SecurityContext;
 import stroom.ui.config.shared.AnalyticUiDefaultConfig;
 import stroom.util.concurrent.UncheckedInterruptedException;
@@ -74,6 +76,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.scheduler.Trigger;
 import stroom.util.shared.ErrorMessage;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -120,8 +123,10 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                                      final Provider<AnalyticUiDefaultConfig> analyticUiDefaultConfigProvider,
                                      final WordListProvider wordListProvider,
                                      final SecurityContext securityContext,
-                                     final SizesProvider sizesProvider) {
-        super(analyticErrorWriterProvider, errorReceiverProxyProvider, analyticRuleHolderProvider);
+                                     final SizesProvider sizesProvider,
+                                     final Provider<RuleTimeZones> ruleTimeZonesProvider) {
+        super(analyticErrorWriterProvider, errorReceiverProxyProvider, analyticRuleHolderProvider,
+                ruleTimeZonesProvider);
         this.analyticRuleStore = analyticRuleStore;
         this.securityContext = securityContext;
         this.searchResponseCreatorManager = searchResponseCreatorManager;
@@ -219,6 +224,7 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                             detectionConsumerFactory.create(doc);
                     final DetectionConsumerProxy detectionConsumerProxy = detectionConsumerProxyProvider.get();
                     detectionConsumerProxy.setAnalyticRuleDoc(doc);
+                    detectionConsumerProxy.setDateTimeSettings(expressionContext.getDateTimeSettings());
                     detectionConsumerProxy.setExecutionSchedule(executionSchedule);
                     detectionConsumerProxy.setExecutionTime(executionTime);
                     detectionConsumerProxy.setEffectiveExecutionTime(effectiveExecutionTime);
@@ -300,6 +306,8 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                         };
 
                         if (RowValueFilter.matches(columns)) {
+                            // The rows that having leaves out because it was an error for them.
+                            final LeftOut leftOut = new LeftOut();
                             ItemMapper mapper;
                             mapper = SimpleMapper.create(dataStore.getColumns(), columns);
                             mapper = FilteredMapper.create(
@@ -308,7 +316,8 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                                     expressionContext.getDateTimeSettings(),
                                     errorConsumer,
                                     expressionPredicateFactory,
-                                    mapper);
+                                    mapper,
+                                    ConditionErrors.counted(leftOut, ConditionErrors.HAVING));
 
                             mapper = ConditionalFormattingMapper.create(resultRequest.getSourceComponentId(),
                                     resultRequest.getSourceComponentName(),
@@ -327,13 +336,14 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                                     mapper,
                                     itemConsumer,
                                     countConsumer);
+                            leftOut.report(errorConsumer);
                         }
 
                     } finally {
                         final List<ErrorMessage> errorMessages = errorConsumer.getErrorMessages();
                         if (errorMessages != null) {
                             for (final ErrorMessage errorMessage : errorMessages) {
-                                if (executionResult.status() == null) {
+                                if (executionResult.status() == null && failsTheRun(errorMessage)) {
                                     executionResult = ExecutionResult.error(errorMessage.getMessage());
                                 }
 
@@ -359,6 +369,15 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
         }
 
         return executionResult;
+    }
+
+    /// Tells whether a message of a run makes the run fail, as an error does, where a warning, as of the rows that
+    /// `having` left out as errors, is logged without failing it.
+    ///
+    /// @param errorMessage The message.
+    /// @return True if it is an error or worse, as a message with no severity is.
+    static boolean failsTheRun(final ErrorMessage errorMessage) {
+        return errorMessage.getSeverity().greaterThanOrEqual(Severity.ERROR);
     }
 
     @Override
@@ -479,9 +498,17 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
         return errorFeedName;
     }
 
-    private MappedRequestBundle buildMappedSearchRequest(final AnalyticRuleDoc analytic,
-                                                         final Instant effectiveExecutionTime,
-                                                         final TimeRange timeRange) {
+    /// Compiles the query of a rule for a run, in the time zone of the rule, or in the one that the text of its
+    /// query sets.
+    ///
+    /// @param analytic               The rule.
+    /// @param effectiveExecutionTime The time that the run is for, which is the time now of its query.
+    /// @param timeRange              The time range of the search.
+    /// @return The compiled request, the request that it was compiled from, and the context that what is made of
+    ///         its results is compiled in, which has the zone of the compiled request.
+    MappedRequestBundle buildMappedSearchRequest(final AnalyticRuleDoc analytic,
+                                                 final Instant effectiveExecutionTime,
+                                                 final TimeRange timeRange) {
         final SearchRequestSource searchRequestSource = SearchRequestSource
                 .builder()
                 .sourceType(SourceType.SCHEDULED_QUERY_ANALYTIC)
@@ -499,17 +526,17 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                 null,
                 sampleQuery,
                 null,
-                DateTimeSettings.builder()
-                        .referenceTime(effectiveExecutionTime.toEpochMilli())
-                        .build(),
+                // In the time zone of the rule, which is UTC where it has none
+                ruleTimeZones().dateTimeSettingsOf(analytic, effectiveExecutionTime.toEpochMilli()),
                 false);
         final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);
         final SearchRequest mappedRequest = searchRequestFactory.create(query, sampleRequest, expressionContext);
 
+        // The query may set a zone of its own, which what is made of its results is in too.
         return new MappedRequestBundle(
                 mappedRequest,
                 sampleRequest,
-                expressionContext);
+                expressionContext.copy().dateTimeSettings(mappedRequest.getDateTimeSettings()).build());
     }
 
     public List<String> extractColumnNames(final AnalyticRuleDoc analytic) {
@@ -615,7 +642,7 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
         }
         final int index = windowKeyIndex;
         return item -> {
-            final Long windowKey = NullSafe.get(item.getValue(index), Val::toLong);
+            final Long windowKey = NullSafe.get(item.getValue(index), Millis::cutOff);
             return windowKey != null && wholeWindowFilter.isJudged(windowKey);
         };
     }
@@ -671,9 +698,14 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
         return raised;
     }
 
-    private record MappedRequestBundle(SearchRequest mappedRequest,
-                                       SearchRequest sampleRequest,
-                                       ExpressionContext expressionContext) {
+    /// The compiled query of a rule for a run.
+    ///
+    /// @param mappedRequest     The request that the query was compiled into.
+    /// @param sampleRequest     The request that it was compiled from.
+    /// @param expressionContext The context that what is made of its results is compiled in.
+    record MappedRequestBundle(SearchRequest mappedRequest,
+                               SearchRequest sampleRequest,
+                               ExpressionContext expressionContext) {
 
     }
 }

@@ -16,10 +16,6 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.language.functions.ref.StoredValues;
-
-import java.util.function.Supplier;
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Dashboard.NAME,
@@ -32,7 +28,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "text",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "The text that the hyperlink will display."),
                                 @FunctionArg(
                                         name = "uuid",
@@ -42,7 +38,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "text",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "The text that the hyperlink will display."),
                                 @FunctionArg(
                                         name = "uuid",
@@ -50,7 +46,7 @@ import java.util.function.Supplier;
                                         description = "The UUID for the dashboard to link to."),
                                 @FunctionArg(
                                         name = "params",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "A String of space separated parameters to pass into the " +
                                                       "dashboard, e.g. 'userId=user1 building=hq'"),
                         }),
@@ -58,7 +54,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "text",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "The text that the hyperlink will display."),
                                 @FunctionArg(
                                         name = "uuid",
@@ -66,7 +62,7 @@ import java.util.function.Supplier;
                                         description = "The UUID for the dashboard to link to."),
                                 @FunctionArg(
                                         name = "params",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "A String of space separated parameters to pass into the " +
                                                       "dashboard, e.g. 'userId=user1 building=hq'"),
                                 @FunctionArg(
@@ -79,7 +75,7 @@ import java.util.function.Supplier;
                         args = {
                                 @FunctionArg(
                                         name = "text",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "The text that the hyperlink will display."),
                                 @FunctionArg(
                                         name = "uuid",
@@ -87,7 +83,7 @@ import java.util.function.Supplier;
                                         description = "The UUID for the dashboard to link to."),
                                 @FunctionArg(
                                         name = "params",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "A String of space separated parameters to pass into the " +
                                                       "dashboard, e.g. 'userId=user1 building=hq'"),
                                 @FunctionArg(
@@ -97,7 +93,7 @@ import java.util.function.Supplier;
                                                       "('self' or 'tab')"),
                                 @FunctionArg(
                                         name = "title",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         description = "A custom title for the dashboard.")
                         })})
 class Dashboard extends AbstractLink {
@@ -120,24 +116,14 @@ class Dashboard extends AbstractLink {
         }
 
         @Override
-        public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+        Val link(final Val[] values) {
 
-            final Val text = childGenerators.length > 0
-                    ? childGenerators[0].eval(storedValues, childDataSupplier)
-                    : ValNull.INSTANCE;
-            final Val uuid = childGenerators.length > 1
-                    ? childGenerators[1].eval(storedValues, childDataSupplier)
-                    : ValNull.INSTANCE;
-            final Val params = childGenerators.length > 2
-                    ? childGenerators[2].eval(storedValues, childDataSupplier)
-                    : ValNull.INSTANCE;
-            final Val target = childGenerators.length > 3
-                    ? childGenerators[3].eval(storedValues, childDataSupplier)
-                    : ValNull.INSTANCE;
-            final Val title = childGenerators.length > 4
-                    ? childGenerators[4].eval(storedValues, childDataSupplier)
-                    : ValNull.INSTANCE;
-            return childGenerators.length > 1
+            final Val text = part(values, 0);
+            final Val uuid = part(values, 1);
+            final Val params = part(values, 2);
+            final Val target = part(values, 3);
+            final Val title = part(values, 4);
+            return values.length > 1
                     ? makeDashboardLink(text, uuid, params, target, title)
                     : ValNull.INSTANCE;
         }

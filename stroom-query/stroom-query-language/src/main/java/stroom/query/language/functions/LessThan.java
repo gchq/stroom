@@ -16,16 +16,20 @@
 
 package stroom.query.language.functions;
 
+import java.time.ZoneId;
+import java.util.function.Supplier;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = LessThan.NAME,
         aliases = {LessThan.ALIAS, LessThan.SHORT_ALIAS},
         commonCategory = FunctionCategory.LOGIC,
         commonReturnType = ValBoolean.class,
-        commonReturnDescription = "True if arg1 is less than than arg2.",
+        commonReturnDescription = "True if arg1 is less than arg2.",
         signatures = @FunctionSignature(
-                description = "Tests if arg1 is less than than arg2. It will attempt to convert the type of the " +
-                        "second parameter to that of the first. Can be expressed as '${field1}>${field2}.",
+                description = "Tests if arg1 is less than arg2. Text is in the order of its characters, so '10' " +
+                        "< '9'. Values of different kinds, as text and a number, are not compared: cast one, as " +
+                        "in toLong(x). It is null if either is null. Can be expressed as 'a < b'.",
                 args = {
                         @FunctionArg(
                                 name = "arg1",
@@ -40,33 +44,14 @@ class LessThan extends AbstractEqualityFunction {
     static final String NAME = "<";
     static final String ALIAS = "lessThan";
     static final String SHORT_ALIAS = "lt";
-    private static final LessThanEvaluator EVALUATOR = new LessThanEvaluator();
 
-    public LessThan(final String name) {
-        super(name, NAME);
+    public LessThan(final ExpressionContext expressionContext, final String name) {
+        super(expressionContext, name, NAME);
     }
 
+    // The first is the lesser.
     @Override
-    Evaluator createEvaluator() {
-        return EVALUATOR;
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private static class LessThanEvaluator extends Evaluator {
-
-        @Override
-        protected Val evaluate(final Val a, final Val b) {
-            if (a.type().isNull() || b.type().isNull()) {
-                return ValBoolean.FALSE;
-            }
-
-            final int compareResult = ValComparators.GENERIC_CASE_SENSITIVE_COMPARATOR.compare(a, b);
-            return compareResult < 0
-                    ? ValBoolean.TRUE
-                    : ValBoolean.FALSE;
-        }
+    boolean test(final Val a, final Val b, final Supplier<ZoneId> zone) {
+        return Compare.order(a, b, zone) < 0;
     }
 }

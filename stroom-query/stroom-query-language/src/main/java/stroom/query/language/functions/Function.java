@@ -49,6 +49,14 @@ public interface Function extends Param {
      */
     Generator createGenerator();
 
+    /// Gives the type that the function is known to give when the expression is compiled, from its definition or the
+    /// types of its arguments.
+    ///
+    /// @return The type, or `null` for `any`, a type that isn't known until the query runs.
+    default Type staticType() {
+        return null;
+    }
+
     /**
      * Is this function operating as an aggregate, i.e. will it combine multiple
      * cell values when grouping is applied. Examples of aggregate functions are

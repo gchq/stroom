@@ -23,6 +23,7 @@ import stroom.meta.api.AttributeMap.Builder;
 import stroom.meta.api.AttributeMapper;
 import stroom.meta.api.StandardHeaderArguments;
 import stroom.proxy.StroomStatusCode;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -31,6 +32,7 @@ import stroom.query.api.ExpressionUtil;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.ExpressionPredicateFactoryFactory;
 import stroom.receive.common.ReceiveDataRuleSetService.BundledRules;
+import stroom.receive.rules.shared.HashedReceiveDataRules;
 import stroom.receive.rules.shared.ReceiptCheckMode;
 import stroom.receive.rules.shared.ReceiveAction;
 import stroom.receive.rules.shared.ReceiveDataRule;
@@ -518,6 +520,61 @@ class TestDataReceiptPolicyAttributeMapFilterFactoryImpl {
         assertThat(factory.create().filter(
                 createAttrMap(FEED_2, SYSTEM_2, ENVIRONMENT_1, 50, null)))
                 .isTrue();
+    }
+
+    // A proxy of this version works out the typed form of the rules: a typed term of a hashed field, compared with
+    // the hash of the attribute, and a condition item, in clear.
+    @Test
+    void typedTermOfAHashedFieldAndConditionItemAreWorkedOut() {
+        final DataReceiptPolicyAttributeMapFilterFactoryImpl factory =
+                new DataReceiptPolicyAttributeMapFilterFactoryImpl(
+                        mockReceiveDataRuleSetService,
+                        new ExpressionPredicateFactoryFactory(),
+                        () -> mockReceiveDataConfig,
+                        () -> mockReceiveActionMetricsRecorder);
+        final ReceiveDataRules receiveDataRules = ReceiveDataRules.builder()
+                .uuid(UUID.randomUUID().toString())
+                .addRule(ReceiveDataRule.builder()
+                        .withRuleNumber(1)
+                        .withAction(ReceiveAction.DROP)
+                        .withEnabled(true)
+                        .withExpression(ExpressionOperator.builder()
+                                .op(Op.OR)
+                                .addTerm(ExpressionTerm.builder()
+                                        .field(HashedReceiveDataRules.markFieldAsHashed(StandardHeaderArguments.FEED))
+                                        .condition(Condition.EQUALS)
+                                        .literal("'hash-" + FEED_1 + "'")
+                                        .build())
+                                .addItem(ExpressionCondition.builder()
+                                        .expression("lowerCase(Feed) = 'feed_2'")
+                                        .fields(List.of(StandardHeaderArguments.FEED))
+                                        .build())
+                                .build())
+                        .build())
+                .addRule(ReceiveDataRule.builder()
+                        .withRuleNumber(2)
+                        .withAction(ReceiveAction.RECEIVE)
+                        .withEnabled(true)
+                        .withExpression(ExpressionOperator.builder().build())
+                        .build())
+                .addField(FIELD_FEED)
+                .build();
+        // Hashes the feed as a proxy does, beside its value in clear.
+        final AttributeMapper hasher = attributeMap -> {
+            final AttributeMap hashed = new AttributeMap(attributeMap);
+            hashed.put(HashedReceiveDataRules.markFieldAsHashed(StandardHeaderArguments.FEED),
+                    "hash-" + attributeMap.get(StandardHeaderArguments.FEED));
+            return hashed;
+        };
+        Mockito.when(mockReceiveDataRuleSetService.getBundledRules())
+                .thenReturn(new BundledRules(
+                        receiveDataRules,
+                        new WordListProviderFactory().create(Map.of()),
+                        hasher));
+
+        assertThat(factory.create().filter(createAttrMap(FEED_1, SYSTEM_1, ENVIRONMENT_1))).isFalse();
+        assertThat(factory.create().filter(createAttrMap(FEED_2, SYSTEM_1, ENVIRONMENT_1))).isFalse();
+        assertThat(factory.create().filter(createAttrMap(FEED_3, SYSTEM_1, ENVIRONMENT_1))).isTrue();
     }
 
     private void setReceiptCheckModeInMockConfig() {

@@ -731,7 +731,7 @@ class TestDocDependencyDao {
         Assertions.assertThat(page.getValues()).isEmpty();
         Assertions.assertThat(page.getFilterError()).isNotNull();
         Assertions.assertThat(page.getFilterError().getText())
-                .contains("does not support")
+                .contains("can't be matched by")
                 .contains("word boundary");
         // Positional, so the offending token can be underlined rather than described.
         Assertions.assertThat(page.getFilterError().getFrom()).isNotNull();

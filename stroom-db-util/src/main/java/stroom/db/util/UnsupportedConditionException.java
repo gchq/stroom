@@ -29,7 +29,7 @@ import stroom.query.api.datasource.QueryField;
  * from "no matches".
  * <p>
  * Quick filter input is checked earlier and more precisely by
- * {@code SimpleStringExpressionParser}, which can report the offending token's position. This is
+ * {@code FilterReader}, which can report the offending token's position. This is
  * the backstop for expression trees built elsewhere - the dashboard term editor, saved rules,
  * processor filters - where there is no source text to point at.
  */

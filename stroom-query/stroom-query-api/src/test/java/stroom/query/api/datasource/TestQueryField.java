@@ -45,6 +45,42 @@ class TestQueryField {
     }
 
     @Test
+    void newTypesHaveFactories() {
+        assertThat(QueryField.createDuration("d").getFldType()).isEqualTo(FieldType.DURATION);
+        assertThat(QueryField.createDuration("d").getConditionSet()).isEqualTo(ConditionSet.DEFAULT_NUMERIC);
+        assertThat(QueryField.createDecimal("d").getFldType()).isEqualTo(FieldType.DECIMAL);
+        assertThat(QueryField.createDecimal("d").getConditionSet()).isEqualTo(ConditionSet.DEFAULT_NUMERIC);
+        assertThat(QueryField.createDay("d").getFldType()).isEqualTo(FieldType.DAY);
+        assertThat(QueryField.createDay("d").getConditionSet()).isEqualTo(ConditionSet.DEFAULT_DATE);
+        assertThat(QueryField.createDay("d", false).queryable()).isFalse();
+        assertThat(QueryField.createDuration("d").queryable()).isTrue();
+    }
+
+    // A duration, decimal or day is compared as a number or a date is, in Stroom and in Solr and Elasticsearch.
+    @Test
+    void newTypesHaveConditions() {
+        assertThat(ConditionSet.getDefault(FieldType.DURATION)).isEqualTo(ConditionSet.DEFAULT_NUMERIC);
+        assertThat(ConditionSet.getDefault(FieldType.DECIMAL)).isEqualTo(ConditionSet.DEFAULT_NUMERIC);
+        assertThat(ConditionSet.getDefault(FieldType.DAY)).isEqualTo(ConditionSet.DEFAULT_DATE);
+        assertThat(ConditionSet.getSolr(FieldType.DURATION)).isEqualTo(ConditionSet.SOLR_NUMERIC);
+        assertThat(ConditionSet.getSolr(FieldType.DECIMAL)).isEqualTo(ConditionSet.SOLR_NUMERIC);
+        assertThat(ConditionSet.getSolr(FieldType.DAY)).isEqualTo(ConditionSet.SOLR_DATE);
+        assertThat(ConditionSet.getUiDefaultConditions(FieldType.DURATION)).isEqualTo(ConditionSet.UI_NUMERIC);
+        assertThat(ConditionSet.getUiDefaultConditions(FieldType.DECIMAL)).isEqualTo(ConditionSet.UI_NUMERIC);
+        assertThat(ConditionSet.getUiDefaultConditions(FieldType.DAY)).isEqualTo(ConditionSet.UI_DATE);
+    }
+
+    // A field saved with a type's old name reads as the type.
+    @Test
+    void legacyTypeNamesAreRead() {
+        for (final String json : new String[]{"Duration", "Decimal", "Day"}) {
+            final QueryField field = JsonUtil.readValue(
+                    "{\"type\":\"" + json + "\",\"name\":\"f\"}", QueryField.class);
+            assertThat(field.getFldType().getTypeName()).isEqualTo(json);
+        }
+    }
+
+    @Test
     void testSerialisation_noQueryOptionSet() {
         final QueryField field = QueryField.createKeyword("user.name");
 

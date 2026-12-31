@@ -150,6 +150,13 @@ public class FloorMapClusterDialog extends Component {
         populate(groupFilterGroup, groupFilter, options);
     }
 
+    /// Shows the mistake in the search, as the server found it, or that there is none.
+    ///
+    /// @param searchError The mistake, or null for none.
+    public void setSearchError(final String searchError) {
+        quickFilter.setFilterError(searchError);
+    }
+
     /// @return The current search text; never `null`.
     public String getSearchText() {
         return quickFilter.getText();

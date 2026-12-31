@@ -65,7 +65,9 @@ import stroom.query.common.v2.TableResultCreator;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
-import stroom.query.language.token.Tokeniser;
+import stroom.query.language.functions.ref.CompileHints;
+import stroom.query.language.token.QueryHelpTokens;
+import stroom.query.language.types.ZoneReader;
 import stroom.query.shared.DownloadQueryResultsRequest;
 import stroom.query.shared.QueryColumnValuesRequest;
 import stroom.query.shared.QueryContext;
@@ -105,7 +107,6 @@ import java.nio.file.Path;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -238,7 +239,7 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
                     throw new EntityServiceException("No query is active");
                 }
 
-                final DateTimeSettings dateTimeSettings = searchRequest.getQueryContext().getDateTimeSettings();
+                final DateTimeSettings dateTimeSettings = resultDateTimeSettings(searchRequest, mappedRequest);
                 final List<ResultRequest> resultRequests = mappedRequest
                         .getResultRequests()
                         .stream()
@@ -334,8 +335,7 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
                 throw new EntityServiceException("No query is active");
             }
 
-            final QueryContext queryContext = searchRequest.getQueryContext();
-            final DateTimeSettings dateTimeSettings = queryContext.getDateTimeSettings();
+            final DateTimeSettings dateTimeSettings = resultDateTimeSettings(searchRequest, mappedRequest);
             final List<ResultRequest> resultRequests = mappedRequest
                     .getResultRequests()
                     .stream()
@@ -366,6 +366,22 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
             LOGGER.debug(e::getMessage, e);
             throw e;
         }
+    }
+
+    /// Gets the settings that the results of a query are written with, as in a download and in the list of a
+    /// column's values. They are those of the compiled request, which hold the zone of the query's timezone clause
+    /// where it has one, so that what is written agrees with the table of the same search.
+    ///
+    /// @param searchRequest The request as it was sent, with the settings of the user.
+    /// @param mappedRequest The request that the query was compiled into.
+    /// @return The settings of the compiled request, or those that were sent if it has none, which may be null.
+    static DateTimeSettings resultDateTimeSettings(final QuerySearchRequest searchRequest,
+                                                   final SearchRequest mappedRequest) {
+        final DateTimeSettings mapped = NullSafe.get(mappedRequest, SearchRequest::getDateTimeSettings);
+        if (mapped != null) {
+            return mapped;
+        }
+        return NullSafe.get(searchRequest, QuerySearchRequest::getQueryContext, QueryContext::getDateTimeSettings);
     }
 
     private String getResultsFilename(final DownloadQueryResultsRequest request) {
@@ -458,6 +474,11 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
 //    }
 
     private SearchRequest mapRequest(final QuerySearchRequest searchRequest) {
+        return mapRequest(searchRequest, new CompileHints());
+    }
+
+    // Compiles the query of a request, and gives the hints of compiling it to the given hints.
+    private SearchRequest mapRequest(final QuerySearchRequest searchRequest, final CompileHints hints) {
         final QueryKey queryKey = searchRequest.getQueryKey();
         final String query = searchRequest.getQuery();
         final QueryContext queryContext = searchRequest.getQueryContext();
@@ -483,7 +504,10 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
                 dateTimeSettings,
                 searchRequest.isIncremental(),
                 searchRequest.getTimeout());
-        final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);
+        final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest)
+                .copy()
+                .hints(hints)
+                .build();
         SearchRequest mappedRequest = searchRequestFactory.create(query, sampleRequest, expressionContext);
 
         // Mutate expression with selection expression.
@@ -533,6 +557,46 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
         return mappedRequest;
     }
 
+    /// Adds the hints that were given when a query was compiled to the messages of its search, as warnings. A hint
+    /// that the search already has among its messages, as one of an expression that the search compiled again, is
+    /// not added twice.
+    ///
+    /// @param response The response of the search, or null if there is none.
+    /// @param hints    The hints, in the order that they were given.
+    /// @return The response with the hints among its messages, which is the response itself if there is no hint to
+    ///         add.
+    static DashboardSearchResponse withHints(final DashboardSearchResponse response, final List<String> hints) {
+        if (response == null || hints.isEmpty()) {
+            return response;
+        }
+        final List<ErrorMessage> messages = new ArrayList<>(response.getErrorMessages());
+        final Set<String> warnings = messages.stream()
+                .filter(message -> Severity.WARNING.equals(message.getSeverity()))
+                .map(ErrorMessage::getMessage)
+                .collect(Collectors.toSet());
+        boolean added = false;
+        for (final String hint : hints) {
+            if (warnings.add(hint)) {
+                messages.add(new ErrorMessage(Severity.WARNING, hint));
+                added = true;
+            }
+        }
+        if (!added) {
+            return response;
+        }
+        return new DashboardSearchResponse(
+                response.getNode(),
+                response.getQueryKey(),
+                response.getHighlights(),
+                response.getErrors().isEmpty()
+                        ? null
+                        : response.getErrors(),
+                response.getTokenError(),
+                response.isComplete(),
+                response.getResults(),
+                messages);
+    }
+
     private DashboardSearchResponse processRequest(final QuerySearchRequest searchRequest) {
         LOGGER.trace(() -> "processRequest() " + searchRequest);
         DashboardSearchResponse result = null;
@@ -544,12 +608,16 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
 
         if (query != null) {
             try {
-                mappedRequest = mapRequest(searchRequest);
+                // The hints of compiling the query, which the search doesn't see, as it is given what is compiled.
+                final CompileHints hints = new CompileHints();
+                mappedRequest = mapRequest(searchRequest, hints);
                 LOGGER.debug("searchRequest:\n{}\nmappedRequest:\n{}", searchRequest, mappedRequest);
 
                 // Perform the search or update results.
                 final SearchResponse searchResponse = searchResponseCreatorManager.search(mappedRequest);
-                result = new SearchResponseMapper().mapResponse(nodeInfo.getThisNodeName(), searchResponse);
+                result = withHints(
+                        new SearchResponseMapper().mapResponse(nodeInfo.getThisNodeName(), searchResponse),
+                        hints.list());
 
                 if (queryKey == null) {
                     // If the query doesn't have a key then this is new.
@@ -638,9 +706,13 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
 
     @Override
     public List<String> fetchTimeZones() {
-        final List<String> ids = new ArrayList<>(ZoneId.getAvailableZoneIds());
-        ids.sort(Comparator.naturalOrder());
-        return ids;
+        // A zone is picked by the name of a place, spelled as an author writes it. Short names such as EST and CET
+        // mean different things to different people, so are not offered, and nor are the Etc ids.
+        return ZoneId.getAvailableZoneIds()
+                .stream()
+                .filter(id -> id.indexOf('/') > 0 && ZoneReader.isWritten(id))
+                .sorted()
+                .toList();
     }
 
     @Override
@@ -721,12 +793,12 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
     ContextualQueryHelp getQueryHelpContext(final String partialQuery) {
         if (NullSafe.isBlankString(partialQuery)) {
             return EMPTY_QUERY_CONTEXT;
-        } else if (Tokeniser.endsInsideTripleQuotedString(partialQuery)) {
+        } else if (QueryHelpTokens.endsInsideText(partialQuery)) {
             return NO_QUERY_HELP;
         } else {
             final Set<QueryHelpType> types = new HashSet<>();
             final Set<String> applicableStructureItems;
-            final List<Token> tokens = Tokeniser.parse(partialQuery);
+            final List<Token> tokens = QueryHelpTokens.read(partialQuery);
             TokenType lastKeyword = null;
             // The keyword before lastKeyword, which tells whose sql clause a sql clause is.
             TokenType previousKeyword = null;

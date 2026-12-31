@@ -20,6 +20,7 @@ import stroom.alert.client.event.AlertEvent;
 import stroom.floormap.client.model.FloorMapEntityList.EntityEntry;
 import stroom.floormap.client.model.MemberCandidate;
 import stroom.floormap.shared.FloorMapGroup;
+import stroom.quickfilter.client.QuickFilterRows;
 import stroom.widget.component.client.Controller;
 import stroom.widget.component.client.ControllerDialog;
 import stroom.widget.component.client.HasControllerNode;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /// Modal dialog for editing one [FloorMapGroup] ([FloorMapGroupEdit]) — its name, its highlight
 /// colour, and which entities belong to it — shown for one use.
@@ -49,18 +51,30 @@ import java.util.function.Function;
 /// rather than silently disappearing from the picker.
 public class FloorMapGroupEditController extends Controller {
 
+    // The fields of the members filter
+    private static final String NAME_FIELD = "name";
+    private static final String TYPE_FIELD = "type";
+    private static final String ID_FIELD = "id";
+    private static final List<String> FILTER_FIELDS = List.of(NAME_FIELD, TYPE_FIELD, ID_FIELD);
+
     private final FloorMapGroupEdit view;
+    private final QuickFilterRows quickFilterRows;
+    private List<MemberCandidate> shownCandidates = List.of();
 
     /// Made by GIN for one use, with the dialog's content.
     ///
     /// @param eventBus The application's event bus, which the dialog is shown on.
-    /// @param view     The dialog's content.
+    /// @param view            The dialog's content.
+    /// @param quickFilterRows Filters the members, as the server reads quick filters.
     @Inject
     public FloorMapGroupEditController(final EventBus eventBus,
-                                       final FloorMapGroupEdit view) {
+                                       final FloorMapGroupEdit view,
+                                       final QuickFilterRows quickFilterRows) {
         super(eventBus);
         this.view = view;
+        this.quickFilterRows = quickFilterRows;
         initWidget(view);
+        view.setOnFilterChange(this::filterMembers);
     }
 
     /// Shows the dialog for the given group, owned by `opener` until it is closed.
@@ -82,7 +96,8 @@ public class FloorMapGroupEditController extends Controller {
 
         view.setName(group.getName());
         view.setColour(group.findColourOrDefault());
-        view.setCandidates(candidates(group, roster, nameResolver), group.getMemberIds());
+        shownCandidates = candidates(group, roster, nameResolver);
+        view.setCandidates(shownCandidates, group.getMemberIds());
 
         //noinspection unused e
         ControllerDialog.showOnce(opener, this)
@@ -109,6 +124,25 @@ public class FloorMapGroupEditController extends Controller {
                     e.hide();
                 })
                 .fire();
+    }
+
+    // Shows the members that the filter matches, by name, type or id, as the server reads it
+    private void filterMembers(final String filter) {
+        quickFilterRows.filter(this,
+                filter,
+                FILTER_FIELDS,
+                FILTER_FIELDS,
+                shownCandidates,
+                candidate -> QuickFilterRows.fields(
+                        NAME_FIELD, candidate.getName(),
+                        TYPE_FIELD, candidate.getType(),
+                        ID_FIELD, candidate.getId()),
+                (matches, error) -> {
+                    view.setFilterError(error);
+                    view.showMembers(matches.stream()
+                            .map(MemberCandidate::getId)
+                            .collect(Collectors.toSet()));
+                });
     }
 
     /// The candidate list the picker shows: every roster entity, plus any current

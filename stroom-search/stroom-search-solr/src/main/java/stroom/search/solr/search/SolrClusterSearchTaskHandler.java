@@ -22,8 +22,10 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.common.v2.Coprocessors;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.SearchProgressLog;
 import stroom.query.common.v2.SearchProgressLog.SearchPhase;
+import stroom.query.common.v2.WhereCheck;
 import stroom.search.extraction.ExpressionFilter;
 import stroom.search.extraction.ExtractionDecorator;
 import stroom.search.extraction.ExtractionDecoratorFactory;
@@ -97,16 +99,25 @@ class SolrClusterSearchTaskHandler {
         SearchProgressLog.increment(queryKey, SearchPhase.CLUSTER_SEARCH_TASK_HANDLER_SEARCH);
 
         try {
-            final ExtractionDecorator extractionDecorator = extractionDecoratorFactory.create(queryKey);
-            final StoredDataQueue storedDataQueue = extractionDecorator.createStoredDataQueue(
-                    coprocessors,
-                    query);
-
-            // Search all index shards.
             final ExpressionFilter expressionFilter = ExpressionFilter.builder()
                     .addPrefixExcludeFilter(AnnotationDecorationFields.ANNOTATION_FIELD_PREFIX)
                     .build();
             final ExpressionOperator expression = expressionFilter.copy(query.getExpression());
+
+            // Stroom checks each hit for what Solr only narrows, or leaves to the check: against every value of each
+            // field as Solr gives it, if Solr stores them all, or else as the row is extracted.
+            final IndexSearchPlan plan = solrSearchFactory.createPlan(query.getDataSource());
+            final WhereCheck check = SolrSearchTaskHandler.createCheck(plan, expression, coprocessors)
+                    .orElse(null);
+            final boolean checkedAtSource = check == null || check.getFields().stream().allMatch(plan::isStored);
+            final ExtractionDecorator extractionDecorator = extractionDecoratorFactory.create(queryKey);
+            final StoredDataQueue storedDataQueue = extractionDecorator.createStoredDataQueue(
+                    coprocessors,
+                    query,
+                    expression,
+                    checkedAtSource
+                            ? null
+                            : plan);
             final CompletableFuture<Void> indexShardSearchFuture = solrSearchFactory.search(
                     queryKey,
                     query,
@@ -116,7 +127,11 @@ class SolrClusterSearchTaskHandler {
                     taskContext,
                     hitCount,
                     storedDataQueue,
-                    coprocessors.getErrorConsumer());
+                    coprocessors.getErrorConsumer(),
+                    checkedAtSource
+                            ? check
+                            : null,
+                    coprocessors.getLeftOut());
 
             // Start mapping streams.
             final CompletableFuture<Void> streamMappingFuture = extractionDecorator

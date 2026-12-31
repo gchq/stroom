@@ -17,11 +17,11 @@
 package stroom.query.language.functions;
 
 import stroom.query.api.HoppingWindow;
+import stroom.query.language.token.TimeLiteral;
 import stroom.util.shared.time.SimpleDuration;
 import stroom.util.shared.time.TimeUnit;
 import stroom.util.time.SimpleDurationUtil;
 
-import java.text.ParseException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -30,7 +30,7 @@ import java.time.zone.ZoneOffsetTransition;
 import java.util.Objects;
 import java.util.function.LongConsumer;
 
-/// The time windows of a StroomQL `window` clause, as in `window EventTime by 1d advance 1h offset 6h`.
+/// The time windows of a StroomQL `window` clause, as in `window EventTime by P1D advance 1h offset 6h`.
 ///
 /// A window has a size, and a new window starts every slide. With no slide given the slide is the
 /// size, so the windows are tumbling and each time is in one window. With a smaller slide the windows
@@ -50,7 +50,7 @@ import java.util.function.LongConsumer;
 /// * Months and years follow the calendar of the time zone, starting on the first of a month. They
 ///   are whole multiples of the slide from January 1970.
 ///
-/// The offset moves every window start, later or earlier, so `by 1d offset 6h` runs from 06:00 to
+/// The offset moves every window start, later or earlier, so `by P1D offset 6h` runs from 06:00 to
 /// 06:00.
 ///
 /// A window is identified by a key, which is a number that only this class gives a meaning to. Keys
@@ -155,16 +155,15 @@ public final class TimeWindows {
 
     private static SimpleDuration parseDuration(final String string, final String name) {
         try {
-            return SimpleDurationUtil.parse(string);
-        } catch (final ParseException | RuntimeException e) {
-            throw new IllegalArgumentException(
-                    "The " + name + " '" + string + "' is not a duration, such as 1d", e);
+            return TimeLiteral.parseSize(string);
+        } catch (final RuntimeException e) {
+            throw new IllegalArgumentException("The " + name + " can't be used: " + e.getMessage(), e);
         }
     }
 
     /// Creates the windows of a `window` clause.
     ///
-    /// @param size          The size of each window, as in `by 1d`.
+    /// @param size          The size of each window, as in `by P1D`.
     /// @param advance       The slide between window starts, as in `advance 1h`, or `null` for
     ///                      tumbling windows.
     /// @param offset        How far to move every window start, as in `offset 6h`, or `null` for none.
@@ -203,12 +202,12 @@ public final class TimeWindows {
                                            final boolean offsetEarlier,
                                            final ZoneId zoneId) {
         if (Alignment.of(slide.getTimeUnit()) != Alignment.FIXED) {
-            throw new IllegalArgumentException("The advance of a window of " + size
-                                               + " must be in hours or a smaller unit, but is " + slide);
+            throw new IllegalArgumentException("The advance of a window of " + shown(size)
+                                               + " must be in hours or a smaller unit, but is " + shown(slide));
         }
         if (offset != null && Alignment.of(offset.getTimeUnit()) != Alignment.FIXED) {
-            throw new IllegalArgumentException("The offset of a window of " + size
-                                               + " must be in hours or a smaller unit, but is " + offset);
+            throw new IllegalArgumentException("The offset of a window of " + shown(size)
+                                               + " must be in hours or a smaller unit, but is " + shown(offset));
         }
         final long sizeMillis = toFixedMillis(size);
         final long slideMillis = toFixedMillis(slide);
@@ -230,15 +229,15 @@ public final class TimeWindows {
                                      || slideUnit == TimeUnit.DAYS
                                      || (weeks && slideUnit == TimeUnit.WEEKS);
         if (!slideAllowed) {
-            throw new IllegalArgumentException("The advance of a window of " + size + " must be in "
+            throw new IllegalArgumentException("The advance of a window of " + shown(size) + " must be in "
                                                + (weeks
                                                        ? "weeks"
                                                        : "days")
-                                               + " or a smaller unit, but is " + slide);
+                                               + " or a smaller unit, but is " + shown(slide));
         }
         if (offset != null && Alignment.of(offset.getTimeUnit()) == Alignment.MONTH) {
-            throw new IllegalArgumentException("The offset of a window of " + size
-                                               + " must be in weeks or a smaller unit, but is " + offset);
+            throw new IllegalArgumentException("The offset of a window of " + shown(size)
+                                               + " must be in weeks or a smaller unit, but is " + shown(offset));
         }
         final long sizeMillis = toFixedMillis(size);
         final long slideMillis = toFixedMillis(slide);
@@ -259,8 +258,8 @@ public final class TimeWindows {
         // A year is a whole number of months, so a year window can advance by months. Neither can
         // advance by days or less, as a month is not a whole number of them.
         if (Alignment.of(slide.getTimeUnit()) != Alignment.MONTH) {
-            throw new IllegalArgumentException("The advance of a window of " + size
-                                               + " must be in months or years, but is " + slide);
+            throw new IllegalArgumentException("The advance of a window of " + shown(size)
+                                               + " must be in months or years, but is " + shown(slide));
         }
         if (offset != null) {
             // Checks the unit is one that windows support.
@@ -274,7 +273,7 @@ public final class TimeWindows {
 
     private static void checkPositive(final SimpleDuration duration, final String name) {
         if (duration.getTime() <= 0) {
-            throw new IllegalArgumentException("The " + name + " must be more than zero, but is " + duration);
+            throw new IllegalArgumentException("The " + name + " must be more than zero, but is " + shown(duration));
         }
     }
 
@@ -284,16 +283,22 @@ public final class TimeWindows {
                                            final long slideLength) {
         if (slideLength > sizeLength) {
             throw new IllegalArgumentException("The advance of a window can't be more than its size, but "
-                                               + slide + " is more than " + size);
+                                               + shown(slide) + " is more than " + shown(size));
         }
         if (sizeLength / slideLength > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("The advance of a window is too small for its size: " + size
-                                               + " is more than " + Integer.MAX_VALUE + " times " + slide);
+            throw new IllegalArgumentException("The advance of a window is too small for its size: " + shown(size)
+                                               + " is more than " + Integer.MAX_VALUE + " times " + shown(slide));
         }
         if (sizeLength % slideLength != 0) {
             throw new IllegalArgumentException("The size of a window must be a whole multiple of its "
-                                               + "advance, but " + size + " is not a multiple of " + slide);
+                                               + "advance, but " + shown(size) + " is not a multiple of "
+                                               + shown(slide));
         }
+    }
+
+    // A size, an advance or an offset as it is written in a query, as P1D, and not as it is held, as 1d.
+    private static String shown(final SimpleDuration duration) {
+        return TimeLiteral.formatSize(duration);
     }
 
     private static long toFixedMillis(final SimpleDuration duration) {

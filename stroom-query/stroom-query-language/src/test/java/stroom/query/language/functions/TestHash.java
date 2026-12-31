@@ -16,12 +16,23 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.functions.ref.StoredValues;
+import stroom.query.language.functions.ref.ValueReferenceIndex;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -101,6 +112,48 @@ class TestHash extends AbstractFunctionTest<Hash> {
         );
     }
 
+    // Rows are hashed on many threads at once by one compiled expression, so no two may share a digest.
+    @ParameterizedTest
+    @ValueSource(strings = {"hash(${field})", "hash(${field}, 'SHA-256')", "hash(${field}, 'SHA-256', 'salt')"})
+    void rowsHashedAtOnceAreEachRight(final String input) throws Exception {
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.create("field");
+        final Expression expression = new ExpressionParser(new ParamFactory(Map.of()))
+                .parse(ExpressionContext.builder().build(), fieldIndex, input);
+        final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
+        expression.addValueReferences(valueReferenceIndex);
+        final Generator generator = expression.createGenerator();
+        final String salt = input.contains("'salt'")
+                ? "salt"
+                : "";
+
+        final ExecutorService executor = Executors.newFixedThreadPool(8);
+        try {
+            final List<Future<List<String>>> futures = new ArrayList<>();
+            for (int thread = 0; thread < 8; thread++) {
+                final int first = thread * 2_000;
+                futures.add(executor.submit(() -> {
+                    final List<String> wrong = new ArrayList<>();
+                    for (int i = first; i < first + 2_000; i++) {
+                        final String value = "value " + i;
+                        final StoredValues storedValues = valueReferenceIndex.createStoredValues();
+                        generator.set(new Val[]{ValString.create(value)}, storedValues);
+                        final String hash = generator.eval(storedValues, null).toString();
+                        if (!hash.equals(sha256(salt + value))) {
+                            wrong.add(value);
+                        }
+                    }
+                    return wrong;
+                }));
+            }
+            for (final Future<List<String>> future : futures) {
+                assertThat(future.get()).isEmpty();
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     /**
      * Just make sure digest resetting works.
      */
@@ -117,5 +170,9 @@ class TestHash extends AbstractFunctionTest<Hash> {
 
         assertThat(hex2)
                 .isEqualTo(hex1);
+    }
+
+    private static String sha256(final String text) throws NoSuchAlgorithmException {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes()));
     }
 }

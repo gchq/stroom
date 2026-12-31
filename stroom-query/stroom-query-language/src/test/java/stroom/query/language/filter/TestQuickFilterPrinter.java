@@ -23,7 +23,6 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.ConditionSet;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -105,14 +104,14 @@ class TestQuickFilterPrinter {
             Canonical.same("^\"abc def\""),
             Canonical.same("12:30"),
             Canonical.same("name:12:30"),
-            // '//' opens a comment wherever it appears, and only survives unquoted because the
-            // parser glues the comment token back onto the value. Quoted, it is not a gamble.
-            new Canonical("http://example.com", "\"http://example.com\""),
+            // There are no comments, so '//' is part of the value.
+            Canonical.same("http://example.com"),
             Canonical.same("name:x or desc:=x"),
             Canonical.same("\"and\""),
             Canonical.same("name:\"\""),
-            // Canonicalised: a sigil that is the field's default is dropped.
-            new Canonical("+abc", "abc"),
+            // '+' is no match type, so is part of the value.
+            Canonical.same("+abc"),
+            // Canonicalised: a match type that is the field's default is dropped.
             new Canonical("status:=OK", "status:OK"),
             // Canonicalised: 'and' is implicit, 'not' folds into the term, brackets only where
             // precedence needs them, and the lowercase keyword spelling.
@@ -120,12 +119,16 @@ class TestQuickFilterPrinter {
             new Canonical("not abc", "!abc"),
             new Canonical("not name:abc", "name:!abc"),
             new Canonical("abc or def ghi", "(abc or def) ghi"),
+            new Canonical("abc and def or ghi", "abc (def or ghi)"),
+            new Canonical("abc or def and ghi", "(abc or def) ghi"),
             new Canonical("abc OR def", "abc or def"),
             new Canonical("(abc)", "abc"),
             new Canonical("  abc   def  ", "abc def"),
-            // Chars-anywhere is rewritten to a regex by the parser (spec §5.2) so that is what
-            // comes back. Lossy, and correct.
-            new Canonical("~abc", "/a.*?b.*?c"));
+            // The regular expression that chars-anywhere is read as prints as chars-anywhere.
+            Canonical.same("~abc"),
+            Canonical.same("~(xml)"),
+            Canonical.same("=week()"),
+            Canonical.same("/(a|b)"));
 
     @TestFactory
     Stream<DynamicTest> textRoundTripsThroughItsCanonicalSpelling() {
@@ -191,11 +194,28 @@ class TestQuickFilterPrinter {
             new Built("value starting with '\\'", and(term(NAME, Condition.CONTAINS, "\\abc")), "\"\\\\abc\""),
             new Built("value that is a keyword", and(term(NAME, Condition.CONTAINS, "or")), "\"or\""),
             new Built("value ending in '=' before a keyword", or(term(NAME, Condition.CONTAINS, "a="),
-                    term(NAME, Condition.CONTAINS, "b")), "\"a=\" or b"),
+                    term(NAME, Condition.CONTAINS, "b")), "a= or b"),
             new Built("value with a bracket", and(term(NAME, Condition.CONTAINS, "a(b")), "\"a(b\""),
-            new Built("value with a quote", and(term(NAME, Condition.CONTAINS, "a\"b")), "\"a\\\"b\""),
-            // Only a leading backslash is an escape; one in the middle is an ordinary character.
-            new Built("value with a backslash", and(term(NAME, Condition.CONTAINS, "a\\b")), "a\\b"),
+            // A quote is only read as one at the start of a value.
+            new Built("value with a quote", and(term(NAME, Condition.CONTAINS, "a\"b")), "a\"b"),
+            new Built("value starting with a quote", and(term(NAME, Condition.CONTAINS, "\"b")), "\"\\\"b\""),
+            new Built("value with a quote and a space", and(term(NAME, Condition.CONTAINS, "a \"b")),
+                    "\"a \\\"b\""),
+            // Brackets are checked in the text as it is written, where a backslash is doubled.
+            new Built("value with a backslash before a bracket", and(term(NAME, Condition.CONTAINS, "a\\(b")),
+                    "\"a\\\\(b\""),
+            // Equals keeps a backslash before a wildcard or another backslash, as the reader does.
+            new Built("equals with an escaped wildcard", and(term(NAME, Condition.EQUALS, "a\\*b")), "=a\\*b"),
+            new Built("equals with an escaped backslash", and(term(NAME, Condition.EQUALS, "a\\\\b")),
+                    "=a\\\\b"),
+            // A regular expression with a quote and a space is in the other quote, as it is read as typed.
+            new Built("regular expression with a quote and a space",
+                    and(term(NAME, Condition.MATCHES_REGEX, "a \"b")), "/'a \"b'"),
+            // A backslash makes the next character part of the value, so is itself escaped.
+            new Built("value with a backslash", and(term(NAME, Condition.CONTAINS, "a\\b")), "a\\\\b"),
+            // A regular expression has its own escapes, and keeps them.
+            new Built("regular expression with a backslash", and(term(NAME, Condition.MATCHES_REGEX, "a\\d")),
+                    "/a\\d"),
             new Built("empty value", and(term(NAME, Condition.CONTAINS, "")), "\"\""),
             new Built("value that looks like a qualifier", and(term(NAME, Condition.CONTAINS, "status:x")),
                     "\"status:x\""),
@@ -204,15 +224,15 @@ class TestQuickFilterPrinter {
             // A value that would extend the sigil into a longer one is quoted.
             new Built("'=' then a value starting with '='", and(term(NAME, Condition.EQUALS, "=abc")), "=\"=abc\""),
             new Built("'=' then a value starting with '^'", and(term(NAME, Condition.EQUALS, "^abc")), "=\"^abc\""),
-            new Built("'/' then a value opening a comment", and(term(NAME, Condition.MATCHES_REGEX, "/tmp/.*")),
-                    "/\"/tmp/.*\""),
-            new Built("'/' then a value opening a block comment", and(term(NAME, Condition.MATCHES_REGEX, "*a")),
-                    "/\"*a\""),
+            new Built("'/' then a value starting with '/'", and(term(NAME, Condition.MATCHES_REGEX, "/tmp/.*")),
+                    "//tmp/.*"),
+            new Built("'/' then a value starting with '\\'", and(term(NAME, Condition.MATCHES_REGEX, "\\*a")),
+                    "/\\*a"),
             new Built("'>' then a value starting with '='", and(term(NAME, Condition.GREATER_THAN, "=5")), ">\"=5\""),
-            // Negation the parser cannot fold is spelled out.
-            new Built("negated quoted value", not(term(NAME, Condition.CONTAINS, "a b")), "not \"a b\""),
+            // Negation folds into a quoted term.
+            new Built("negated quoted value", not(term(NAME, Condition.CONTAINS, "a b")), "!\"a b\""),
             new Built("negated qualified quoted value", and(not(term(UUID, Condition.CONTAINS, "a b"))),
-                    "not uuid:\"a b\""),
+                    "uuid:!\"a b\""),
             new Built("negated with a sigil and a quoted value", not(term(NAME, Condition.STARTS_WITH, "a b")),
                     "!^\"a b\""),
             // Structure.
@@ -226,12 +246,29 @@ class TestQuickFilterPrinter {
                     not(and(term(NAME, Condition.CONTAINS, "b"), term(NAME, Condition.CONTAINS, "c")))),
                     "a or not (b c)"),
             new Built("NOT under NOT", not(not(and(term(NAME, Condition.CONTAINS, "b"),
-                    term(NAME, Condition.CONTAINS, "c")))), "not ( not (b c))"),
+                    term(NAME, Condition.CONTAINS, "c")))), "not (not (b c))"),
             new Built("NOT first inside a bracket", and(term(NAME, Condition.CONTAINS, "a"),
                     or(not(and(term(NAME, Condition.CONTAINS, "b"), term(NAME, Condition.CONTAINS, "c"))),
-                            term(NAME, Condition.CONTAINS, "d"))), "a ( not (b c) or d)"),
+                            term(NAME, Condition.CONTAINS, "d"))), "a (not (b c) or d)"),
             new Built("qualified term on a non-default field", and(term(STATUS, Condition.EQUALS, "OK")),
                     "status:OK"));
+
+    // Equals reads `\\` as one backslash, so one that is alone in a value is written so, and reads back as the same
+    // match, though the tree's value has the two
+    @Test
+    void equalsWithALoneBackslashIsWrittenAsTwo() {
+        final ExpressionOperator tree = and(term(NAME, Condition.EQUALS, "a\\b"));
+        assertThat(QuickFilterPrinter.print(tree, ONE_DEFAULT)).isEqualTo("=a\\\\b");
+    }
+
+    // A regular expression that has both quotes and a space has no text that reads as it
+    @Test
+    void regularExpressionWithBothQuotesAndASpaceIsRefused() {
+        final ExpressionOperator tree = and(term(NAME, Condition.MATCHES_REGEX, "a \"b'"));
+        assertThatThrownBy(() -> QuickFilterPrinter.print(tree, ONE_DEFAULT))
+                .isInstanceOf(QuickFilterPrintException.class)
+                .hasMessageContaining("Write the space as \\s");
+    }
 
     @TestFactory
     Stream<DynamicTest> builtTreesRoundTrip() {
@@ -366,7 +403,7 @@ class TestQuickFilterPrinter {
     // --------------------------------------------------------------------------------
 
     private static ExpressionOperator parse(final FieldProvider provider, final String text) {
-        return SimpleStringExpressionParser.create(provider, text).orElseThrow();
+        return FilterReader.readQuickFilter(text, provider).orElseThrow();
     }
 
     /**

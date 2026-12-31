@@ -40,6 +40,11 @@ class Brackets extends AbstractFunction {
     }
 
     @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
+    }
+
+    @Override
     public Generator createGenerator() {
         return function.createGenerator();
     }

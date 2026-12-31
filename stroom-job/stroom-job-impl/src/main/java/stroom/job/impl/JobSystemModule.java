@@ -18,6 +18,7 @@ package stroom.job.impl;
 
 import stroom.event.logging.api.ObjectInfoProviderBinder;
 import stroom.job.api.JobManager;
+import stroom.job.api.ScheduleTimeZones;
 import stroom.job.api.ScheduledJobsBinder;
 import stroom.job.shared.Job;
 import stroom.job.shared.JobNode;
@@ -26,6 +27,7 @@ import stroom.util.RunnableWrapper;
 import stroom.util.guice.RestResourcesBinder;
 
 import com.google.inject.AbstractModule;
+import com.google.inject.multibindings.OptionalBinder;
 import jakarta.inject.Inject;
 
 public class JobSystemModule extends AbstractModule {
@@ -34,6 +36,9 @@ public class JobSystemModule extends AbstractModule {
     protected void configure() {
 
         bind(JobManager.class).to(JobManagerImpl.class);
+        // Bound by the module of documents whose schedules are read in their time zones. Without it, schedules are
+        // read in UTC.
+        OptionalBinder.newOptionalBinder(binder(), ScheduleTimeZones.class);
         bind(JobNodeTrackerCache.class).to(JobNodeTrackerCacheImpl.class);
         bind(DistributedTaskFactoryRegistry.class).to(DistributedTaskFactoryRegistryImpl.class);
 

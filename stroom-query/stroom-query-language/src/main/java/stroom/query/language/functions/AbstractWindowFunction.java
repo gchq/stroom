@@ -88,7 +88,7 @@ abstract class AbstractWindowFunction extends AbstractFunction {
         }
         if (window == null) {
             throw new ParseException("'" + name + "' can only be used in a query that has a window clause, "
-                                     + "as in 'window EventTime by 1d'", 0);
+                                     + "as in 'window EventTime by P1D'", 0);
         }
         try {
             timeWindows = TimeWindows.create(window);
@@ -225,7 +225,7 @@ abstract class AbstractWindowFunction extends AbstractFunction {
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
-            final Long windowKey = windowKeyReference.get(storedValues).toLong();
+            final Long windowKey = Millis.cutOff(windowKeyReference.get(storedValues));
             if (windowKey == null) {
                 return ValNull.INSTANCE;
             }

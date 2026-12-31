@@ -30,11 +30,12 @@ import java.util.function.Supplier;
         commonReturnDescription = "A duration formatted as an ISO 8601 string.",
         signatures = {
                 @FunctionSignature(
-                        description = "Formats the supplied duration as an ISO 8601 string",
+                        description = "Formats the supplied duration as an ISO 8601 string, e.g. 'PT49H30M'. Days " +
+                                "are shown as 24 hours.",
                         args = @FunctionArg(
                                 name = "value",
-                                argType = ValString.class,
-                                description = "The duration as an ISO 8601 string."))
+                                argType = ValDuration.class,
+                                description = "The duration. Cast text first, as in toDuration(x)."))
         })
 class FormatISODuration extends AbstractFunction {
 
@@ -57,8 +58,7 @@ class FormatISODuration extends AbstractFunction {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
         } else {
-            final String durationString = param.toString();
-            gen = new StaticValueFunction(ValDurationUtil.formatISODuration(durationString)).createGenerator();
+            gen = new StaticValueFunction(ValDurationUtil.formatISODuration((Val) param)).createGenerator();
         }
     }
 

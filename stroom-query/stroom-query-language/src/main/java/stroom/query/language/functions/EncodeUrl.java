@@ -30,7 +30,7 @@ package stroom.query.language.functions;
                         @FunctionArg(
                                 name = "value",
                                 description = "The URL or string to encode.",
-                                argType = ValString.class)
+                                argType = Val.class)
                 }))
 class EncodeUrl extends AbstractStringFunction {
 

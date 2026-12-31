@@ -24,6 +24,7 @@ import stroom.document.client.component.DocumentationTabController;
 import stroom.document.client.editor.DocumentEditor;
 import stroom.document.client.editor.LinkTabPanel;
 import stroom.security.client.component.DocumentUserPermissionsTabController;
+import stroom.util.shared.NullSafe;
 import stroom.widget.tab.client.TabData;
 import stroom.widget.tab.client.TabDataImpl;
 import stroom.widget.util.client.KeyBinding.Action;
@@ -75,6 +76,9 @@ public class ReportEditor extends DocumentEditor<ReportDoc> {
         // the tab has been opened
         this.notificationList = make(notificationListProvider);
 
+        // The query runs in the zone on the Settings tab, as it is shown there, or as the report has it if the tab
+        // has not been opened.
+        reportQueryEdit.setTimeZone(() -> NullSafe.get(write(), ReportDoc::getTimeZone));
         addOwnedTab(QUERY, reportQueryEdit, ReportQueryEditorController::read, ReportQueryEditorController::write);
         addTab(SETTINGS,
                 reportSettingsProvider::get,

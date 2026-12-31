@@ -34,6 +34,7 @@ import stroom.query.api.datasource.QueryOptionRule;
 import stroom.query.api.datasource.QueryOptionSet;
 import stroom.query.client.DateTimeSettingsFactory;
 import stroom.query.client.TimeZones;
+import stroom.query.client.component.ConditionEditorController;
 import stroom.query.client.component.ExpressionEditor;
 import stroom.query.client.component.ExpressionEditorController;
 import stroom.query.client.component.ExpressionTreeController;
@@ -90,6 +91,25 @@ final class QueryWidgets {
                         dateTimeSettingsFactory));
     }
 
+    /// Stroom's condition editor controller, with what GIN gives it; the harness answers its reads with a
+    /// [ConditionFixture].
+    ///
+    /// @param harness The harness the editor is shown in.
+    /// @return The controller.
+    static ConditionEditorController conditionEditorController(final ScreenHarness harness) {
+        return new ConditionEditorController(harness.getEventBus(), harness.getRestFactory());
+    }
+
+    /// Stroom's expression tree controller, with what GIN gives it.
+    ///
+    /// @param harness The harness the tree is shown in.
+    /// @return The controller.
+    static ExpressionTreeController treeController(final ScreenHarness harness) {
+        return new ExpressionTreeController(harness.getEventBus(),
+                () -> termEditorController(harness),
+                () -> conditionEditorController(harness));
+    }
+
     /// An expression editor over the stories' data source, its value picker's requests answered by
     /// `fieldValues`.
     ///
@@ -114,8 +134,7 @@ final class QueryWidgets {
                 .build());
         holder[0] = harness;
         harness.fn(VALUE_REQUESTS);
-        final ExpressionTreeController tree = new ExpressionTreeController(harness.getEventBus(),
-                () -> termEditorController(harness));
+        final ExpressionTreeController tree = treeController(harness);
         final ExpressionEditorController controller = new ExpressionEditorController(harness.getEventBus(), tree)
                 .attach(new ExpressionEditor());
         harness.own(controller);

@@ -38,6 +38,10 @@
                         screenReaderText="When unticked, 'Error' matches 'error'.">
             <tickbox:TickBox ui:field="caseSensitive" identity="indexFieldCaseSensitive" label="Case Sensitive"/>
         </form:FormGroup>
+        <form:FormGroup helpText="Whether a document can have more than one value of the field, as when the indexing XML gives it more than once. A search then gives all of them as a list, which expand turns into a row each. Without it a search gives only the first, and warns where a document had more. Dynamic indexing ticks it when it finds a field given more than once."
+                        screenReaderText="A search gives all the field's values as a list.">
+            <tickbox:TickBox ui:field="manyValues" identity="indexFieldManyValues" label="Many Values"/>
+        </form:FormGroup>
         <g:SimplePanel ui:field="denseVectorOptions">
             <index:DenseVectorField ui:field="denseVectorField"/>
         </g:SimplePanel>

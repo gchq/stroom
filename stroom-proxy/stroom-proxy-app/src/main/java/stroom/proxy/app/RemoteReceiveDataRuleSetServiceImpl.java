@@ -20,6 +20,7 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.meta.api.AttributeMap;
 import stroom.meta.api.AttributeMapper;
 import stroom.receive.common.ReceiveDataConfig;
+import stroom.receive.common.ReceiveDataRuleForms;
 import stroom.receive.common.ReceiveDataRuleSetService;
 import stroom.receive.common.WordListProviderFactory;
 import stroom.receive.rules.shared.HashedReceiveDataRules;
@@ -140,10 +141,16 @@ public class RemoteReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetSe
      * is the middle man in a chain of proxies with a stroom at the very end.
      */
     @Override
-    public HashedReceiveDataRules getHashedReceiveDataRules() {
-        return commonSecurityContextProvider.get().secureResult(REQUIRED_PERMISSION_SET, () ->
-                cachedRuleState.getValueAsync()
-                        .hashedReceiveDataRules());
+    public HashedReceiveDataRules getHashedReceiveDataRules(final boolean typedForm) {
+        return commonSecurityContextProvider.get().secureResult(REQUIRED_PERMISSION_SET, () -> {
+            final HashedReceiveDataRules rules = NullSafe.get(
+                    cachedRuleState.getValueAsync(),
+                    RuleState::hashedReceiveDataRules);
+            // A proxy after this one that is older reads only the old form.
+            return typedForm
+                    ? rules
+                    : ReceiveDataRuleForms.inOldForm(rules);
+        });
     }
 
     @Override

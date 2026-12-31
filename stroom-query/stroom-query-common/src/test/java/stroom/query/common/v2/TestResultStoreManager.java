@@ -17,22 +17,34 @@
 package stroom.query.common.v2;
 
 import stroom.query.api.DestroyReason;
+import stroom.query.api.ExpressionCondition;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.Param;
 import stroom.query.api.QueryKey;
+import stroom.query.api.ResultRequest;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchResponse;
 import stroom.query.api.TableResult;
+import stroom.query.api.TableSettings;
+import stroom.query.api.datasource.FieldType;
+import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.ResultStoreManager.RequestAndStore;
+import stroom.query.language.functions.ParamKeys;
 import stroom.security.mock.MockSecurityContext;
 import stroom.security.user.api.UserRefLookup;
 import stroom.task.api.ExecutorProvider;
 import stroom.task.api.SimpleTaskContextFactory;
 import stroom.util.shared.ErrorMessage;
+import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,6 +71,11 @@ class TestResultStoreManager extends AbstractJoinSearchTest {
             return store;
         });
         final SearchProviderRegistry searchProviderRegistry = dataSourceRef -> Optional.of(searchProvider);
+        // The fields of every source, with their types.
+        final DataSourceProviderRegistry registry = Mockito.mock(DataSourceProviderRegistry.class);
+        Mockito.when(registry.getFieldInfo(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.createText("UserId"),
+                QueryField.builder().fldName("Count").fldType(FieldType.LONG).build())));
         final ExecutorProvider executorProvider = Mockito.mock(ExecutorProvider.class);
         Mockito.when(executorProvider.get()).thenReturn(executor);
         resultStoreManager = new ResultStoreManager(
@@ -67,7 +84,31 @@ class TestResultStoreManager extends AbstractJoinSearchTest {
                 executorProvider,
                 searchProviderRegistry,
                 Mockito.mock(UserRefLookup.class),
-                () -> runner);
+                () -> runner,
+                new DataSourceFieldTypes(() -> registry));
+    }
+
+    // A dashboard's parameter alone in a typed term is read as the type of the term's field, as the source
+    // declares it, before the source is searched.
+    @Test
+    void parameterAloneInATypedTermIsReadAsTheTypeOfItsField() {
+        final SearchRequest request = parse("from events select UserId");
+        final SearchRequest withParams = request.copy()
+                .query(request.getQuery().copy()
+                        .expression(ExpressionOperator.builder()
+                                .addTerm(ExpressionTerm.builder().field("Count").condition(Condition.EQUALS)
+                                        .literal("${n}").build())
+                                .addTerm(ExpressionTerm.builder().field("UserId").condition(Condition.EQUALS)
+                                        .literal("${n}").build())
+                                .build())
+                        .params(List.of(new Param("n", "5")))
+                        .build())
+                .build();
+
+        resultStoreManager.getResultStore(withParams);
+
+        final ExpressionOperator searched = startedRequests.getFirst().getQuery().getExpression();
+        assertThat(searched.toString()).contains("Count = 5", "UserId = '5'");
     }
 
     @Test
@@ -225,5 +266,29 @@ class TestResultStoreManager extends AbstractJoinSearchTest {
 
         assertThat(resultStoreManager.getSearchStore(requestAndStore)).isSameAs(requestAndStore.resultStore());
         assertThat(rows(requestAndStore.resultStore(), "UserId")).hasSize(4);
+    }
+
+    @Test
+    void conditionsThatTablesTestAreGivenTheParametersOfTheSearch() {
+        final ResultRequest resultRequest = ResultRequest.builder()
+                .componentId("table")
+                .addMappings(TableSettings.builder()
+                        .valueFilter(ExpressionOperator.builder()
+                                .addItem(ExpressionCondition.builder()
+                                        .expression("concat(a, b) = currentUser()")
+                                        .fields(List.of("a", "b"))
+                                        .build())
+                                .build())
+                        .build())
+                .build();
+
+        final ResultRequest resolved = ResultStoreManager.resolveParams(resultRequest,
+                Map.of(ParamKeys.CURRENT_USER, "jo"));
+
+        assertThat(resolved.getMappings().getFirst().getValueFilter().getChildren())
+                .containsExactly(ExpressionCondition.builder()
+                        .expression("concat(a, b) = 'jo'")
+                        .fields(List.of("a", "b"))
+                        .build());
     }
 }

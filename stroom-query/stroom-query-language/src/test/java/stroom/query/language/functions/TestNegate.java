@@ -38,11 +38,11 @@ class TestNegate extends AbstractFunctionTest<Negate> {
                         ValDouble.create(-1.23)),
                 TestCase.of(
                         "long",
-                        ValDouble.create(-123),
+                        ValLong.create(-123),
                         ValLong.create(123)),
                 TestCase.of(
                         "long",
-                        ValDouble.create(123),
+                        ValLong.create(123),
                         ValLong.create(-123))
         );
     }

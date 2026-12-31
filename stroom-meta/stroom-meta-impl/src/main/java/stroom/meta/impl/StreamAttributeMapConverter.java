@@ -92,7 +92,8 @@ class StreamAttributeMapConverter {
                         case TEXT -> map.put(field.getFldName(), value);
                         case DATE -> map.put(field.getFldName(), DateUtil.parseNormalDateTimeString(value));
                         case DOC_REF -> attributeMap.put(field.getFldName(), value);
-                        case ID, LONG -> map.put(field.getFldName(), Long.valueOf(value));
+                        // A duration is held as its milliseconds.
+                        case ID, LONG, DURATION -> map.put(field.getFldName(), Long.valueOf(value));
                     }
                 } catch (final RuntimeException e) {
                     LOGGER.error("Error putting field '{}' value '{}' for meta ID {} - {}",

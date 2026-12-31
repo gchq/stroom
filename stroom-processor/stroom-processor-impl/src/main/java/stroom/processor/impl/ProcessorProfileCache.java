@@ -143,7 +143,7 @@ public class ProcessorProfileCache implements Clearable, EntityEvent.Handler {
         }
 
         // Get the configured time zone for the periods.
-        final ZoneId zoneId = UserTimeZoneUtil.getZoneId(processorProfile.getTimeZone(), null);
+        final ZoneId zoneId = UserTimeZoneUtil.getStoredZoneId(processorProfile.getTimeZone());
         final ZonedDateTime zonedDateTime = ZonedDateTime.ofInstant(now, zoneId);
 
         for (final ProfilePeriod period : periods) {

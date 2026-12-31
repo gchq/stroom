@@ -22,20 +22,25 @@ import stroom.query.api.DestroyReason;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.ExpressionUtil;
 import stroom.query.api.FindResultStoreCriteria;
 import stroom.query.api.FlatResult;
 import stroom.query.api.LifespanInfo;
 import stroom.query.api.OffsetRange;
 import stroom.query.api.Param;
+import stroom.query.api.ParamUtil;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.api.Result;
+import stroom.query.api.ResultRequest;
 import stroom.query.api.ResultStoreInfo;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchResponse;
 import stroom.query.api.TableResult;
+import stroom.query.api.TableSettings;
 import stroom.query.api.TimeRange;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.language.ConditionText;
 import stroom.query.language.functions.ParamKeys;
 import stroom.security.api.SecurityContext;
 import stroom.security.user.api.UserRefLookup;
@@ -90,6 +95,7 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
     private final ExecutorProvider executorProvider;
     private final Map<QueryKey, ResultStore> resultStoreMap;
     private final SearchProviderRegistry searchProviderRegistry;
+    private final DataSourceFieldTypes dataSourceFieldTypes;
     private final UserRefLookup userRefLookup;
     private final Provider<JoinSearchRunner> joinSearchRunnerProvider;
     // The searches with joins, by key, until destroyed: each one's placeholder store and the store that
@@ -102,7 +108,8 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
                        final ExecutorProvider executorProvider,
                        final SearchProviderRegistry searchProviderRegistry,
                        final UserRefLookup userRefLookup,
-                       final Provider<JoinSearchRunner> joinSearchRunnerProvider) {
+                       final Provider<JoinSearchRunner> joinSearchRunnerProvider,
+                       final DataSourceFieldTypes dataSourceFieldTypes) {
         this.taskContextFactory = taskContextFactory;
         this.securityContext = securityContext;
         this.executorProvider = executorProvider;
@@ -110,6 +117,7 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
         this.resultStoreMap = new ConcurrentHashMap<>();
         this.searchProviderRegistry = searchProviderRegistry;
         this.joinSearchRunnerProvider = joinSearchRunnerProvider;
+        this.dataSourceFieldTypes = dataSourceFieldTypes;
     }
 
     public void update(final QueryKey queryKey,
@@ -162,6 +170,10 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
     }
 
     public SearchResponse search(final SearchRequest searchRequest) {
+        // A condition's fields come from whoever sent it, and what reads the expression trusts them.
+        if (searchRequest.getQuery() != null) {
+            ConditionFields.check(searchRequest.getQuery().getExpression());
+        }
         RequestAndStore requestAndStore = getResultStore(searchRequest);
         if (!requestAndStore.searchRequest().incremental()) {
             requestAndStore = awaitSearchStoreForResponse(requestAndStore);
@@ -283,6 +295,9 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
 
             // Ensure we have a reference time so relative time expression work
             modifiedRequest = addReferenceTime(modifiedRequest);
+
+            // Write the parameters into the typed terms, read as the types of their fields.
+            modifiedRequest = replaceParameters(modifiedRequest);
 
             final SearchRequest finalModifiedRequest = modifiedRequest;
             final QueryKey queryKey = finalModifiedRequest.getKey();
@@ -426,6 +441,7 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
         }
         modifiedRequest = addTimeRangeExpression(searchProvider.getTimeField(dataSourceRef), modifiedRequest);
         modifiedRequest = addReferenceTime(modifiedRequest);
+        modifiedRequest = replaceParameters(modifiedRequest);
         return searchProvider.createResultStore(modifiedRequest);
     }
 
@@ -464,14 +480,50 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
             params.add(new Param(ParamKeys.CURRENT_USER_FULL_NAME, userRef.getFullName()));
         }
 
+        // A source that works out a condition for each row isn't given the parameters of the search, so they are
+        // written into each condition here, where every search starts, both those of the query and those that the
+        // tables test, as the conditions of where that run on joined rows.
+        final Map<String, String> paramMap = ParamUtil.createParamMap(params);
+        final ExpressionOperator expression = (ExpressionOperator) ConditionText.resolveParams(
+                searchRequest.getQuery().getExpression(), paramMap);
+        final List<ResultRequest> resultRequests = searchRequest.getResultRequests() == null
+                ? null
+                : searchRequest.getResultRequests()
+                        .stream()
+                        .map(resultRequest -> resolveParams(resultRequest, paramMap))
+                        .toList();
         return searchRequest
                 .copy()
                 .query(searchRequest
                         .getQuery()
                         .copy()
                         .params(params)
+                        .expression(expression)
                         .build())
+                .resultRequests(resultRequests)
                 .build();
+    }
+
+    /// Gives a result request with the parameters of a search written into the conditions that its tables test.
+    ///
+    /// @param resultRequest The result request.
+    /// @param paramMap      The parameters of the search, by name.
+    /// @return The result request with the parameters written in.
+    static ResultRequest resolveParams(final ResultRequest resultRequest,
+                                               final Map<String, String> paramMap) {
+        if (resultRequest.getMappings() == null) {
+            return resultRequest;
+        }
+        final List<TableSettings> mappings = resultRequest.getMappings()
+                .stream()
+                .map(table -> table.getValueFilter() == null
+                        ? table
+                        : table.copy()
+                                .valueFilter((ExpressionOperator) ConditionText.resolveParams(
+                                        table.getValueFilter(), paramMap))
+                                .build())
+                .toList();
+        return resultRequest.copy().mappings(mappings).build();
     }
 
     private SearchRequest addTimeRangeExpression(final Optional<QueryField> optionalPartitionTimeField,
@@ -504,6 +556,16 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
         }
 
         return result;
+    }
+
+    // The parameters of a search written into the values of its terms, each value of a typed term that is a
+    // parameter alone read as the type of its field, as the data source declares it, in the time zone of the search.
+    // This is the only place that they are written in, as a value with ${ in it, written in again, would change.
+    private SearchRequest replaceParameters(final SearchRequest searchRequest) {
+        final List<QueryField> fields = dataSourceFieldTypes.fieldsOf(searchRequest.getQuery().getDataSource());
+        return ExpressionUtil.replaceExpressionParameters(
+                searchRequest,
+                new FieldParamLiterals(fields, searchRequest.getDateTimeSettings()));
     }
 
     private SearchRequest addReferenceTime(final SearchRequest searchRequest) {

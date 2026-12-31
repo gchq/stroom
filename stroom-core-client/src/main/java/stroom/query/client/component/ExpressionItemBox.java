@@ -48,6 +48,7 @@ public class ExpressionItemBox extends Box<Item> {
     private static final String TARGET_CLASS = BLOCK + "--target";
     private static final String REFUSED_CLASS = BLOCK + "--refused";
     private static final String DETACHED_CLASS = BLOCK + "--detached";
+    private static final String INVALID_CLASS = BLOCK + "--invalid";
 
     // Holds its editor, if it has one
     private final SimplePanel background = new SimplePanel();
@@ -94,6 +95,17 @@ public class ExpressionItemBox extends Box<Item> {
         background.setWidget(editor);
         this.row = row;
         row.addClassName(ROW_CLASS);
+    }
+
+    /// Shows (or stops showing) that what was typed in the item can't be kept, as a value that isn't a number for
+    /// a field of numbers: a red border, the reason being in its name and its tooltip.
+    ///
+    /// @param invalidReason The reason, or null if it can be kept.
+    public void setInvalid(final String invalidReason) {
+        toggleClass(INVALID_CLASS, invalidReason != null);
+        if (row != null) {
+            row.setTitle(invalidReason);
+        }
     }
 
     /// Selects (or not) the item: `aria-selected`, which its looks follow, in a tree whose items

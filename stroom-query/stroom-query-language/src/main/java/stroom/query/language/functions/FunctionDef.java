@@ -71,6 +71,10 @@ public @interface FunctionDef {
     /// You must specify either this or [FunctionSignature#returnDescription()]
     String commonReturnDescription() default "";
 
+    /// Whether it is an operator that is written between its values, as in `a like b`, and can't be called as a
+    /// function, so it isn't offered as one to complete.
+    boolean operator() default false;
+
     /// All the overloaded function signatures for the method,
     /// e.g. parseDate(dateStr) & parseDate(dateStr, format).
     /// Must have at least one signature.

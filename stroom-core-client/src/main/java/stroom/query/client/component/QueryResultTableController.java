@@ -616,6 +616,10 @@ public class QueryResultTableController
 
                 // Show errors if there are any.
                 messagePanel.showMessage(tableResult.getErrorMessages());
+                // A mistake in a column's filter is shown at its box.
+                if (columnsManager.setColumnFilterErrors(tableResult.getColumnFilterErrors())) {
+                    dataGrid.redrawHeaders();
+                }
 
                 fireColumnAndDataUpdate();
 

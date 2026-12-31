@@ -410,7 +410,7 @@
       "type" : "term",
       "field" : "EventTime",
       "condition" : "LESS_THAN",
-      "value" : "now() - 3M"
+      "value" : "now() - P3M"
     } ]
   },
   "solrConnectionConfig" : {

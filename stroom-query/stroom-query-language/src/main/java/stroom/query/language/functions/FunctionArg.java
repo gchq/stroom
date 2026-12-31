@@ -33,10 +33,11 @@ public @interface FunctionArg {
     String name();
 
     /**
-     * The type of the argument. Use the {@link Val} or {@link ValNumber} or interfaces
-     * if multiple types are supported.
+     * The types that the argument can be: {@link Val} for any type, {@link ValNumber} for any number, or a list such
+     * as {@code {ValDate.class, ValDateTime.class}}. A constant of another type is refused when the expression is
+     * parsed. A whole number is {@link ValLong}, and a boolean argument also takes a number, of which 0 is false.
      */
-    Class<? extends Val> argType();
+    Class<? extends Val>[] argType();
 
     /**
      * @return True if the argument is optional. As arguments are positional rather than named

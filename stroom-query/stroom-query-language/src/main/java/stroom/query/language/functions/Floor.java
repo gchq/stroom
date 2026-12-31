@@ -16,40 +16,96 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.functions.TimeRounder.Mode;
+
+import java.math.RoundingMode;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Floor.NAME,
         commonCategory = FunctionCategory.MATHEMATICS,
         commonSubCategories = AbstractRoundingFunction.ROUND_SUB_CATEGORY,
-        commonReturnType = ValDouble.class,
+        commonReturnType = Val.class,
         commonReturnDescription = "The rounded value.",
         signatures = {
                 @FunctionSignature(
-                        description = "Rounds the supplied value down to the next whole number. e.g. ceiling(1.8) " +
+                        description = "Rounds the supplied number down to the next whole number. e.g. floor(1.8) " +
                                 "returns 1.",
                         args = @FunctionArg(
                                 name = "value",
                                 argType = ValNumber.class,
-                                description = "The number to round down to the next whole number.")),
+                                description = "The number to round.")),
                 @FunctionSignature(
-                        description = "Rounds the supplied value down to the next digit keeping the specified " +
-                                "number of decimal places. e.g. ceiling(1.22385, 3) returns 1.223",
+                        description = "Rounds the supplied number down, keeping the specified number of " +
+                                "decimal places, e.g. floor(1.22385, 3) returns 1.223, or, with a size, moves a " +
+                                "date, a datetime or a " +
+                                "duration onto a multiple of the size: the multiple at or before it, towards the " +
+                                "past for a datetime and towards minus infinity for a duration. " +
+                                AbstractRoundingFunction.TIME_HELP,
                         args = {
                                 @FunctionArg(
                                         name = "value",
-                                        argType = ValNumber.class,
-                                        description = "The number to round down."),
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
+                                        description = "The number to round, or " +
+                                                "the date, the datetime or the duration to move onto a multiple."),
                                 @FunctionArg(
-                                        name = "decimalPlaces",
-                                        argType = ValInteger.class,
-                                        description = "The maximum number of decimal places to round to.")}
-                )})
+                                        name = "decimalPlacesOrSize",
+                                        argType = {ValLong.class, ValDuration.class, ValPeriod.class},
+                                        description = "For a number, the most decimal places to keep, which is a " +
+                                                "constant. For a time, " + AbstractRoundingFunction.SIZE_HELP)}),
+                @FunctionSignature(
+                        description = "Moves a date, a datetime or a duration onto a multiple of a size that is " +
+                                "counted from an origin, or a datetime onto a multiple of a period on the " +
+                                "calendar of a time zone. The third argument is a time zone if it is text, and " +
+                                "an origin if it is a date, a datetime or a duration.",
+                        args = {
+                                @FunctionArg(
+                                        name = "value",
+                                        argType = {ValDuration.class, ValDate.class, ValDateTime.class},
+                                        description = AbstractRoundingFunction.VALUE_HELP),
+                                @FunctionArg(
+                                        name = "size",
+                                        argType = {ValDuration.class, ValPeriod.class},
+                                        description = AbstractRoundingFunction.SIZE_HELP),
+                                @FunctionArg(
+                                        name = "originOrTimezone",
+                                        argType = {ValDate.class, ValDateTime.class, ValDuration.class,
+                                                ValString.class},
+                                        description = "An origin: " + AbstractRoundingFunction.ORIGIN_HELP +
+                                                " Or a time zone: " + AbstractRoundingFunction.ZONE_HELP)}),
+                @FunctionSignature(
+                        description = "Moves a datetime onto a multiple of a period that is counted from an " +
+                                "origin on the calendar of a time zone, as in " +
+                                "floor(Time, P1W, date('2024-01-07'), 'Europe/Paris').",
+                        args = {
+                                @FunctionArg(
+                                        name = "value",
+                                        argType = ValDateTime.class,
+                                        description = AbstractRoundingFunction.VALUE_HELP),
+                                @FunctionArg(
+                                        name = "size",
+                                        argType = ValPeriod.class,
+                                        description = AbstractRoundingFunction.SIZE_HELP),
+                                @FunctionArg(
+                                        name = "origin",
+                                        argType = {ValDate.class, ValDateTime.class},
+                                        description = AbstractRoundingFunction.ORIGIN_HELP),
+                                @FunctionArg(
+                                        name = "timezone",
+                                        argType = ValString.class,
+                                        description = AbstractRoundingFunction.ZONE_HELP)})})
 class Floor extends AbstractRoundingFunction {
 
     static final String NAME = "floor";
 
-    public Floor(final String name) {
-        super(name);
+    public Floor(final ExpressionContext expressionContext, final String name) {
+        super(expressionContext, name);
+    }
+
+    @Override
+    Mode getMode() {
+        return Mode.FLOOR;
     }
 
     @Override
@@ -58,8 +114,13 @@ class Floor extends AbstractRoundingFunction {
             return new NumericFloor();
         }
 
-        final double multiplier = Math.pow(10D, decimalPlaces);
-        return new DecimalPlaceFloor(multiplier);
+        return new DecimalPlaceFloor(decimalPlaces.intValue());
+    }
+
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
     }
 
     private static class NumericFloor implements RoundCalculator {
@@ -79,10 +140,10 @@ class Floor extends AbstractRoundingFunction {
     private static class DecimalPlaceFloor implements RoundCalculator {
 
 
-        private final double multiplier;
+        private final int decimalPlaces;
 
-        DecimalPlaceFloor(final double multiplier) {
-            this.multiplier = multiplier;
+        DecimalPlaceFloor(final int decimalPlaces) {
+            this.decimalPlaces = decimalPlaces;
         }
 
         @Override
@@ -92,7 +153,9 @@ class Floor extends AbstractRoundingFunction {
                 return ValNull.INSTANCE;
             }
 
-            return ValDouble.create(Math.floor(val * multiplier) / multiplier);
+            return ValDouble.create(Double.isFinite(val)
+                    ? round(val, decimalPlaces, RoundingMode.FLOOR)
+                    : val);
         }
     }
 }

@@ -16,6 +16,7 @@
 
 package stroom.search.impl;
 
+import stroom.annotation.shared.AnnotationDecorationFields;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.index.impl.IndexFieldService;
@@ -24,7 +25,8 @@ import stroom.index.impl.LuceneIndexDocCache;
 import stroom.index.impl.LuceneProviderFactory;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.index.shared.LuceneVersionUtil;
-import stroom.query.api.ExpressionUtil;
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.Query;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.datasource.ConditionSet;
@@ -39,6 +41,8 @@ import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.common.v2.ResultStore;
 import stroom.query.common.v2.ResultStoreFactory;
 import stroom.query.common.v2.SearchProvider;
+import stroom.query.common.v2.TableCoprocessorSettings;
+import stroom.search.extraction.ExpressionFilter;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.ResultPage;
@@ -108,8 +112,11 @@ public class LuceneSearchProvider implements SearchProvider {
                             .builder()
                             .fldName(indexField.getFldName())
                             .fldType(indexField.getFldType())
-                            .conditionSet(ConditionSet.getDefault(indexField.getFldType()))
+                            .conditionSet(ConditionSet.getLucene(indexField.getFldType()))
                             .queryable(indexField.isIndexed())
+                            .manyValues(indexField.isManyValues()
+                                    ? Boolean.TRUE
+                                    : null)
                             .build())
                     .toList();
             return new ResultPage<>(queryFields, resultPage.getPageResponse());
@@ -155,9 +162,36 @@ public class LuceneSearchProvider implements SearchProvider {
         });
     }
 
+    // Refuses a search whose where has a part that Stroom must check, for which a row can't give the value of a
+    // field, as the index doesn't store it and the rows aren't extracted.
+    private void refuseUnfetchable(final Query query,
+                                   final List<CoprocessorSettings> coprocessorSettingsList,
+                                   final DateTimeSettings dateTimeSettings) {
+        final boolean extracted = !coprocessorSettingsList.isEmpty() && coprocessorSettingsList.stream()
+                .allMatch(settings -> settings instanceof final TableCoprocessorSettings table
+                                      && table.getTableSettings().extractValues()
+                                      && table.getTableSettings().getExtractionPipeline() != null);
+        final ExpressionOperator where = ExpressionFilter.builder()
+                .addPrefixExcludeFilter(AnnotationDecorationFields.ANNOTATION_FIELD_PREFIX)
+                .build()
+                .copy(query.getExpression());
+        final List<String> unfetchable = luceneProviderFactory
+                .get(LuceneVersionUtil.CURRENT_LUCENE_VERSION)
+                .createSearchPlan(query.getDataSource(), indexFieldCache)
+                .unfetchable(where, extracted, dateTimeSettings);
+        if (!unfetchable.isEmpty()) {
+            throw new SearchException("The index can only narrow the conditions on " +
+                                      String.join(", ", unfetchable.stream().map(field -> "'" + field + "'").toList()) +
+                                      ", so Stroom checks each row, but the index doesn't store their values and " +
+                                      "the rows aren't extracted. Store the fields in the index, or give it an " +
+                                      "extraction pipeline.");
+        }
+    }
+
     public ResultStore createResultStore(final SearchRequest searchRequest) {
-        // Replace expression parameters.
-        final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+        // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+        // would change if they were written in again.
+        final SearchRequest modifiedSearchRequest = searchRequest;
 
         // Get the search.
         final Query query = modifiedSearchRequest.getQuery();
@@ -180,6 +214,9 @@ public class LuceneSearchProvider implements SearchProvider {
         final List<CoprocessorSettings> coprocessorSettingsList = coprocessorsFactory
                 .createSettings(modifiedSearchRequest, index.getDefaultExtractionPipeline());
 
+        // Stroom checks each row for what the index can only narrow, so needs the values of their fields.
+        refuseUnfetchable(query, coprocessorSettingsList, modifiedSearchRequest.getDateTimeSettings());
+
         // Create a handler for search results.
         final DataStoreSettings dataStoreSettings = DataStoreSettings
                 .createBasicSearchResultStoreSettings();
@@ -188,7 +225,7 @@ public class LuceneSearchProvider implements SearchProvider {
                 modifiedSearchRequest.getDateTimeSettings(),
                 modifiedSearchRequest.getKey(),
                 coprocessorSettingsList,
-                query.getParams(),
+                query,
                 dataStoreSettings);
 
         // Create an asynchronous search task.

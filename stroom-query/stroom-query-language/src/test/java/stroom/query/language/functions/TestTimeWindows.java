@@ -16,9 +16,12 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.api.HoppingWindow;
 import stroom.util.shared.time.SimpleDuration;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -495,7 +498,7 @@ class TestTimeWindows {
                 .hasMessageContaining("1h is not a multiple of 25m");
         assertThatThrownBy(() -> windows("1d", "7h", null, UTC))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("1d is not a multiple of 7h");
+                .hasMessageContaining("P1D is not a multiple of 7h");
         assertThatThrownBy(() -> windows("1h", "2h", null, UTC))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("2h is more than 1h");
@@ -560,7 +563,7 @@ class TestTimeWindows {
                 .hasMessageContaining("offset of a window of 1h must be in hours or a smaller unit");
         assertThatThrownBy(() -> windows("1d", null, "1M", UTC))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("offset of a window of 1d must be in weeks or a smaller unit");
+                .hasMessageContaining("offset of a window of P1D must be in weeks or a smaller unit");
     }
 
     @Test
@@ -571,6 +574,90 @@ class TestTimeWindows {
         assertThatThrownBy(() -> windows("1s", "100ns", null, UTC))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("nanoseconds");
+    }
+
+    @Test
+    void hoppingWindowSizesAreRead() {
+        final TimeWindows windows = TimeWindows.create(new HoppingWindow("EventTime", "P1D", "6h", "-1h", "UTC"));
+
+        assertThat(windows.getWindowsPerTime()).isEqualTo(4);
+        assertThat(starts(windows, "2026-03-10T23:30:00Z")).containsExactlyInAnyOrder(
+                "2026-03-10T05:00:00Z",
+                "2026-03-10T11:00:00Z",
+                "2026-03-10T17:00:00Z",
+                "2026-03-10T23:00:00Z");
+    }
+
+    @Test
+    void hoppingWindowMinutesAndMonthsDiffer() {
+        assertThat(starts(TimeWindows.create(new HoppingWindow("EventTime", "1m", null, null, "UTC")),
+                "2026-03-10T10:25:30Z")).containsExactly("2026-03-10T10:25:00Z");
+        assertThat(starts(TimeWindows.create(new HoppingWindow("EventTime", "P1M", null, null, "UTC")),
+                "2026-03-10T10:25:30Z")).containsExactly("2026-03-01T00:00:00Z");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "1H,is not a period",
+            "1D,is not a period",
+            "1M,is not a period",
+            "1y,is not a period",
+            "p1d,is not a period",
+            "PT1H,is not a period",
+            "1.5h,is not a period",
+            "1h30m,has more than one unit",
+            "P1M2D,has more than one part",
+            "99999999999999999999s,too large"})
+    void badHoppingWindowDurationsGiveTheReason(final String duration, final String reason) {
+        assertThatThrownBy(() -> TimeWindows.create(new HoppingWindow("EventTime", duration, null, null, "UTC")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("The window size can't be used: ")
+                .hasMessageContaining(reason);
+        assertThatThrownBy(() -> TimeWindows.create(new HoppingWindow("EventTime", "P1D", duration, null, "UTC")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("The advance can't be used: ")
+                .hasMessageContaining(reason);
+        assertThatThrownBy(() -> TimeWindows.create(
+                new HoppingWindow("EventTime", "P1D", null, "-" + duration, "UTC")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("The offset can't be used: ")
+                .hasMessageContaining(reason);
+    }
+
+    // A duration of days or weeks is 24 hours a day, which a window can't yet count, so the period is asked for,
+    // which is days of the calendar.
+    @ParameterizedTest
+    @CsvSource({
+            "1d,Write the period P1D",
+            "7d,Write the period P7D",
+            "2w,Write the period P2W"})
+    void durationsOfDaysAndWeeksAreRefused(final String duration, final String hint) {
+        assertThatThrownBy(() -> TimeWindows.create(new HoppingWindow("EventTime", duration, null, null, "UTC")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("The window size can't be used: '" + duration + "' is a duration of")
+                .hasMessageContaining(hint);
+        assertThatThrownBy(() -> TimeWindows.create(new HoppingWindow("EventTime", "P1M", duration, null, "UTC")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("The advance can't be used: ")
+                .hasMessageContaining(hint);
+        assertThatThrownBy(() -> TimeWindows.create(new HoppingWindow("EventTime", "P1M", null, duration, "UTC")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("The offset can't be used: ")
+                .hasMessageContaining(hint);
+    }
+
+    // A period of one part is counted by its unit of the calendar.
+    @ParameterizedTest
+    @CsvSource({
+            "P1D,2026-03-10T00:00:00Z",
+            "P7D,2026-03-05T00:00:00Z",
+            "P1W,2026-03-09T00:00:00Z",
+            "P1M,2026-03-01T00:00:00Z",
+            "P1Y,2026-01-01T00:00:00Z",
+            "1h,2026-03-10T10:00:00Z"})
+    void periodsAreCountedByTheirUnit(final String size, final String start) {
+        assertThat(starts(TimeWindows.create(new HoppingWindow("EventTime", size, null, null, "UTC")),
+                "2026-03-10T10:25:30Z")).containsExactly(start);
     }
 
     private static TimeWindows windows(final String size,

@@ -35,7 +35,7 @@
       "fields" : [ {
         "id" : "table-78LF4|T0ZUD",
         "name" : "EventTime",
-        "expression" : "roundMinute(${EventTime})",
+        "expression" : "round(${EventTime}, 1m)",
         "sort" : {
           "order" : 0,
           "direction" : "ASCENDING"
@@ -121,7 +121,7 @@
       "fields" : [ {
         "id" : "table-ZYT5D|HUAK9",
         "name" : "EventTime",
-        "expression" : "roundMinute(${EventTime})",
+        "expression" : "round(${EventTime}, 1m)",
         "sort" : {
           "order" : 0,
           "direction" : "ASCENDING"
@@ -207,7 +207,7 @@
       "fields" : [ {
         "id" : "table-FB6RG|30XGJ",
         "name" : "EventTime",
-        "expression" : "roundMinute(${EventTime})",
+        "expression" : "round(${EventTime}, 1m)",
         "sort" : {
           "order" : 0,
           "direction" : "ASCENDING"
@@ -293,7 +293,7 @@
       "fields" : [ {
         "id" : "table-AV9Q2|DDRR7",
         "name" : "EventTime",
-        "expression" : "roundMinute(${EventTime})",
+        "expression" : "round(${EventTime}, 1m)",
         "sort" : {
           "order" : 0,
           "direction" : "ASCENDING"
@@ -379,7 +379,7 @@
       "fields" : [ {
         "id" : "table-9QE20|UPB7M",
         "name" : "EventTime",
-        "expression" : "roundMinute(${EventTime})",
+        "expression" : "round(${EventTime}, 1m)",
         "sort" : {
           "order" : 0,
           "direction" : "ASCENDING"
@@ -465,7 +465,7 @@
       "fields" : [ {
         "id" : "table-5UTXY|RU9KW",
         "name" : "EventTime",
-        "expression" : "roundMinute(${EventTime})",
+        "expression" : "round(${EventTime}, 1m)",
         "sort" : {
           "order" : 1,
           "direction" : "ASCENDING"

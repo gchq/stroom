@@ -51,6 +51,7 @@ import org.jooq.impl.DSL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -96,19 +97,33 @@ class AnnotationTagDaoImpl implements AnnotationTagDao, Clearable {
         expressionMapper.map(AnnotationTagFields.ID_FIELD, ANNOTATION_TAG.ID, Integer::valueOf);
         expressionMapper.map(AnnotationTagFields.UUID_FIELD, ANNOTATION_TAG.UUID, value -> value);
         expressionMapper.map(AnnotationTagFields.NAME_FIELD, ANNOTATION_TAG.NAME, value -> value);
-        expressionMapper.map(AnnotationTagFields.TYPE_ID_FIELD, ANNOTATION_TAG.TYPE_ID, value -> {
-            try {
-                return NullSafe.get(value,
-                        String::toUpperCase,
-                        AnnotationTagType::valueOf,
-                        AnnotationTagType::getPrimitiveValue);
-            } catch (final RuntimeException e) {
-                LOGGER.debug(e::getMessage, e);
-            }
-            return null;
-        });
+        expressionMapper.map(AnnotationTagFields.TYPE_ID_FIELD, ANNOTATION_TAG.TYPE_ID, AnnotationTagDaoImpl::typeId,
+                AnnotationTagDaoImpl::exactTypeId);
 
         return expressionMapper;
+    }
+
+    // The type of a name, ignoring case, or null if there is none.
+    private static Byte typeId(final String value) {
+        try {
+            return NullSafe.get(value,
+                    String::toUpperCase,
+                    AnnotationTagType::valueOf,
+                    AnnotationTagType::getPrimitiveValue);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(e::getMessage, e);
+        }
+        return null;
+    }
+
+    // The type of exactly the name a row shows, or null if there is none.
+    private static Byte exactTypeId(final String displayValue) {
+        for (final AnnotationTagType type : AnnotationTagType.values()) {
+            if (type.getDisplayValue().equals(displayValue)) {
+                return type.getPrimitiveValue();
+            }
+        }
+        return null;
     }
 
     @Override
@@ -252,7 +267,7 @@ class AnnotationTagDaoImpl implements AnnotationTagDao, Clearable {
                     AnnotationTagFields.QUICK_FILTER_FIELDS);
             condition = quickFilter == null
                     ? typeCondition
-                    : typeCondition.and(expressionMapper.apply(quickFilter));
+                    : typeCondition.and(expressionMapper.applyQuickFilter(quickFilter));
         } catch (final TokenException e) {
             // Debounced filter - match nothing and say why rather than erroring at the user
             // mid-keystroke. See ResultPage.filterError.
@@ -330,6 +345,26 @@ class AnnotationTagDaoImpl implements AnnotationTagDao, Clearable {
     public void clear() {
         JooqUtil.context(connectionProvider, context -> context.deleteFrom(ANNOTATION_TAG_LINK).execute());
         JooqUtil.context(connectionProvider, context -> context.deleteFrom(ANNOTATION_TAG).execute());
+    }
+
+    /// Finds the tags of a type of some names, which may have wildcards, each with its id.
+    ///
+    /// @param annotationTagType The type of the tags.
+    /// @param wildCardedNames   The names.
+    /// @return Each name found, with its id.
+    public List<Map.Entry<String, Integer>> findNamed(final AnnotationTagType annotationTagType,
+                                                      final List<String> wildCardedNames) {
+        if (NullSafe.isEmptyCollection(wildCardedNames)) {
+            return List.of();
+        }
+        final Condition condition = JooqUtil.createWildCardedStringsCondition(
+                ANNOTATION_TAG.NAME, wildCardedNames, true, BooleanOperator.OR);
+        return JooqUtil.contextResult(connectionProvider, context -> context
+                .select(ANNOTATION_TAG.NAME, ANNOTATION_TAG.ID)
+                .from(ANNOTATION_TAG)
+                .where(condition)
+                .and(ANNOTATION_TAG.TYPE_ID.eq(annotationTagType.getPrimitiveValue()))
+                .fetch(r -> Map.entry(r.value1(), r.value2())));
     }
 
     public List<Integer> getIds(final AnnotationTagType annotationTagType,

@@ -19,10 +19,6 @@ package stroom.query.language.functions;
 // TODO @AT Confirm behavior of annotation link in the app, i.e. can you have a link with no anno id and/or no linked
 //   event. Need to confirm which args are opt.
 
-import stroom.query.language.functions.ref.StoredValues;
-
-import java.util.function.Supplier;
-
 /**
  * See also HyperlinkOpener
  */
@@ -43,11 +39,11 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The displayed text of the annotation link.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_ANNOTATION_ID,
                                         description = "The ID of the annotation.",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         defaultValue = "${annotation:Id}")}),
                 @FunctionSignature(
                         returnDescription = "A hyperlink to open the annotation edit screen.",
@@ -59,59 +55,59 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "text",
                                         description = "The displayed text of the annotation link.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_ANNOTATION_ID,
                                         description = "The ID of the existing annotation or null() if creating " +
                                                       "a new one.",
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         defaultValue = "${annotation:Id}"),
                                 @FunctionArg(
                                         name = Annotation.ARG_STREAM_ID,
                                         description = "The ID of the stream of the linked event. Must be provided " +
                                                       "if no " + Annotation.ARG_ANNOTATION_ID + " is provided.",
                                         isOptional = true,
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         defaultValue = "${StreamId}"),
                                 @FunctionArg(
                                         name = Annotation.ARG_EVENT_ID,
                                         description = "The ID of the of the linked event. Must be provided " +
                                                       "if no " + Annotation.ARG_ANNOTATION_ID + " is provided.",
                                         isOptional = true,
-                                        argType = ValString.class,
+                                        argType = Val.class,
                                         defaultValue = "${EventId}"),
                                 @FunctionArg(
                                         name = Annotation.ARG_TITLE,
                                         description = "The title of the annotation",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_SUBJECT,
                                         description = "The subject of the annotation.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_STATUS,
                                         description = "The status of the annotation (see " +
                                                       "stroom.annotation.statusValues property for possible values.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_ASSIGNED_TO,
                                         description = "The username of the user that this annotation will be " +
                                                       "assigned to.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_COMMENT,
                                         description = "A comment for this annotation.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = Annotation.ARG_EVENT_ID_LIST,
                                         description = "A comma separated list of event ids, e.g. 1:1,1:5,2:4.",
                                         isOptional = true,
-                                        argType = ValString.class),
+                                        argType = Val.class),
                         })
         })
 class Annotation extends AbstractLink {
@@ -144,41 +140,23 @@ class Annotation extends AbstractLink {
         }
 
         @Override
-        public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+        Val link(final Val[] values) {
             final StringBuilder sb = new StringBuilder();
-            append(storedValues, sb, 1, ARG_ANNOTATION_ID);
-            append(storedValues, sb, 2, ARG_STREAM_ID);
-            append(storedValues, sb, 3, ARG_EVENT_ID);
-            append(storedValues, sb, 4, ARG_TITLE);
-            append(storedValues, sb, 5, ARG_SUBJECT);
-            append(storedValues, sb, 6, ARG_STATUS);
-            append(storedValues, sb, 7, ARG_ASSIGNED_TO);
-            append(storedValues, sb, 8, ARG_COMMENT);
-            append(storedValues, sb, 9, ARG_EVENT_ID_LIST);
+            append(values, sb, 1, ARG_ANNOTATION_ID);
+            append(values, sb, 2, ARG_STREAM_ID);
+            append(values, sb, 3, ARG_EVENT_ID);
+            append(values, sb, 4, ARG_TITLE);
+            append(values, sb, 5, ARG_SUBJECT);
+            append(values, sb, 6, ARG_STATUS);
+            append(values, sb, 7, ARG_ASSIGNED_TO);
+            append(values, sb, 8, ARG_COMMENT);
+            append(values, sb, 9, ARG_EVENT_ID_LIST);
 
             return makeLink(getEscapedString(
-                            childGenerators[0].eval(storedValues, childDataSupplier)),
+                            values[0]),
                     EncodingUtil.encodeUrl(sb.toString()),
                     "annotation");
         }
 
-        private void append(final StoredValues storedValues,
-                            final StringBuilder sb,
-                            final int index,
-                            final String key) {
-            if (index < childGenerators.length) {
-                final Val val = childGenerators[index].eval(storedValues, null);
-                if (val.type().isValue()) {
-                    if (!sb.isEmpty()) {
-                        sb.append("&");
-                    } else {
-                        sb.append("?");
-                    }
-                    sb.append(key);
-                    sb.append("=");
-                    sb.append(getEscapedString(val));
-                }
-            }
-        }
     }
 }

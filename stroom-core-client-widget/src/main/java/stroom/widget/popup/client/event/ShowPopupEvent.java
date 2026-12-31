@@ -20,6 +20,7 @@ import stroom.svg.shared.SvgImage;
 import stroom.util.shared.NullSafe;
 import stroom.widget.component.client.Controller;
 import stroom.widget.form.client.InvalidInputs;
+import stroom.widget.form.client.PendingInputs;
 import stroom.widget.form.client.RefusesInvalidInput;
 import stroom.widget.popup.client.PopupPosition;
 import stroom.widget.popup.client.PopupSize;
@@ -242,6 +243,25 @@ public class ShowPopupEvent extends GwtEvent<ShowPopupEvent.Handler> {
                     : InvalidInputs.refuse(controller.asWidget());
         }
 
+        // OK waits for input the server is still checking (PendingInputs), e.g. a condition just typed, and then
+        // goes on, unless the dialog has gone
+        private void onHideRequest(final HidePopupRequestEvent e, final HidePopupRequestEvent.Handler handler) {
+            if (e.isOk() && PendingInputs.defer(() -> {
+                if (controller.asWidget().isAttached()) {
+                    onHideRequest(e, handler);
+                } else {
+                    e.reset();
+                }
+            })) {
+                return;
+            }
+            if (e.isOk() && refuseInvalidInput()) {
+                e.reset();
+            } else {
+                handler.onHideRequest(e);
+            }
+        }
+
         public void fire() {
             // By default, we will automatically hide popups unless they have a handler that alters the behaviour.
             if (hideRequestHandler == null) {
@@ -255,13 +275,7 @@ public class ShowPopupEvent extends GwtEvent<ShowPopupEvent.Handler> {
             // OK is refused while the dialog shows a field whose input can't be kept, e.g. a date
             // box holding text that isn't a date: the field says why and takes the focus
             final HidePopupRequestEvent.Handler handler = hideRequestHandler;
-            hideRequestHandler = e -> {
-                if (e.isOk() && refuseInvalidInput()) {
-                    e.reset();
-                } else {
-                    handler.onHideRequest(e);
-                }
-            };
+            hideRequestHandler = e -> onHideRequest(e, handler);
 
             Element[] elements = null;
             if (NullSafe.hasItems(autoHidePartners)) {

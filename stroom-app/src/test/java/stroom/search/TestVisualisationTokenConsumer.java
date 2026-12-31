@@ -74,7 +74,7 @@ public class TestVisualisationTokenConsumer extends AbstractCoreIntegrationTest 
     void testVis() {
         final String queryString = """
                 from "Test index"
-                eval EventTime = roundDay(EventTime)
+                eval EventTime = round(EventTime, P1D)
                 eval count = count()
                 group by EventTime
                 select EventTime, count

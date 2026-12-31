@@ -62,7 +62,7 @@ import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactories;
 import stroom.query.common.v2.ValuesFunctionFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.UserTimeZoneUtil;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -142,7 +142,7 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
         try {
             // The zone the key's coarse time is bucketed in, so a day or hour row lines up with the
             // user's calendar rather than UTC.
-            final ZoneId zoneId = UserTimeZoneUtil.getZoneId(settings.getKeySchema().getTimeZone(), null);
+            final ZoneId zoneId = UserTimeZoneUtil.getStoredZoneId(settings.getKeySchema().getTimeZone());
 
             // The key time is always a coarse grained time with rows having multiple values.
             final TimeSerde keyTimeSerde = getKeyTimeSerde(settings.getKeySchema().getTemporalResolution(), zoneId);
@@ -359,7 +359,7 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
         for (final String field : fields) {
             final ValConverter<Metric> valConverter = switch (field) {
                 case MetricFields.KEY -> (k, v) -> ValString.create(k.getPrefix().toString());
-                case MetricFields.TIME -> (k, v) -> ValDate.create(k.getTime());
+                case MetricFields.TIME -> (k, v) -> ValDateTime.ofStored(k.getTime());
                 case MetricFields.RESOLUTION -> (k, v) -> ValString.create(temporalResolution.getDisplayValue());
                 case MetricFields.VALUE -> (k, v) -> ValLong.create(v.value());
                 case MetricFields.MIN -> (k, v) -> ValLong.create(v.min());

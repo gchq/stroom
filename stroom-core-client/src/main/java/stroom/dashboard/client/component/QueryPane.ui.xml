@@ -10,6 +10,7 @@
             <b:Toolbar name="Expression actions" addStyleNames="dock-max">
                 <b:ToolbarButton ui:field="addTerm" svg="ADD" title="Add Term"/>
                 <b:ToolbarButton ui:field="addOperator" svg="OPERATOR" title="Add Operator"/>
+                <b:ToolbarButton ui:field="addCondition" svg="FUNCTION" title="Add Condition"/>
                 <b:ToolbarButton ui:field="copy" svg="COPY" title="Duplicate Selected Expression Item" label="Duplicate"
                                  enabled="false"/>
                 <b:ToolbarButton ui:field="disableItem" svg="DISABLE" title="Disable Selected Expression Item" label="Disable"

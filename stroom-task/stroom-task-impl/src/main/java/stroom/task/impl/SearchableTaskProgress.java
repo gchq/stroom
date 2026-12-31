@@ -29,7 +29,7 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.FieldInfoResultPageFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
@@ -173,7 +173,7 @@ class SearchableTaskProgress implements Searchable {
                                     } else if (o instanceof Long) {
                                         final long aLong = (long) o;
                                         if (TaskManagerFields.FIELD_SUBMIT_TIME.equals(fieldName)) {
-                                            val = ValDate.create(aLong);
+                                            val = ValDateTime.create(aLong);
                                         } else if (TaskManagerFields.FIELD_AGE.equals(fieldName)) {
                                             val = ValDuration.create(aLong);
                                         } else {

@@ -16,7 +16,6 @@
 
 package stroom.search.solr.client.component;
 
-import stroom.index.shared.LuceneFieldTypes;
 import stroom.query.api.datasource.FieldType;
 import stroom.widget.component.client.Component;
 import stroom.widget.form.client.TextBox;
@@ -35,6 +34,18 @@ import java.util.List;
 public class SolrIndexFieldEditor extends Component {
 
     private static final Binder BINDER = GWT.create(Binder.class);
+    // Solr's editor doesn't offer the newer field types: see "Not covered by data sources" in
+    // stroom-query-language/docs/types-and-comparisons.md.
+    private static final List<FieldType> FIELD_TYPES = List.of(
+            FieldType.ID,
+            FieldType.BOOLEAN,
+            FieldType.INTEGER,
+            FieldType.LONG,
+            FieldType.FLOAT,
+            FieldType.DOUBLE,
+            FieldType.DATE,
+            FieldType.TEXT,
+            FieldType.DENSE_VECTOR);
 
     @UiField
     SelectionBox<FieldType> type;
@@ -79,7 +90,7 @@ public class SolrIndexFieldEditor extends Component {
     public SolrIndexFieldEditor() {
         initWidget(BINDER.createAndBindUi(this));
 
-        type.addItems(LuceneFieldTypes.FIELD_TYPES);
+        type.addItems(FIELD_TYPES);
     }
 
     /// Puts the focus on the type.

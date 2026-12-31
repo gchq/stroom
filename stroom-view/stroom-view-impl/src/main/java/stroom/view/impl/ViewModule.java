@@ -19,6 +19,7 @@ package stroom.view.impl;
 import stroom.docstore.api.DocumentStoreBinder;
 import stroom.event.logging.api.ObjectInfoProviderBinder;
 import stroom.query.api.datasource.DataSourceProvider;
+import stroom.query.check.SavedQueryContentProvider;
 import stroom.query.common.v2.IndexFieldProvider;
 import stroom.query.common.v2.SearchProvider;
 import stroom.util.guice.GuiceUtil;
@@ -41,6 +42,8 @@ public class ViewModule extends AbstractModule {
                 .addBinding(ViewSearchProvider.class);
         GuiceUtil.buildMultiBinder(binder(), IndexFieldProvider.class)
                 .addBinding(ViewSearchProvider.class);
+        GuiceUtil.buildMultiBinder(binder(), SavedQueryContentProvider.class)
+                .addBinding(ViewContentProvider.class);
 
         // Provide object info to the logging service.
         ObjectInfoProviderBinder.create(binder())

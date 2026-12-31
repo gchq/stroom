@@ -16,6 +16,8 @@
 
 package stroom.suggestions.impl;
 
+import stroom.query.common.v2.DataSourceFieldTypes;
+import stroom.query.common.v2.FieldParamLiterals;
 import stroom.query.shared.FetchFieldValuesRequest;
 import stroom.query.shared.FetchSuggestionsRequest;
 import stroom.query.shared.FieldValues;
@@ -40,13 +42,16 @@ public class SuggestionsServiceImpl implements SuggestionsService {
 
     private final Map<String, Provider<SuggestionsQueryHandler>> providerMap;
     private final SecurityContext securityContext;
+    private final DataSourceFieldTypes dataSourceFieldTypes;
 
     @Inject
     SuggestionsServiceImpl(
             final Map<String, Provider<SuggestionsQueryHandler>> providerMap,
-            final SecurityContext securityContext) {
+            final SecurityContext securityContext,
+            final DataSourceFieldTypes dataSourceFieldTypes) {
         this.providerMap = providerMap;
         this.securityContext = securityContext;
+        this.dataSourceFieldTypes = dataSourceFieldTypes;
     }
 
     @Override
@@ -68,6 +73,25 @@ public class SuggestionsServiceImpl implements SuggestionsService {
         });
     }
 
+    // The request with the parameters that the browser left in its expression written in, each read as the type
+    // of its field, as a search's are. One whose value can't be read leaves the expression out, so the values are
+    // counted across the time range alone, as a search would refuse it.
+    private FetchFieldValuesRequest withParameters(final FetchFieldValuesRequest request) {
+        if (request.getParams() == null || request.getExpression() == null) {
+            return request;
+        }
+        try {
+            return request.withExpression(FieldParamLiterals.replaceParameters(
+                    request.getExpression(),
+                    request.getParams(),
+                    dataSourceFieldTypes.fieldsOf(request.getDataSource()),
+                    request.getDateTimeSettings()));
+        } catch (final IllegalArgumentException e) {
+            LOGGER.debug("The scope of the values of {} is left out: {}", request.getField(), e.getMessage(), e);
+            return request.withExpression(null);
+        }
+    }
+
     @Override
     public FieldValues fetchFieldValues(final FetchFieldValuesRequest request) {
         final String dataSourceType = request.getDataSource().getType();
@@ -76,7 +100,7 @@ public class SuggestionsServiceImpl implements SuggestionsService {
             if (dataSourceType != null) {
                 if (providerMap.containsKey(dataSourceType)) {
                     final SuggestionsQueryHandler queryHandler = providerMap.get(dataSourceType).get();
-                    return queryHandler.getFieldValues(request);
+                    return queryHandler.getFieldValues(withParameters(request));
                 } else {
                     LOGGER.debug("Suggestions provider not registered for type: {}", dataSourceType);
                     return FieldValues.EMPTY;

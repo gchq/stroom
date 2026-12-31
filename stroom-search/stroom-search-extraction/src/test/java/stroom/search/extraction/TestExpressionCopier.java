@@ -16,6 +16,7 @@
 
 package stroom.search.extraction;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
@@ -45,5 +46,37 @@ class TestExpressionCopier {
                 .isEqualTo(operator);
         assertThat(((ExpressionTerm) copy.getChildren().getFirst()).getOptions())
                 .containsExactly(Map.entry("optionA", "true"));
+    }
+
+    @Test
+    void copyKeepsConditionsAndLiterals() {
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("user")
+                        .condition(Condition.IN)
+                        .literal("('a, b', 'c')")
+                        .build())
+                .addItem(ExpressionCondition.builder().expression("lowerCase(user) = 'a'").build())
+                .build();
+
+        assertThat(new ExpressionCopier().copy(operator)).isEqualTo(operator);
+    }
+
+    @Test
+    void replacementChangesEachTextOfALiteralAndKeepsItALiteral() {
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("user")
+                        .condition(Condition.IN)
+                        .literal("('a, b', 10)")
+                        .build())
+                .build();
+
+        final ExpressionOperator copy = ExpressionFilter.builder()
+                .addReplacementFilter("a", "x")
+                .build()
+                .copy(operator);
+
+        assertThat(((ExpressionTerm) copy.getChildren().getFirst()).getLiteral()).isEqualTo("('x, b', 10)");
     }
 }

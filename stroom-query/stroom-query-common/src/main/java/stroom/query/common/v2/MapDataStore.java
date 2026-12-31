@@ -25,6 +25,7 @@ import stroom.query.language.functions.ChildData;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Generator;
+import stroom.query.language.functions.GroupValues;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.query.language.functions.ref.StoredValues;
@@ -82,21 +83,34 @@ public class MapDataStore implements DataStore {
     private final Executor executor;
 
     private volatile boolean hasEnoughData;
+    // Makes the rows of the table's expand clauses, or null if it has none.
+    private final RowExpander rowExpander;
 
     public MapDataStore(final String componentId,
                         final TableSettings tableSettings,
                         final ExpressionContext expressionContext,
-                        final FieldIndex fieldIndex,
+                        final FieldIndex sourceFieldIndex,
                         final Map<String, String> paramMap,
                         final DataStoreSettings dataStoreSettings,
                         final ErrorConsumer errorConsumer,
                         final ResultStoreMapConfig resultStoreMapConfig,
+                        final int maxExpandedRowsPerEvent,
                         final Provider<Executor> executorProvider) {
         this.componentId = componentId;
         if (tableSettings.getWindow() != null) {
             // Only the LMDB store puts rows into windows.
             throw new IllegalArgumentException("A window can't be used with this kind of result store");
         }
+        this.rowExpander = RowExpander.create(
+                tableSettings,
+                expressionContext,
+                sourceFieldIndex,
+                paramMap,
+                maxExpandedRowsPerEvent,
+                errorConsumer);
+        final FieldIndex fieldIndex = rowExpander == null
+                ? sourceFieldIndex
+                : rowExpander.getFieldIndex();
         final List<Column> columns = tableSettings.getColumns();
         this.dateTimeSettings = expressionContext == null
                 ? null
@@ -105,7 +119,7 @@ public class MapDataStore implements DataStore {
         valueReferenceIndex = compiledColumns.getValueReferenceIndex();
         this.compiledColumnsArray = compiledColumns.getCompiledColumns();
         final CompiledDepths compiledDepths = new CompiledDepths(this.compiledColumnsArray, tableSettings.showDetail());
-        this.compiledSorters = new CompiledSorters<>(compiledDepths, columns);
+        this.compiledSorters = new CompiledSorters<>(compiledDepths, columns, dateTimeSettings);
         this.compiledDepths = compiledDepths;
         final KeyFactoryConfig keyFactoryConfig = new BasicKeyFactoryConfig();
         keyFactory = KeyFactoryFactory.create(keyFactoryConfig, compiledDepths);
@@ -121,6 +135,11 @@ public class MapDataStore implements DataStore {
 
         // Find out if we have any sorting.
         this.hasSort = compiledSorters.hasSort();
+
+        // Ask the source for the fields that the table's rows read, now that they are known.
+        if (rowExpander != null) {
+            rowExpander.link();
+        }
     }
 
     /**
@@ -130,6 +149,15 @@ public class MapDataStore implements DataStore {
      */
     @Override
     public void accept(final Val[] values) {
+        if (rowExpander == null) {
+            acceptRow(values);
+        } else {
+            rowExpander.expand(values, this::acceptRow);
+        }
+    }
+
+    // Adds a row, of the fields that the table reads.
+    private void acceptRow(final Val[] values) {
         final int[] groupSizeByDepth = compiledDepths.getGroupSizeByDepth();
         final boolean[][] groupIndicesByDepth = compiledDepths.getGroupIndicesByDepth();
         final boolean[][] valueIndicesByDepth = compiledDepths.getValueIndicesByDepth();
@@ -176,7 +204,10 @@ public class MapDataStore implements DataStore {
                     if (groupIndices[columnIndex]) {
                         // If we haven't already created the generator then do so now.
                         value = valCache.getVal(values, storedValues);
-                        groupValues[groupIndex++] = value;
+                        // Where kinds meet, a number has one form, so that 5 and 5.0 are one group
+                        groupValues[groupIndex++] = compiledColumn.isAnyType()
+                                ? GroupValues.keyForm(value)
+                                : value;
                     }
 
                     // If we need a value at this level then evaluate the expression and add the value.

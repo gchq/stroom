@@ -25,7 +25,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.math.DoubleMath;
 
-import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.Objects;
 
@@ -93,19 +92,17 @@ public final class ValDouble implements ValNumber {
     }
 
     private String deriveStringValue() {
-        String stringValue = null;
-        try {
-            final BigDecimal bigDecimal = BigDecimal.valueOf(value);
-            stringValue = bigDecimal.stripTrailingZeros().toPlainString();
-        } catch (final RuntimeException e) {
-            // Can't be represented as a string
-        }
-        return stringValue;
+        return NumberText.show(value);
     }
 
     @Override
     public void appendString(final StringBuilder sb) {
-        sb.append(this);
+        // Read again as a double, and not as a long, so a whole one has a point.
+        final String text = toString();
+        sb.append(text);
+        if (text != null && text.indexOf('.') < 0 && text.indexOf('e') < 0) {
+            sb.append(".0");
+        }
     }
 
     @Override

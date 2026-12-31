@@ -25,6 +25,7 @@ import stroom.docstore.api.DocFinder;
 import stroom.event.logging.api.StroomEventLoggingService;
 import stroom.event.logging.api.StroomEventLoggingUtil;
 import stroom.query.api.Column;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.IncludeExcludeFilter;
@@ -34,6 +35,8 @@ import stroom.query.api.Result;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.TableResult;
 import stroom.query.api.TimeRange;
+import stroom.query.common.v2.DataSourceFieldTypes;
+import stroom.query.common.v2.FieldParamLiterals;
 import stroom.query.shared.DownloadQueryResultsRequest;
 import stroom.query.shared.QuerySearchRequest;
 import stroom.security.api.SecurityContext;
@@ -66,14 +69,17 @@ public class SearchEventLogImpl implements SearchEventLog {
     private final StroomEventLoggingService eventLoggingService;
     private final SecurityContext securityContext;
     private final DocFinder docFinder;
+    private final DataSourceFieldTypes dataSourceFieldTypes;
 
     @Inject
     public SearchEventLogImpl(final StroomEventLoggingService eventLoggingService,
                               final SecurityContext securityContext,
-                              final DocFinder docFinder) {
+                              final DocFinder docFinder,
+                              final DataSourceFieldTypes dataSourceFieldTypes) {
         this.eventLoggingService = eventLoggingService;
         this.securityContext = securityContext;
         this.docFinder = docFinder;
+        this.dataSourceFieldTypes = dataSourceFieldTypes;
     }
 
     @Override
@@ -95,7 +101,7 @@ public class SearchEventLogImpl implements SearchEventLog {
                 final DataSources dataSources = DataSources.builder()
                         .addDataSource(dataSourceInfo)
                         .build();
-                final Query query = getQuery(queryKey, expression, params);
+                final Query query = getQuery(queryKey, dataSourceRef, expression, params);
                 query.setRaw(rawQuery);
 
                 final List<TableResult> tableResults = getTableResults(results);
@@ -219,7 +225,8 @@ public class SearchEventLogImpl implements SearchEventLog {
                 final String dataSourceInfo = getDataSourceString(dataSourceRef);
                 final String description = "Downloading search results - data source \"" + dataSourceInfo + "\"";
                 final DataSources dataSources = DataSources.builder().addDataSource(dataSourceInfo).build();
-                final Query query = getQuery(searchRequest.getQueryKey(), search.getExpression(), params);
+                final Query query = getQuery(searchRequest.getQueryKey(), dataSourceRef, search.getExpression(),
+                        params);
 
                 final String fileType = NullSafe.get(request.getFileType(),
                         DownloadSearchResultFileType::getExtension);
@@ -287,6 +294,7 @@ public class SearchEventLogImpl implements SearchEventLog {
                 final DataSources dataSources = DataSources.builder().addDataSource(dataSourceInfo).build();
                 final Query query = getQuery(
                         request.getKey(),
+                        dataSourceRef,
                         NullSafe.get(qry, stroom.query.api.Query::getExpression),
                         NullSafe.get(qry, stroom.query.api.Query::getParams));
                 query.setRaw(NullSafe.get(
@@ -388,12 +396,22 @@ public class SearchEventLogImpl implements SearchEventLog {
         return sb.toString();
     }
 
+    // The query as it was searched: its parameters written in as the search writes them, each read as the type of
+    // its field. One whose value can't be read, which the search refused, is written as text.
     private Query getQuery(final QueryKey queryKey,
+                           final DocRef dataSourceRef,
                            final ExpressionOperator expression,
                            final List<Param> params) {
-        final ExpressionOperator deReferencedExpression = ExpressionUtil.replaceExpressionParameters(
-                expression,
-                params);
+        ExpressionOperator deReferencedExpression;
+        try {
+            deReferencedExpression = FieldParamLiterals.replaceParameters(
+                    expression,
+                    params,
+                    dataSourceFieldTypes.fieldsOf(dataSourceRef),
+                    DateTimeSettings.builder().build());
+        } catch (final IllegalArgumentException e) {
+            deReferencedExpression = ExpressionUtil.replaceExpressionParameters(expression, params);
+        }
         return StroomEventLoggingUtil.convertExpression(queryKey, deReferencedExpression);
     }
 

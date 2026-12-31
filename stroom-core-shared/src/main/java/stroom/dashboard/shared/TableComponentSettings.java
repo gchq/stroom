@@ -630,6 +630,7 @@ public final class TableComponentSettings implements ComponentSettings, HasSelec
                     null,
                     null,
                     null,
+                    null,
                     extractValues,
                     extractionPipeline,
                     maxResults,

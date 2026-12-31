@@ -20,7 +20,9 @@ import stroom.annotation.shared.AnnotationDecorationFields;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionUtil;
+import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.ExpressionPredicateFactory;
+import stroom.query.common.v2.RowValueFunctionFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValNull;
@@ -115,7 +117,8 @@ public class SqlRowConsumer {
                     final SqlColumn column = columns.get(columnByField[pos]);
                     return new RowValueFunctionFactory(pos, column.fieldType());
                 },
-                dateTimeSettings);
+                dateTimeSettings,
+                ConditionErrors.where(consumer, expression));
 
         return new SqlRowConsumer(
                 columnByField,

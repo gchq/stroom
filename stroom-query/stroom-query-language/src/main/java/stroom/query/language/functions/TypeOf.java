@@ -26,9 +26,12 @@ import java.util.function.Supplier;
         name = TypeOf.NAME,
         commonCategory = FunctionCategory.TYPE_CHECKING,
         commonReturnType = Val.class,
-        commonReturnDescription = "The name of the data type of the value, e.g. 'null', 'error', 'string', etc.",
+        commonReturnDescription = "The name of the type of the value: 'string', 'boolean', 'long', 'double', " +
+                                  "'decimal', 'date', 'datetime', 'duration', 'period', 'ip', 'xml', 'null' or " +
+                                  "'error'.",
         signatures = @FunctionSignature(
-                description = "Determine the data type of the passed value.",
+                description = "Gets the name of the type of a value. A whole number is a long and a fraction a " +
+                              "double, however it is stored.",
                 args = {
                         @FunctionArg(
                                 name = "value",
@@ -64,6 +67,11 @@ class TypeOf extends AbstractFunction {
     }
 
     @Override
+    Type resultType() {
+        return Type.STRING;
+    }
+
+    @Override
     public Generator createGenerator() {
         if (gen != null) {
             return gen;
@@ -90,6 +98,18 @@ class TypeOf extends AbstractFunction {
     // --------------------------------------------------------------------------------
 
 
+    /// Gets the name of a type. A narrower number is only a way to store one, so is a long or a double.
+    ///
+    /// @param type The type.
+    /// @return Its name.
+    static String name(final Type type) {
+        return switch (type) {
+            case BYTE, SHORT, INTEGER -> Type.LONG.getName();
+            case FLOAT -> Type.DOUBLE.getName();
+            default -> type.getName();
+        };
+    }
+
     private static final class Gen extends AbstractSingleChildGenerator {
 
 
@@ -105,11 +125,7 @@ class TypeOf extends AbstractFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerator.eval(storedValues, childDataSupplier);
-            final String type = val.type().toString();
-            if (type != null) {
-                return ValString.create(type);
-            }
-            return ValNull.INSTANCE;
+            return ValString.create(name(val.type()));
         }
     }
 }

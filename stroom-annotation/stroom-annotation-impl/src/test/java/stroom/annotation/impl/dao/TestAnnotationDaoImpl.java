@@ -46,7 +46,7 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
 import stroom.util.concurrent.ThreadUtil;
@@ -273,9 +273,9 @@ class TestAnnotationDaoImpl {
 
         final List<Val> expectedValues = List.of(
                 ValString.create(annotation.getUuid()),
-                ValDate.create(annotation.getCreateTimeMs()),
+                ValDateTime.create(annotation.getCreateTimeMs()),
                 ValString.create(annotation.getCreateUser()),
-                ValDate.create(annotation.getUpdateTimeMs()),
+                ValDateTime.create(annotation.getUpdateTimeMs()),
                 ValString.create(annotation.getUpdateUser()),
                 ValString.create("Test Title 2"),
                 ValString.create("Test Subject 2"),
@@ -323,9 +323,9 @@ class TestAnnotationDaoImpl {
         // Test each query term.
         final List<String> queryValues = List.of(
                 annotation.getUuid(),
-                ValDate.create(annotation.getCreateTimeMs()).toString(),
+                ValDateTime.create(annotation.getCreateTimeMs()).toString(),
                 annotation.getCreateUser(),
-                ValDate.create(annotation.getUpdateTimeMs()).toString(),
+                ValDateTime.create(annotation.getUpdateTimeMs()).toString(),
                 annotation.getUpdateUser(),
                 "Test Title 2",
                 "Test Subject 2",

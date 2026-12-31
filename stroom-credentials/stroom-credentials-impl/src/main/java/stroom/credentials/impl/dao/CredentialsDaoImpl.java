@@ -32,9 +32,9 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.token.TokenErrorUtil;
 import stroom.query.api.token.TokenException;
 import stroom.query.common.v2.DateExpressionParser;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
+import stroom.query.language.filter.FilterReader;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -121,10 +121,10 @@ public class CredentialsDaoImpl implements CredentialsDao, Clearable {
                         stroom.credentials.shared.CredentialFields.CREDENTIAL_UUID_FIELD,
                         stroom.credentials.shared.CredentialFields.CREDENTIAL_TYPE_FIELD));
         try {
-            final Optional<ExpressionOperator> optionalExpressionOperator = SimpleStringExpressionParser
-                    .create(fieldProvider, request.getQuickFilter());
+            final Optional<ExpressionOperator> optionalExpressionOperator = FilterReader
+                    .readQuickFilter(request.getQuickFilter(), fieldProvider);
             optionalExpressionOperator.ifPresent(expressionOperator ->
-                    conditions.add(expressionMapper.apply(expressionOperator)));
+                    conditions.add(expressionMapper.applyQuickFilter(expressionOperator)));
         } catch (final RuntimeException e) {
             // The quick filter queries on a debounce as the user types, so partially typed input
             // (e.g. an incomplete field qualifier) is an expected transient state rather than a

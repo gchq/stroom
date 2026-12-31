@@ -24,7 +24,7 @@ package stroom.query.language.functions;
         commonReturnType = ValBoolean.class,
         commonReturnDescription = "True if value is an integer.",
         signatures = @FunctionSignature(
-                description = "Checks if the passed value has an integer data type.",
+                description = "Deprecated: use isLong(). Checks if a value is stored as an integer.",
                 args = {
                         @FunctionArg(
                                 name = "value",

@@ -16,16 +16,15 @@
 
 package stroom.query.language.functions;
 
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = ToString.NAME,
         commonCategory = FunctionCategory.CAST,
         commonReturnType = ValString.class,
-        commonReturnDescription = "The value as the string type.",
+        commonReturnDescription = "The value as text.",
         signatures = @FunctionSignature(
-                description = "Converts the supplied value to a string, " +
-                        "e.g. 1.23 becomes \"1.23\" and true() becomes \"true\".",
+                description = "Converts a value to text, as it is shown, e.g. 1.23 becomes '1.23' and true() becomes " +
+                              "'true'.",
                 args = @FunctionArg(
                         name = "value",
                         description = "Field, the result of another function or a constant.",
@@ -33,9 +32,11 @@ package stroom.query.language.functions;
 class ToString extends AbstractCast {
 
     static final String NAME = "toString";
-    private static final ValErr ERROR = ValErr.create("Unable to cast to a string");
-    private static final Cast CAST = new Cast();
+    private static final AbstractCaster CAST = new TypeCaster(Type.STRING, Casts::toText);
 
+    /// Creates the function.
+    ///
+    /// @param name The name the function was called by.
     public ToString(final String name) {
         super(name);
     }
@@ -43,21 +44,5 @@ class ToString extends AbstractCast {
     @Override
     AbstractCaster getCaster() {
         return CAST;
-    }
-
-    private static class Cast extends AbstractCaster {
-
-        @Override
-        Val cast(final Val val) {
-            if (!val.type().isValue()) {
-                return val;
-            }
-
-            final String value = val.toString();
-            if (value != null) {
-                return ValString.create(value);
-            }
-            return ERROR;
-        }
     }
 }

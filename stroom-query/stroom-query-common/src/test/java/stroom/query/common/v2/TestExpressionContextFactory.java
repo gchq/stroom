@@ -35,9 +35,9 @@ class TestExpressionContextFactory extends AbstractValidatorTest {
 
     private final ExpressionContextFactory expressionContextFactory = new ExpressionContextFactory(
             () -> new AnalyticResultStoreConfig(
-                    null, null, null, null, 222, null, null, ANALYTIC_LIMIT, null),
+                    null, null, null, null, 222, null, null, ANALYTIC_LIMIT, null, null),
             () -> new SearchResultStoreConfig(
-                    null, null, null, null, 111, null, null, null, null, null, null, null, SEARCH_LIMIT),
+                    null, null, null, null, 111, null, null, null, null, null, null, null, null, SEARCH_LIMIT),
             () -> null,
             () -> null);
 
@@ -67,9 +67,9 @@ class TestExpressionContextFactory extends AbstractValidatorTest {
     @CsvSource({"-1, false", "0, false", "1, true", "1000000, true", "1000001, false"})
     void testLimitRange(final int limit, final boolean valid) {
         assertThat(validate(new AnalyticResultStoreConfig(
-                null, null, null, null, null, null, null, limit, null)).isEmpty()).isEqualTo(valid);
+                null, null, null, null, null, null, null, limit, null, null)).isEmpty()).isEqualTo(valid);
         assertThat(validate(new SearchResultStoreConfig(
-                null, null, null, null, null, null, null, null, null, null, null, null, limit)).isEmpty())
+                null, null, null, null, null, null, null, null, null, null, null, null, null, limit)).isEmpty())
                 .isEqualTo(valid);
     }
 
@@ -78,6 +78,9 @@ class TestExpressionContextFactory extends AbstractValidatorTest {
         assertThat(new SearchResultStoreConfig().getMaxCountDistinctValues()).isEqualTo(10_000);
         assertThat(new AnalyticResultStoreConfig().getMaxCountDistinctValues()).isEqualTo(10_000);
         assertThat(new AnalyticResultStoreConfig(
-                null, null, null, null, null, null, null, null, null).getMaxCountDistinctValues()).isEqualTo(10_000);
+                null, null, null, null, null, null, null, null, null, null).getMaxCountDistinctValues())
+                .isEqualTo(10_000);
+        assertThat(new SearchResultStoreConfig().getMaxExpandedRowsPerEvent()).isEqualTo(1000);
+        assertThat(new AnalyticResultStoreConfig().getMaxExpandedRowsPerEvent()).isEqualTo(1000);
     }
 }

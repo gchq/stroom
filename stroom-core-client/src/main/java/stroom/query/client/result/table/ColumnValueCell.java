@@ -29,6 +29,8 @@ import com.google.gwt.safehtml.shared.SafeHtmlBuilder;
 public class ColumnValueCell extends AbstractCell<ColumnValue> {
 
     private static final TickBoxCell.DefaultAppearance TICK_BOX = new TickBoxCell.DefaultAppearance();
+    // What the entry of rows with no value says
+    private static final String NO_VALUE = "No value";
 
     private final ColumnValueSelection.Builder columnValueSelection;
 
@@ -46,7 +48,13 @@ public class ColumnValueCell extends AbstractCell<ColumnValue> {
                 // list's option says it (aria-checked), and is what is clicked to change it
                 outer.append(TICK_BOX.getPicture(stateOf(columnValueSelection, item)));
 
-                outer.div(item.getValue(), Attribute.className("column-value-cell__text"));
+                // No value is one of the values, named as no value can be
+                if (item.getValue() == null) {
+                    outer.div(NO_VALUE,
+                            Attribute.className("column-value-cell__text column-value-cell__text--none"));
+                } else {
+                    outer.div(item.getValue(), Attribute.className("column-value-cell__text"));
+                }
             }, Attribute.className(item.isAvailable()
                     ? "column-value-cell"
                     // A value no row in the table has, given its other filters: faded, but it can still be ticked
@@ -60,12 +68,8 @@ public class ColumnValueCell extends AbstractCell<ColumnValue> {
     public static TickBoxState stateOf(final ColumnValueSelection.Builder columnValueSelection,
                                        final ColumnValue item) {
         final ColumnValueSelection selection = columnValueSelection.build();
-        final boolean selected;
-        if (selection.getValues().contains(item.getValue())) {
-            selected = !selection.isInvert();
-        } else {
-            selected = selection.isInvert();
-        }
+        // No value, whose text is null, is ticked as the values are
+        final boolean selected = selection.isSelected(item.getValue()) != selection.isInvert();
         return selected
                 ? TickBoxState.TICK
                 : TickBoxState.UNTICK;

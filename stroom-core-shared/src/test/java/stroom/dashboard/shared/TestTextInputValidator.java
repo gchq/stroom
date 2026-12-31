@@ -77,7 +77,7 @@ class TestTextInputValidator {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
             // Absolute ISO 8601
             "2026-01-31T13:45:00.000Z|true",
             "2026-01-31T13:45:00Z|true",
@@ -85,40 +85,65 @@ class TestTextInputValidator {
             "2026-01-31T13:45:00.123456789Z|true",
             "2026-01-31T13:45:00.000+10:00|true",
             "2026-01-31T13:45:00.000-05:30|true",
+            // As formatDate() writes an offset
+            "2026-01-31T13:45:00.000+1000|true",
+            "2026-01-31T13:45:00.000+1000-1d|true",
+            "2026-01-31T13:45:00.000+10|true",
+            "2026-01-31T13:45:00.000+10d|true",
             // No offset is read in the user's time zone
             "2026-01-31T13:45:00|true",
-            // Relative expressions
-            "now()|true",
-            "second()|true",
-            "minute()|true",
-            "hour()|true",
-            "day()|true",
-            "week()|true",
-            "month()|true",
-            "year()|true",
-            "now()-1d|true",
-            "now() - 1d|true",
-            "day()+2h30m|true",
-            "now()-1w+3d-12h|true",
-            "month()-1M|true",
-            "year()-1y|true",
+            // An absolute date-time with durations and periods
             "2026-01-31T13:45:00.000Z-1d|true",
+            "2026-01-31T13:45:00.000Z - P1M + 2h30m|true",
+            "2026-01-31T13:45:00.000Z - 1500us|true",
+            "2026-01-31T13:45:00.000Z - 1ns|true",
+            "2026-01-31T13:45:00.000Z-1M|false",
+            "2026-01-31T13:45:00.000Z - p1d|false",
+            "2026-01-31T13:45:00.000Z - PT1H|false",
+            "2026-01-31T13:45:00.000Z-1H|false",
+            "2026-01-31T13:45:00.000Z-1h1h|false",
+            "2026-01-31T13:45:00.000Z-30m1h|false",
+            "2026-01-31T13:45:00.000Z-P1D1M|false",
+            "2026-01-31T13:45:00.000Z-P|false",
+            "2026-01-31T13:45:00.000Z 1d|false",
+            // Anything that starts with a call of a function, the rest of which the server reads
+            "now()|true",
             " now()-1d |true",
+            "now() - 1d|true",
+            "now() - 1500us|true",
+            "now()-1w+3d-12h|true",
+            "today()|true",
+            "today('Europe/London') - P1D|true",
+            "startOfDay()|true",
+            "startOfDay()+2h30m|true",
+            "startOfMonth() - P1M + 2h|true",
+            "startOfDay('UTC')|true",
+            "startOfDay(now(), 'UTC')|true",
+            "startOfDay(today() - P1D)|true",
+            "floor(now(), 1h)|true",
+            "addPeriod(now(), -P1M, 'UTC')|true",
+            "floorClock(now(), 8h, 6h)|true",
+            "datetime('2026-01-31T13:45:00Z')|true",
+            "now ()|true",
+            // A mistake after the name of a function is the server's to refuse, with its own message
+            "day()|true",
+            "now()-1x|true",
+            "now()now()|true",
             // Invalid
-            // The server can't parse an offset without a colon
-            "2026-01-31T13:45:00.000+1000|false",
+            "2026-01-31T13:45:00.000+1|false",
+            "2026-01-31T13:45:00.000+100|false",
             "yesterday|false",
             "2026-01-31|false",
             "31/01/2026 13:45|false",
             "2026-01-31 13:45:00|false",
             "now|false",
-            "now()-1|false",
-            "now()-1x|false",
-            "now()1d|false",
             "-1d|false",
-            "now()now()|false",
+            "1d|false",
+            "P1D|false",
             "1700000000000|false",
-            "today()|false",
+            "'now()'|false",
+            "(now())|false",
+            "1now()|false",
     })
     void testIsValid_dateTime(final String value, final boolean expected) {
         assertThat(TextInputValidator.isValid(TextInputFormat.DATE_TIME, null, value)).isEqualTo(expected);
@@ -189,7 +214,7 @@ class TestTextInputValidator {
             "NUMBER|NULL|abc|Must be a number",
             "DATE_TIME|NULL|yesterday|Must be a date and time, e.g. 2026-01-31T13:45:00.000Z, "
             + "or an expression such as now()-1d",
-            "DATE_TIME|NULL|2026-01-31T13:45:00.000+1000|Must be a date and time, e.g. 2026-01-31T13:45:00.000Z, "
+            "DATE_TIME|NULL|2026-01-31T13:45:00.000+1|Must be a date and time, e.g. 2026-01-31T13:45:00.000Z, "
             + "or an expression such as now()-1d",
             "PATTERN|[a-z]+|123|Must match the pattern [a-z]+",
             "PATTERN|[unclosed|abc|The pattern in the settings isn't a valid regular expression",

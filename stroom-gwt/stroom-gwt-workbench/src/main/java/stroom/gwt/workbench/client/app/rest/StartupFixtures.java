@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /// The replies to the requests that Stroom makes when it starts and that many screens repeat:
@@ -59,6 +60,9 @@ public final class StartupFixtures {
     public static final String DOCUMENT_TYPES_PATH = "/explorer/v2/fetchDocumentTypes";
     /// The path of `DocPermissionResource.checkDocumentPermission()`.
     public static final String CHECK_DOCUMENT_PERMISSION_PATH = "/permission/doc/v1/checkDocumentPermission";
+    /// The path of `QuickFilterResource.filter()`, which the lists that only the browser has ask to filter their
+    /// rows by their quick filter.
+    public static final String QUICK_FILTER_ROWS_PATH = "/quickFilter/v1/filter";
 
     /// The default user, `admin`.
     public static final UserRef ADMIN = new UserRef(
@@ -193,6 +197,47 @@ public final class StartupFixtures {
                 + ",\"enabled\":" + userRef.isEnabled() + "}";
     }
 
+    /// Answers `QuickFilterResource.filter()` with the rows whose default fields contain the whole filter, ignoring
+    /// case, as stories need no more than that of the server's quick filter grammar.
+    ///
+    /// @param request The request, a `QuickFilterRowsRequest`.
+    /// @return The reply, a `QuickFilterRowsResult` with no mistake.
+    @SuppressWarnings("unchecked")
+    public static RestReply filterQuickFilterRows(final RecordedRequest request) {
+        final Map<String, Object> body = (Map<String, Object>) JsonValues.parse(request.getBody());
+        final String filter = String.valueOf(body.get("filter")).trim().toLowerCase();
+        final List<Object> defaultFields = (List<Object>) body.get("defaultFields");
+        final List<Object> rows = (List<Object>) body.get("rows");
+        final StringBuilder matches = new StringBuilder();
+        for (int index = 0; index < rows.size(); index++) {
+            final Map<String, Object> row = (Map<String, Object>) rows.get(index);
+            if (filter.isEmpty() || rowContains(row, defaultFields, filter)) {
+                if (matches.length() > 0) {
+                    matches.append(", ");
+                }
+                matches.append(index);
+            }
+        }
+        return RestReply.json("{\"matches\": [" + matches + "]}");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean rowContains(final Map<String, Object> row,
+                                       final List<Object> fields,
+                                       final String filter) {
+        for (final Object field : fields) {
+            final List<Object> texts = (List<Object>) row.get(String.valueOf(field));
+            if (texts != null) {
+                for (final Object text : texts) {
+                    if (text != null && String.valueOf(text).toLowerCase().contains(filter)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     // --------------------------------------------------------------------------------
 
 
@@ -297,6 +342,7 @@ public final class StartupFixtures {
                     .get(APP_PERMISSIONS_PATH, RestReply.json(buildAppPermissions()))
                     .post(CHECK_DOCUMENT_PERMISSION_PATH, RestReply.json(String.valueOf(documentPermission)))
                     .get(DOCUMENT_TYPES_PATH, RestReply.json(DEFAULT_DOCUMENT_TYPES))
+                    .post(QUICK_FILTER_ROWS_PATH, StartupFixtures::filterQuickFilterRows)
                     .build();
         }
 

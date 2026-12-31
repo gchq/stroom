@@ -20,13 +20,16 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
 import stroom.meta.api.AttributeMapper;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Builder;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.ExpressionUtil;
+import stroom.query.api.StroomQLLiterals;
 import stroom.query.api.datasource.QueryField;
+import stroom.receive.common.ReceiveDataRuleForms;
 import stroom.receive.common.ReceiveDataRuleSetService;
 import stroom.receive.rules.shared.HashedReceiveDataRules;
 import stroom.receive.rules.shared.ReceiveDataRule;
@@ -107,7 +110,6 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
 
     @Override
     public ReceiveDataRules updateReceiveDataRules(final ReceiveDataRules receiveDataRules) {
-
         final ReceiveDataRules receiveDataRules2 = securityContext.secureResult(
                 MANAGE_RULES_PERM_SET, () ->
                         receiveDataRuleSetStore.writeDocument(receiveDataRules));
@@ -116,7 +118,7 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
     }
 
     @Override
-    public HashedReceiveDataRules getHashedReceiveDataRules() {
+    public HashedReceiveDataRules getHashedReceiveDataRules(final boolean typedForm) {
         final AppPermissionSet requiredPerms = FETCH_HASHED_RULES_PERM_SET;
         final HashedReceiveDataRules hashedReceiveDataRules = securityContext.secureResult(
                 requiredPerms,
@@ -124,7 +126,11 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
                     final ReceiveDataRules receiveDataRules = getReceiveDataRules(requiredPerms);
                     final List<ReceiveDataRule> ruleList = receiveDataRules.getRules();
                     if (NullSafe.hasItems(ruleList)) {
-                        return buildHashedReceiveDataRules(receiveDataRules);
+                        final HashedReceiveDataRules hashed = buildHashedReceiveDataRules(receiveDataRules);
+                        // An older proxy reads only the old form, without any rule that has a condition item.
+                        return typedForm
+                                ? hashed
+                                : ReceiveDataRuleForms.inOldForm(hashed);
                     } else {
                         return new HashedReceiveDataRules(
                                 receiveDataRules.getUpdateTimeMs(),
@@ -143,6 +149,9 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
         return securityContext.secureResult(
                 FETCH_HASHED_RULES_PERM_SET,
                 () -> {
+                    // Stroom's own receipt is given the rules as they are, as it can work out condition items.
+                    // Leaving out a rule, as proxies must, would let what a rule rejects fall through to a rule
+                    // after it.
                     final BundledRules bundledRules = new BundledRules(
                             getReceiveDataRules(),
                             wordListProvider,
@@ -167,8 +176,12 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
         final Set<QueryField> usedFields = new HashSet<>(fieldNameToFieldMap.size());
 
         for (final ReceiveDataRule rule : enabledRules) {
-            ExpressionOperator obfuscatedExpression = copyAndObfuscateOperator(
+            // A rule with no expression matches everything, as one with an empty one does.
+            final ExpressionOperator expression = Objects.requireNonNullElseGet(
                     rule.getExpression(),
+                    () -> ExpressionOperator.builder().build());
+            ExpressionOperator obfuscatedExpression = copyAndObfuscateOperator(
+                    expression,
                     fieldNameToSaltMap,
                     hashFunction,
                     obfuscatedFields,
@@ -182,7 +195,7 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
                     .withExpression(obfuscatedExpression)
                     .build();
             ruleCopies.add(obfuscatedRule);
-            final List<String> fieldsInExpression = ExpressionUtil.fields(rule.getExpression());
+            final List<String> fieldsInExpression = ExpressionUtil.fields(expression);
             fieldsInExpression.stream()
                     .map(fieldNameToFieldMap::get)
                     .filter(Objects::nonNull)
@@ -227,6 +240,12 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
                             hashFunction,
                             obfuscatedFields,
                             uuidToFlattenedDictMap);
+                } else if (child instanceof final ExpressionCondition condition) {
+                    // A condition item can't be hashed, so is sent in clear, as a condition that can't be hashed
+                    // is, and a disabled one, which changes nothing, isn't sent.
+                    childCopy = condition.enabled()
+                            ? condition
+                            : null;
                 } else {
                     throw new IllegalStateException("Unexpected type " + child.getClass());
                 }
@@ -266,6 +285,20 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
                                 fieldNameToSaltMap,
                                 isObfuscatedField));
                 if (isObfuscatedField) {
+                    builder.field(getSuffixedFieldName(term));
+                }
+            } else if (isObfuscatedField && term.hasLiteral()) {
+                // A typed =, !=, in, == or !== compares whole text with its case, so its values can be hashed;
+                // any other typed term is sent in clear, as a condition that can't be hashed is.
+                if (term.hasCondition(Condition.EQUALS, Condition.NOT_EQUALS, Condition.IN,
+                        Condition.EQUALS_CASE_SENSITIVE, Condition.NOT_EQUALS_CASE_SENSITIVE)
+                    && StroomQLLiterals.values(term.getLiteral()).stream().allMatch(StroomQLLiterals::isText)) {
+                    builder.literal(StroomQLLiterals.mapValues(term.getLiteral(), value -> List.of(
+                            StroomQLLiterals.quote(hashValue(
+                                    StroomQLLiterals.text(value),
+                                    fieldCIKey,
+                                    fieldNameToSaltMap,
+                                    hashFunction)))));
                     builder.field(getSuffixedFieldName(term));
                 }
             } else if (isObfuscatedField && term.getValue() != null) {

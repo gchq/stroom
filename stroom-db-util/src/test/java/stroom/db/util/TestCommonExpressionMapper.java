@@ -273,6 +273,25 @@ class TestCommonExpressionMapper {
                 .toList();
     }
 
+    // Not of several children is that none of them is true.
+    @Test
+    void notOfSeveralIsNoneOfThem() {
+        final ExpressionOperator expressionOperator = ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addTerm(ExpressionTerm.builder()
+                        .field(DB_FIELD_NAME_1)
+                        .condition(ExpressionTerm.Condition.EQUALS)
+                        .value(FIELD_1_VALUE).build())
+                .addTerm(ExpressionTerm.builder()
+                        .field(DB_FIELD_NAME_2)
+                        .condition(ExpressionTerm.Condition.EQUALS)
+                        .value(FIELD_2_VALUE).build())
+                .build();
+
+        assertThat(doTest(expressionOperator).toString())
+                .isEqualToIgnoringWhitespace("not ((field1=123) or (field2=456))");
+    }
+
     @Test
     void testNesting() {
         final ExpressionOperator innerOr = ExpressionOperator.builder()

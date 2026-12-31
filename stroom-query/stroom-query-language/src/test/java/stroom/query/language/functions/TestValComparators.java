@@ -250,7 +250,9 @@ class TestValComparators {
     @TestFactory
     Stream<DynamicTest> testGenericComparator() {
         comparator = ValComparators.GENERIC_CASE_SENSITIVE_COMPARATOR;
-        final Instant now = Instant.now();
+        // To the millisecond, as the text of it is, and a nanosecond after, which isn't the same time.
+        final Instant now = Instant.parse("2024-07-01T09:30:00.123Z");
+        final Instant justAfter = Instant.parse("2024-07-01T09:30:00.123000001Z");
         return TestUtil.buildDynamicTestStream()
                 .withInputTypes(Val.class, Val.class)
                 .withOutputType(int.class)
@@ -285,6 +287,7 @@ class TestValComparators {
                 .addCase(twoVals(Duration.ofMinutes(1), 60_000), 0)
                 .addCase(twoVals(Duration.ofMinutes(1), 60_000L), 0)
                 .addCase(twoVals(now, DateUtil.createNormalDateTimeString(now.toEpochMilli())), 0)
+                .addCase(twoVals(justAfter, DateUtil.createNormalDateTimeString(now.toEpochMilli())), 1)
                 .addCase(twoVals(true, true), 0)
                 .addCase(twoVals(true, 1), 0)
                 .addCase(twoVals(true, "true"), 0)

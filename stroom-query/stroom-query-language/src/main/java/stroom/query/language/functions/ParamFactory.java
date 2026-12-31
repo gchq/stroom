@@ -16,9 +16,6 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.api.token.Token;
-import stroom.query.api.token.TokenException;
-
 import java.util.Map;
 
 public class ParamFactory {
@@ -29,44 +26,18 @@ public class ParamFactory {
         this.expressionReference = expressionReference;
     }
 
-    public Param create(final FieldIndex fieldIndex,
-                        final Token token) {
-        try {
-            // Token should be string or number or field.
-            switch (token.getTokenType()) {
-                case DOUBLE_QUOTED_STRING, SINGLE_QUOTED_STRING:
-                    return ValString.create(token.getUnescapedText());
-
-                case STRING, PARAM:
-                    return createRef(token.getUnescapedText(), fieldIndex);
-
-                case DATE_TIME:
-                    return ValDate.create(DateUtil.parseNormalDateTimeString(token.getText()));
-
-                case DURATION:
-                    return ValDuration.create(ValDurationUtil.parseToMilliseconds(token.getText()));
-
-                case NUMBER:
-                    final double number = Double.parseDouble(token.getText());
-                    if (Double.isInfinite(number)) {
-                        throw new TokenException(token, "Number is out of range");
-                    }
-                    return ValDouble.create(number);
-
-                default:
-                    throw new TokenException(token, "Unexpected token type '" + token.getTokenType() + "'");
-            }
-        } catch (final RuntimeException e) {
-            throw new TokenException(token, e.getMessage());
-        }
-    }
-
-    private Param createRef(final String name, final FieldIndex fieldIndex) {
+    /// Creates what a name stands for: an expression that it is the name of, or else a field, which is added to the
+    /// fields of the expression.
+    ///
+    /// @param name       The name.
+    /// @param fieldIndex The fields of the expression.
+    /// @return The expression or the field.
+    public Param createRef(final String name, final FieldIndex fieldIndex) {
         final Expression expression = expressionReference.get(name);
         if (expression != null) {
             return expression;
         }
         final int pos = fieldIndex.create(name);
-        return new Ref(name, pos);
+        return new Ref(name, pos, fieldIndex.getType(name));
     }
 }

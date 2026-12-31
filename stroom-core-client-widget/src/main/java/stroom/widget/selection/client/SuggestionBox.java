@@ -18,6 +18,7 @@ package stroom.widget.selection.client;
 
 import stroom.widget.component.client.Component;
 import stroom.widget.form.client.AccessibleName;
+import stroom.widget.form.client.InvalidInputs;
 import stroom.widget.form.client.TextBox;
 import stroom.widget.util.client.CssProperties;
 
@@ -28,6 +29,7 @@ import com.google.gwt.dom.client.EventTarget;
 import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.event.dom.client.KeyDownEvent;
 import com.google.gwt.event.dom.client.KeyDownHandler;
+import com.google.gwt.event.dom.client.KeyUpHandler;
 import com.google.gwt.event.dom.client.MouseDownEvent;
 import com.google.gwt.event.logical.shared.HasValueChangeHandlers;
 import com.google.gwt.event.logical.shared.ValueChangeEvent;
@@ -46,6 +48,7 @@ import com.google.gwt.user.client.ui.Widget;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 
 /// A text field that suggests what to type, e.g. the values an expression term's field holds: a
 /// WAI-ARIA editable combobox with list autocomplete. Its value is the field's text; the suggestions
@@ -194,6 +197,14 @@ public class SuggestionBox extends Component implements Focus, HasValueChangeHan
         });
     }
 
+    /// Adds a handler told when a key is let go in the field, as text is typed.
+    ///
+    /// @param handler The handler.
+    /// @return Its registration.
+    public HandlerRegistration addKeyUpHandler(final KeyUpHandler handler) {
+        return input.addKeyUpHandler(handler);
+    }
+
     @Override
     public HandlerRegistration addValueChangeHandler(final ValueChangeHandler<String> handler) {
         return addHandler(handler, ValueChangeEvent.getType());
@@ -204,6 +215,21 @@ public class SuggestionBox extends Component implements Focus, HasValueChangeHan
     /// @param name The name, e.g. `Value`.
     public void setAccessibleName(final String name) {
         AccessibleName.set(input, name);
+    }
+
+    /// Checks the field's text, as a text box does ([TextBox#setInvalidReason(Function)]): while it
+    /// fails the check, a dialog's OK and a document's Save refuse, and once the field is left the
+    /// reason is said under it.
+    ///
+    /// @param invalidReason Given the text, says why it can't be kept, or gives null if it can.
+    public void setInvalidReason(final Function<String, String> invalidReason) {
+        input.setInvalidReason(invalidReason);
+    }
+
+    /// Says why the field's text can't be kept, or clears that, as leaving it does, e.g. for text the screen put
+    /// in it ([InvalidInputs#showReason]).
+    public void showValidity() {
+        InvalidInputs.showReason(input);
     }
 
     /// @param enabled Whether the field can be used.
@@ -353,6 +379,8 @@ public class SuggestionBox extends Component implements Focus, HasValueChangeHan
         final String text = suggestions.get(index);
         hideList();
         setText(text);
+        // A suggestion may put right what was typed
+        InvalidInputs.showReason(input);
         ValueChangeEvent.fire(this, text);
     }
 

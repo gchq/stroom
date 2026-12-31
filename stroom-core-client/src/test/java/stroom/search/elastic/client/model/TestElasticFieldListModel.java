@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class TestElasticFieldListModel {
 
@@ -236,8 +237,120 @@ class TestElasticFieldListModel {
     }
 
     @Test
+    void testManyValuesIsSetAndClearedAndShown() {
+        model.setManyValues("bytes", true);
+        final List<ElasticFieldRow> rows = buildRows(Set.of("title"));
+        final ElasticFieldRow bytes = find(rows, "bytes", Kind.MAPPED);
+        assertThat(bytes.isManyValues()).isTrue();
+        assertThat(bytes.isManyValuesEditable()).isTrue();
+        assertThat(bytes.getManyValuesLabel()).isEqualTo("Yes");
+        assertThat(find(rows, "title.keyword", Kind.MAPPED).getManyValuesLabel()).isEqualTo("No");
+
+        // Unticked is the default, so the settings go
+        model.setManyValues("bytes", false);
+        assertThat(model.hasSettings("bytes")).isFalse();
+        assertThat(find(buildRows(Set.of()), "bytes", Kind.MAPPED).isManyValues()).isFalse();
+    }
+
+    // A dense vector is an array of numbers, so always has many; a field with a type conflict and a virtual field
+    // have no values to set it for.
+    @Test
+    void testManyValuesOfDenseVectorsConflictsAndVirtualFields() {
+        final List<ElasticFieldRow> rows = buildRows(Set.of());
+        final ElasticFieldRow embedding = find(rows, "embedding", Kind.MAPPED);
+        assertThat(embedding.isManyValues()).isTrue();
+        assertThat(embedding.isManyValuesEditable()).isFalse();
+        assertThat(find(rows, "status", Kind.MAPPED).isManyValuesEditable()).isFalse();
+        final ElasticFieldRow category = find(rows, "category", Kind.VIRTUAL);
+        assertThat(category.isManyValuesEditable()).isFalse();
+        assertThat(category.getManyValuesLabel()).isEmpty();
+
+        // The mapped 'host' has its name held by a virtual field, whose settings aren't the mapped field's
+        assertThat(model.canSetManyValues("host")).isFalse();
+        model.setManyValues("host", true);
+        assertThat(find(buildRows(Set.of()), "host", Kind.MAPPED).isManyValues()).isFalse();
+        assertThat(model.canSetManyValues("bytes")).isTrue();
+    }
+
+    // A JSON field gives its JSON whole, so never has many values, whatever is stored.
+    @Test
+    void testManyValuesOfJsonFields() {
+        final ElasticFieldListModel jsonModel = new ElasticFieldListModel();
+        jsonModel.read(List.of(ElasticIndexField.builder()
+                        .fldName("user").fldType(FieldType.JSON).nativeType("object").build()),
+                List.of(ElasticIndexFieldSettings.builder("user").manyValues(true).build()));
+
+        final ElasticFieldRow user = jsonModel.findRow("user");
+        assertThat(user.isManyValues()).isFalse();
+        assertThat(user.isManyValuesEditable()).isFalse();
+    }
+
+    // A multi-field has the values of the field it belongs to, so has its setting and no box of its own. A field
+    // with a type conflict can't be searched, so shows none, whatever is stored.
+    @Test
+    void testManyValuesOfMultiFieldsAndConflicts() {
+        model.setManyValues("title", true);
+        model.putSettings(ElasticIndexFieldSettings.builder("status").manyValues(true).build());
+        final List<ElasticFieldRow> rows = buildRows(Set.of("title"));
+
+        final ElasticFieldRow keyword = find(rows, "title.keyword", Kind.MAPPED);
+        assertThat(keyword.isManyValues()).isTrue();
+        assertThat(keyword.isManyValuesEditable()).isFalse();
+        assertThat(keyword.getManyValuesLabel()).isEqualTo("Yes");
+        final ElasticFieldRow status = find(rows, "status", Kind.MAPPED);
+        assertThat(status.isManyValues()).isFalse();
+        assertThat(status.getManyValuesLabel()).isEqualTo("No");
+    }
+
+    @Test
+    void testSortByManyValues() {
+        model.setManyValues("bytes", true);
+        final List<ElasticFieldRow> rows = model.buildRows(null,
+                List.of(),
+                SortColumn.MANY_VALUES,
+                false,
+                Set.of());
+
+        assertThat(rows).extracting(ElasticFieldRow::getName).startsWith("embedding", "bytes");
+    }
+
+    @Test
+    void testAllRowsIncludeMultiFieldsOfCollapsedFields() {
+        final List<ElasticFieldRow> rows = model.buildAllRows();
+
+        assertThat(names(rows)).contains("title", "title.keyword");
+    }
+
+    @Test
+    void testNameFilterKeepsOnlyMatchingNames() {
+        final List<ElasticFieldRow> rows = model.buildRows(
+                Set.of(ElasticFieldListModel.matchKey(Kind.MAPPED, "title")),
+                List.of(),
+                SortColumn.NAME,
+                true,
+                Set.of());
+
+        assertThat(names(rows)).containsExactly("title");
+        assertThat(rows.get(0).getExpander().isExpanded()).isFalse();
+    }
+
+    @Test
+    void testNameFilterTellsAVirtualFieldFromTheMappedFieldOfItsName() {
+        final List<ElasticFieldRow> rows = model.buildRows(
+                Set.of(ElasticFieldListModel.matchKey(Kind.MAPPED, "host")),
+                List.of(),
+                SortColumn.NAME,
+                true,
+                Set.of());
+
+        assertThat(rows).extracting(ElasticFieldRow::getName, ElasticFieldRow::getKind)
+                .containsExactly(tuple("host", Kind.MAPPED));
+    }
+
+    @Test
     void testNameFilterOnMultiFieldKeepsParentExpanded() {
-        final List<ElasticFieldRow> rows = model.buildRows("KEYWORD",
+        final List<ElasticFieldRow> rows = model.buildRows(
+                Set.of(ElasticFieldListModel.matchKey(Kind.MAPPED, "title.keyword")),
                 List.of(),
                 SortColumn.NAME,
                 true,
@@ -448,7 +561,7 @@ class TestElasticFieldListModel {
     }
 
     private List<ElasticFieldRow> buildRows(final Set<String> expanded) {
-        return model.buildRows("", null, SortColumn.NAME, true, new HashSet<>(expanded));
+        return model.buildRows(null, null, SortColumn.NAME, true, new HashSet<>(expanded));
     }
 
     private static ElasticFieldRow find(final List<ElasticFieldRow> rows, final String name, final Kind kind) {

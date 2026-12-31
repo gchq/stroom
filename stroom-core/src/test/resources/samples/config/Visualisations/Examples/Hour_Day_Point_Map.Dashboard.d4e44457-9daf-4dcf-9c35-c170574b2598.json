@@ -32,7 +32,7 @@
         "special" : false
       }, {
         "name" : "timestamp",
-        "expression" : "floorHour(${timestamp})",
+        "expression" : "startOfHour(${timestamp})",
         "sort" : {
           "order" : 1,
           "direction" : "ASCENDING"

@@ -16,6 +16,7 @@
 
 package stroom.job.impl;
 
+import stroom.job.api.ScheduleTimeZones;
 import stroom.job.shared.GetScheduledTimesRequest;
 import stroom.job.shared.ScheduledTimes;
 import stroom.util.scheduler.Trigger;
@@ -24,10 +25,22 @@ import stroom.util.shared.NullSafe;
 import stroom.util.shared.scheduler.Schedule;
 import stroom.util.shared.scheduler.ScheduleType;
 
+import jakarta.inject.Inject;
+
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 
 class ScheduleService {
+
+    private final Optional<ScheduleTimeZones> scheduleTimeZones;
+
+    @Inject
+    ScheduleService(final Optional<ScheduleTimeZones> scheduleTimeZones) {
+        this.scheduleTimeZones = scheduleTimeZones;
+    }
 
     /**
      * Gets a scheduled time object for a given schedule based on the current
@@ -52,20 +65,22 @@ class ScheduleService {
                 throw new RuntimeException("Schedule expression has not been set");
             }
 
+            // A cron schedule of a document, such as an analytic rule, is read in the document's time zone
+            final ZoneId zoneId = zoneIdOf(request);
             Trigger trigger;
             Schedule workingSchedule = schedule;
             try {
-                trigger = TriggerFactory.create(workingSchedule);
+                trigger = TriggerFactory.create(workingSchedule, zoneId);
             } catch (final RuntimeException e) {
                 switch (workingSchedule.getType()) {
                     // Try other schedule types.
                     case ScheduleType.CRON -> {
                         workingSchedule = new Schedule(ScheduleType.FREQUENCY, workingSchedule.getExpression());
-                        trigger = TriggerFactory.create(workingSchedule);
+                        trigger = TriggerFactory.create(workingSchedule, zoneId);
                     }
                     case ScheduleType.FREQUENCY -> {
                         workingSchedule = new Schedule(ScheduleType.CRON, workingSchedule.getExpression());
-                        trigger = TriggerFactory.create(workingSchedule);
+                        trigger = TriggerFactory.create(workingSchedule, zoneId);
                     }
                     default -> throw e;
                 }
@@ -123,5 +138,15 @@ class ScheduleService {
                     null,
                     e.getMessage());
         }
+    }
+
+    // The time zone of the document that the schedule is of, or UTC
+    private ZoneId zoneIdOf(final GetScheduledTimesRequest request) {
+        if (request.getOwningDoc() == null) {
+            return ZoneOffset.UTC;
+        }
+        return scheduleTimeZones
+                .map(timeZones -> timeZones.zoneIdOf(request.getOwningDoc(), request.getRunAsUser()))
+                .orElse(ZoneOffset.UTC);
     }
 }

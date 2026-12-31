@@ -20,7 +20,7 @@ import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 
 import java.nio.ByteBuffer;
 
@@ -33,7 +33,7 @@ public class DateKeySerde extends SimpleTemporalKeySerde {
     @Override
     Val readPrefix(final ByteBuffer byteBuffer) {
         final long l = byteBuffer.getLong();
-        return ValDate.create(l);
+        return ValDateTime.ofStored(l);
     }
 
     @Override

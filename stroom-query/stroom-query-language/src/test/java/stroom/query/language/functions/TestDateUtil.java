@@ -21,19 +21,40 @@ import stroom.util.exception.ThrowingFunction;
 
 import io.vavr.Tuple;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.text.ParseException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class TestDateUtil {
+
+    @Test
+    void parseLocalOfADayThatTheMonthDoesNotHave() {
+        final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+        assertThat(DateUtil.parseLocal("2024-02-29 10:00", formatter, ZoneOffset.UTC))
+                .isEqualTo(LocalDateTime.of(2024, 2, 29, 10, 0));
+        assertThatThrownBy(() -> DateUtil.parseLocal("2024-02-30 10:00", formatter, ZoneOffset.UTC))
+                .isInstanceOf(DateTimeParseException.class)
+                .hasMessageContaining("Invalid date 'FEBRUARY 30'");
+        // In another time zone it is a day that could not have been changed.
+        assertThatThrownBy(() -> DateUtil.parseLocal("2024-02-30T10:00:00Z", null, ZoneOffset.ofHours(18)))
+                .isInstanceOf(DateTimeParseException.class)
+                .hasMessageContaining("Invalid date 'FEBRUARY 30'");
+    }
 
     @TestFactory
     Stream<DynamicTest> testCreateNormalDateTimeString() {
@@ -62,6 +83,10 @@ public class TestDateUtil {
                 .addCase("2010-01-01T23:59:59.123+02:00", "2010-01-01T21:59:59.123Z")
                 .addCase("2010-01-01T23:59:59.123-03:00", "2010-01-02T02:59:59.123Z")
 //                .addCase("2010-01-01T23:59:59.123+02:00:00", "2010-01-01T21:59:59.123Z")
+                .addCase("2024-02-29T10:00:00Z", "2024-02-29T10:00:00.000Z")
+                .addCase("2024-02-29T24:00:00Z", "2024-03-01T00:00:00.000Z")
+                .addThrowsCase("2024-02-30T10:00:00Z", IllegalArgumentException.class)
+                .addThrowsCase("2023-02-29T24:00:00+01:00", IllegalArgumentException.class)
                 .addThrowsCase("2010-01-01T23:59:59", IllegalArgumentException.class) // No zone
                 .addThrowsCase("2010-01-01T23:59:59.123+2", IllegalArgumentException.class) // No short offsets
                 .build();
@@ -161,6 +186,13 @@ public class TestDateUtil {
                 .addCase(
                         Tuple.of("20100101 235959123+0200", DateTimeFormatter.ofPattern("yyyyMMdd HHmmssSSSXX"), null),
                         "2010-01-01T21:59:59.123")
+                // A date with an offset but no time.
+                .addCase(
+                        Tuple.of("20100101 +02", DateTimeFormatter.ofPattern("yyyyMMdd X"), ZoneOffset.UTC),
+                        "2009-12-31T22:00:00.000")
+                .addCase(
+                        Tuple.of("20100101", DateTimeFormatter.ofPattern("yyyyMMdd"), ZoneOffset.ofHours(2)),
+                        "2010-01-01T00:00:00.000")
                 .addCase(
                         Tuple.of("20100101 235959123",
                                 DateTimeFormatter.ofPattern("yyyyMMdd HHmmssSSS"),
@@ -212,17 +244,19 @@ public class TestDateUtil {
                 .withOutputType(ZoneId.class)
                 .withSingleArgTestFunction(ThrowingFunction.unchecked(DateUtil::getTimeZone))
                 .withSimpleEqualityAssertion()
-                .addCase(null, ZoneOffset.UTC)
-                .addCase("", ZoneOffset.UTC)
-                .addCase(" ", ZoneOffset.UTC)
-                .addCase("Z", ZoneOffset.UTC)
-                .addCase("+2", ZoneOffset.ofHours(2))
-                .addCase("+02", ZoneOffset.ofHours(2))
-                .addCase("+0200", ZoneOffset.ofHours(2))
+                .addCase("UTC", ZoneOffset.UTC)
                 .addCase("+02:00", ZoneOffset.ofHours(2))
-                .addCase("+020000", ZoneOffset.ofHours(2))
-                .addCase("+02:00:00", ZoneOffset.ofHours(2))
-                .addCase("+02:30:10", ZoneOffset.ofHoursMinutesSeconds(2, 30, 10))
+                .addCase("-05:30", ZoneOffset.ofHoursMinutes(-5, -30))
+                .addCase("Europe/London", ZoneId.of("Europe/London"))
                 .build();
+    }
+
+    // A time zone that is written is `UTC`, an offset as `+01:00` or a place, and nothing else, a blank one included
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " ", "Z", "+2", "+02", "+0200", "+020000", "+02:00:00", "GMT", "BST", "Mars/Base"})
+    void testGetTimeZoneRefused(final String timeZone) {
+        assertThatThrownBy(() -> DateUtil.getTimeZone(timeZone))
+                .isInstanceOf(ParseException.class);
     }
 }

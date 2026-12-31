@@ -39,6 +39,8 @@ public final class ElasticFieldRow implements TreeRow {
     private final String stateNote;
     private final boolean enabled;
     private final boolean enabledEditable;
+    private final boolean manyValues;
+    private final boolean manyValuesEditable;
     private final Expander expander;
 
     /// @param name            the full name of the field
@@ -51,6 +53,8 @@ public final class ElasticFieldRow implements TreeRow {
     ///                        field), or `null` if it can
     /// @param enabled         whether the field is enabled, taking a disabled parent field into account
     /// @param enabledEditable whether the user may change the enabled state from the list
+    /// @param manyValues      whether a search gives the field's values as a list
+    /// @param manyValuesEditable whether the user may set whether a hit can have many values of the field
     /// @param expander        the tree expander state for the row
     public ElasticFieldRow(final String name,
                            final Kind kind,
@@ -61,6 +65,8 @@ public final class ElasticFieldRow implements TreeRow {
                            final String stateNote,
                            final boolean enabled,
                            final boolean enabledEditable,
+                           final boolean manyValues,
+                           final boolean manyValuesEditable,
                            final Expander expander) {
         this.name = name;
         this.kind = kind;
@@ -71,6 +77,8 @@ public final class ElasticFieldRow implements TreeRow {
         this.stateNote = stateNote;
         this.enabled = enabled;
         this.enabledEditable = enabledEditable;
+        this.manyValues = manyValues;
+        this.manyValuesEditable = manyValuesEditable;
         this.expander = expander;
     }
 
@@ -118,6 +126,29 @@ public final class ElasticFieldRow implements TreeRow {
     /// @return `true` if the user may change the enabled state from the list
     public boolean isEnabledEditable() {
         return enabledEditable;
+    }
+
+    /// @return `true` if a search gives the field's values as a list: if its settings, or those of the field it
+    /// is a multi-field of, say a hit can have many, or it is a `dense_vector` field, whose value is an array of
+    /// numbers
+    public boolean isManyValues() {
+        return manyValues;
+    }
+
+    /// @return `true` if the user may set whether a hit can have many values of the field
+    public boolean isManyValuesEditable() {
+        return manyValuesEditable;
+    }
+
+    /// @return `Yes` or `No` for whether a hit can have many values of the field, or nothing for a row that isn't
+    /// a field of the mapping, which has no values
+    public String getManyValuesLabel() {
+        if (kind != Kind.MAPPED) {
+            return "";
+        }
+        return isManyValues()
+                ? "Yes"
+                : "No";
     }
 
     /// @return `true` if the row is a virtual field, whether or not its name clashes with a mapped field

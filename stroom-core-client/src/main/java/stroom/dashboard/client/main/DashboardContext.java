@@ -48,7 +48,32 @@ public interface DashboardContext extends ParamValues {
 
     ExpressionOperator replaceExpression(ExpressionOperator operator, boolean keepUnmatched);
 
+    /// Replaces the parameters of the expression of a search, as [#replaceExpression] does, keeping those it has no
+    /// value for, but with each value of a typed term that is a parameter alone kept, for the server to read as the
+    /// type of the term's field, as the browser doesn't know the types. The search is given their values by
+    /// [#getSearchParams].
+    ///
+    /// @param operator The expression.
+    /// @return The expression with its parameters replaced.
+    ExpressionOperator replaceExpressionForSearch(ExpressionOperator operator);
+
+    /// Gives the parameters of a search: those of the dashboard, and the value of each parameter that is alone in a
+    /// typed term of the expression, which the server reads as the type of the term's field.
+    ///
+    /// @param expression The expression of the search, as [#replaceExpressionForSearch] gives it.
+    /// @return The parameters.
+    List<Param> getSearchParams(ExpressionOperator expression);
+
     Optional<ExpressionOperator> createSelectionHandlerExpression(List<ComponentSelectionHandler> selectionHandlers);
+
+    /// Creates the expression of the selection handlers of a search, as [#createSelectionHandlerExpression] does,
+    /// but with each value of a typed term that is a parameter alone kept, as [#replaceExpressionForSearch] keeps
+    /// it.
+    ///
+    /// @param selectionHandlers The selection handlers.
+    /// @return The expression, or empty if there is none.
+    Optional<ExpressionOperator> createSelectionHandlerExpressionForSearch(
+            List<ComponentSelectionHandler> selectionHandlers);
 
     /// Listens for a component's selection or settings changing, until the registration is removed.
     ///

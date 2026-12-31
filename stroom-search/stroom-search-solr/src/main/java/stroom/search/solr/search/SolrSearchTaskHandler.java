@@ -17,19 +17,32 @@
 package stroom.search.solr.search;
 
 import stroom.docref.DocRef;
+import stroom.index.shared.IndexConstants;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.common.v2.ConditionErrors;
+import stroom.query.common.v2.Coprocessors;
+import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
+import stroom.query.common.v2.LeftOutLog;
+import stroom.query.common.v2.WhereCheck;
+import stroom.query.common.v2.WhereCheck.Outcome;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.search.solr.SolrIndexClientCache;
 import stroom.search.solr.shared.SolrConnectionConfig;
 import stroom.search.solr.shared.SolrIndexDoc;
@@ -47,9 +60,15 @@ import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.DataEntry;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -76,7 +95,9 @@ public class SolrSearchTaskHandler {
                        final FieldIndex fieldIndex,
                        final ValuesConsumer valuesConsumer,
                        final ErrorConsumer errorConsumer,
-                       final LongAdder hitCount) {
+                       final LongAdder hitCount,
+                       final WhereCheck check,
+                       final LeftOut leftOut) {
         if (!Thread.currentThread().isInterrupted()) {
             taskContext.reset();
             taskContext.info(() -> "Searching Solr index");
@@ -88,7 +109,9 @@ public class SolrSearchTaskHandler {
                     fieldIndex,
                     valuesConsumer,
                     errorConsumer,
-                    hitCount);
+                    hitCount,
+                    check,
+                    leftOut);
         }
     }
 
@@ -98,7 +121,9 @@ public class SolrSearchTaskHandler {
                              final FieldIndex fieldIndex,
                              final ValuesConsumer valuesConsumer,
                              final ErrorConsumer errorConsumer,
-                             final LongAdder hitCount) {
+                             final LongAdder hitCount,
+                             final WhereCheck check,
+                             final LeftOut leftOut) {
         final SolrConnectionConfig connectionConfig = solrIndexDoc.getSolrConnectionConfig();
 
         // If there is an error building the query then it will be null here.
@@ -121,7 +146,9 @@ public class SolrSearchTaskHandler {
                                     errorConsumer,
                                     hitCount,
                                     solrIndexDoc,
-                                    connectionConfig);
+                                    connectionConfig,
+                                    check,
+                                    leftOut);
                         } catch (final RuntimeException e) {
                             error(errorConsumer, e);
                         } finally {
@@ -132,6 +159,27 @@ public class SolrSearchTaskHandler {
         } catch (final RuntimeException e) {
             error(errorConsumer, e);
         }
+    }
+
+    // The names of the Stroom date fields of the row and of the check, whose values Solr may give as milliseconds.
+    private Set<String> dateFieldNames(final DocRef indexDocRef, final String[] fieldNames, final WhereCheck check) {
+        final Set<String> names = new HashSet<>();
+        for (final String fieldName : fieldNames) {
+            if (fieldName != null) {
+                names.add(fieldName);
+            }
+        }
+        if (check != null) {
+            names.addAll(check.getFields());
+        }
+        final Set<String> dateFieldNames = new HashSet<>();
+        for (final String name : names) {
+            final IndexField indexField = indexFieldCache.get(indexDocRef, name);
+            if (indexField != null && FieldType.DATE.equals(indexField.getFldType())) {
+                dateFieldNames.add(name);
+            }
+        }
+        return dateFieldNames;
     }
 
     private String[] getStoredFieldNames(final DocRef indexDocRef,
@@ -183,15 +231,20 @@ public class SolrSearchTaskHandler {
                                  final ErrorConsumer errorConsumer,
                                  final LongAdder hitCount,
                                  final SolrIndexDoc solrIndexDoc,
-                                 final SolrConnectionConfig connectionConfig) {
+                                 final SolrConnectionConfig connectionConfig,
+                                 final WhereCheck check,
+                                 final LeftOut leftOut) {
 
         final String[] fieldNames = getStoredFieldNames(indexDocRef, fieldIndex);
 
         final Callback callback = new Callback(
                 hitCount,
                 fieldNames,
+                dateFieldNames(indexDocRef, fieldNames, check),
                 valuesConsumer,
-                errorConsumer);
+                errorConsumer,
+                check,
+                leftOut);
         solrIndexClientCache.context(connectionConfig, solrClient -> {
             try {
                 final QueryResponse response = solrClient.queryAndStreamResponse(solrIndexDoc.getCollection(),
@@ -230,29 +283,113 @@ public class SolrSearchTaskHandler {
         completionLatch.await();
     }
 
-    private static class Callback extends StreamingResponseCallback {
+    /// Makes Stroom's check of each hit, for the parts of the `where` that Solr only narrowed or left to it, which
+    /// Solr gives every stored value of a field for.
+    ///
+    /// @param plan         What Solr searches exactly, narrows, or leaves to the check.
+    /// @param where        The `where` that Solr searched.
+    /// @param coprocessors The coprocessors of the search, which are given the errors of the check.
+    /// @return The check, or empty if Solr searched the whole `where` exactly.
+    static Optional<WhereCheck> createCheck(final IndexSearchPlan plan,
+                                            final ExpressionOperator where,
+                                            final Coprocessors coprocessors) {
+        return WhereCheck.create(
+                where,
+                plan::isChecked,
+                new FieldIndex(),
+                plan::fieldType,
+                coprocessors.getExpressionContext().getDateTimeSettings(),
+                new ExpressionPredicateFactory(),
+                ConditionErrors.where(coprocessors, where));
+    }
+
+    /// Gives every value of a field of a hit, as Stroom reads it, for the check.
+    ///
+    /// @param doc       The hit.
+    /// @param fieldName The name of the field.
+    /// @param date      Whether the field is a Stroom date, which Solr may give as milliseconds.
+    /// @return The values, empty if it has none.
+    static List<Val> valuesOf(final SolrDocument doc, final String fieldName, final boolean date) {
+        final Collection<Object> values = doc.getFieldValues(fieldName);
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        final List<Val> vals = new ArrayList<>(values.size());
+        for (final Object value : values) {
+            vals.add(value == null
+                    ? ValNull.INSTANCE
+                    : toVal(value, date));
+        }
+        return vals;
+    }
+
+    // A value of a hit, as Stroom reads it. A float is a float, which a double would make inexact.
+    private static Val toVal(final Object fieldValue, final boolean dateField) {
+        if (fieldValue instanceof final Date date) {
+            // Solr gives a date field as a date.
+            return ValDateTime.ofStored(date.getTime());
+        } else if (dateField && fieldValue instanceof final Number millis) {
+            // A Stroom date that Solr holds as a number of milliseconds.
+            return ValDateTime.ofStored(millis.longValue());
+        } else if (fieldValue instanceof final Long l) {
+            return ValLong.create(l);
+        } else if (fieldValue instanceof final Integer i) {
+            return ValInteger.create(i);
+        } else if (fieldValue instanceof final Double d) {
+            return ValDouble.create(d);
+        } else if (fieldValue instanceof final Float f) {
+            return ValFloat.create(f);
+        } else if (fieldValue instanceof final Boolean b) {
+            return ValBoolean.create(b);
+        }
+        return ValString.create(fieldValue.toString());
+    }
+
+    // Package-private for testing.
+    static class Callback extends StreamingResponseCallback {
 
         private final LongAdder hitCount;
         private final String[] fieldNames;
+        private final Set<String> dateFieldNames;
         private final ValuesConsumer valuesConsumer;
         private final ErrorConsumer errorConsumer;
+        private final WhereCheck check;
+        private final LeftOut leftOut;
 
         private DocListInfo docListInfo;
 
         Callback(final LongAdder hitCount,
                  final String[] fieldNames,
+                 final Set<String> dateFieldNames,
                  final ValuesConsumer valuesConsumer,
-                 final ErrorConsumer errorConsumer) {
+                 final ErrorConsumer errorConsumer,
+                 final WhereCheck check,
+                 final LeftOut leftOut) {
             this.hitCount = hitCount;
             this.fieldNames = fieldNames;
+            this.dateFieldNames = dateFieldNames;
             this.valuesConsumer = valuesConsumer;
             this.errorConsumer = errorConsumer;
+            this.check = check;
+            this.leftOut = leftOut;
         }
 
         @Override
         public void streamSolrDocument(final SolrDocument doc) {
             try {
                 hitCount.increment();
+
+                // Only the hits that pass Stroom's check of what Solr narrowed go on; one whose fields have too many
+                // values to check is kept, and counted.
+                if (check != null) {
+                    final Outcome outcome = check.testAny(field ->
+                            valuesOf(doc, field, dateFieldNames.contains(field)));
+                    if (outcome == Outcome.LEFT_OUT) {
+                        return;
+                    } else if (outcome == Outcome.NOT_CHECKED) {
+                        notChecked(doc);
+                    }
+                }
 
                 Val[] values = null;
                 for (int i = 0; i < fieldNames.length; i++) {
@@ -265,21 +402,7 @@ public class SolrSearchTaskHandler {
                                 values = new Val[fieldNames.length];
                             }
 
-                            if (fieldValue instanceof Long) {
-                                // TODO Need to handle date fields as ValDate, assuming they come in as longs,
-                                //  but we need the field type from somewhere
-                                values[i] = ValLong.create((Long) fieldValue);
-                            } else if (fieldValue instanceof Integer) {
-                                values[i] = ValInteger.create((Integer) fieldValue);
-                            } else if (fieldValue instanceof Double) {
-                                values[i] = ValDouble.create((Double) fieldValue);
-                            } else if (fieldValue instanceof Float) {
-                                values[i] = ValDouble.create((Float) fieldValue);
-                            } else if (fieldValue instanceof Boolean) {
-                                values[i] = ValBoolean.create((Boolean) fieldValue);
-                            } else {
-                                values[i] = ValString.create(fieldValue.toString());
-                            }
+                            values[i] = toVal(fieldValue, dateFieldNames.contains(fieldName));
                         }
                     }
                 }
@@ -289,6 +412,16 @@ public class SolrSearchTaskHandler {
                 }
             } catch (final RuntimeException e) {
                 error(e);
+            }
+        }
+
+        private void notChecked(final SolrDocument doc) {
+            final String example = "Stream " + doc.getFirstValue(IndexConstants.STREAM_ID) +
+                                   ", event " + doc.getFirstValue(IndexConstants.EVENT_ID);
+            if (leftOut != null) {
+                leftOut.add(WhereCheck.TOO_MANY_VALUES, example);
+            } else {
+                LeftOutLog.add(WhereCheck.TOO_MANY_VALUES, example);
             }
         }
 
@@ -395,7 +528,7 @@ public class SolrSearchTaskHandler {
                 case BYTEARR:
                     return ValErr.create("Byte array not supported");
                 case DATE:
-                    return ValLong.create(entry.longVal());
+                    return ValDateTime.ofStored(entry.longVal());
                 case DOUBLE:
                     return ValDouble.create(entry.doubleVal());
                 case ENTRY_ITER:

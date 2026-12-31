@@ -18,18 +18,21 @@ package stroom.query.language.functions;
 
 import stroom.query.language.functions.ref.StoredValues;
 
+import java.text.ParseException;
+import java.time.DateTimeException;
+import java.time.ZoneId;
 import java.util.function.Supplier;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = InRange.NAME,
         commonCategory = FunctionCategory.LOGIC,
-        commonDescription = "Returns true if the value is between the lower and upper bounds, inclusive. " +
-                "All parameters must be either numbers or ISO date strings.",
+        commonDescription = "Returns true if the value is between the lower and upper bounds, inclusive, as " +
+                "'<=' compares them, so they must be of one kind. It is null if any of them is null.",
         commonReturnType = ValBoolean.class,
         signatures = @FunctionSignature(
-                description = "Returns true if the value is between lower and upper (inclusive). " +
-                              "All parameters must be either numbers or ISO date strings.",
+                description = "Returns true if the value is between lower and upper (inclusive), as '<=' " +
+                              "compares them, so they must be of one kind. It is null if any of them is null.",
                 args = {
                         @FunctionArg(name = "value", argType = Val.class, description = "The value to test."),
                         @FunctionArg(name = "lower", argType = Val.class, description = "The lower bound."),
@@ -37,86 +40,72 @@ import java.util.function.Supplier;
                 }
         )
 )
-public class InRange extends AbstractFunction {
+public class InRange extends AbstractManyChildFunction {
 
     static final String NAME = "inRange";
 
-    public InRange() {
-        super(NAME, 3, 3);
-    }
+    private final Supplier<ZoneId> zone;
 
-    public InRange(final String name) {
+    public InRange(final ExpressionContext expressionContext, final String name) {
         super(name, 3, 3);
+        zone = new QueryZone(expressionContext);
+    }
+
+    // Values of different kinds, or that have no order, and a written null, are refused when compiled.
+    @Override
+    public void setParams(final Param[] params) throws ParseException {
+        super.setParams(params);
+        StaticTypes.checkNotComparedWithNull(params);
+        StaticTypes.checkComparable(params, true);
     }
 
     @Override
-    public Generator createGenerator() {
-        final Param valueParam = params[0];
-        final Param lowerParam = params[1];
-        final Param upperParam = params[2];
-
-        return new Generator() {
-            @Override
-            public void set(final Val[] values, final StoredValues storedValues) {
-                // No-op
-            }
-
-            @Override
-            public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
-                final Val value = valueParam instanceof Function
-                        ? ((Function) valueParam).createGenerator().eval(storedValues, childDataSupplier)
-                        : (Val) valueParam;
-                final Val lower = lowerParam instanceof Function
-                        ? ((Function) lowerParam).createGenerator().eval(storedValues, childDataSupplier)
-                        : (Val) lowerParam;
-                final Val upper = upperParam instanceof Function
-                        ? ((Function) upperParam).createGenerator().eval(storedValues, childDataSupplier)
-                        : (Val) upperParam;
-
-                if (value == null || lower == null || upper == null
-                    || value == ValNull.INSTANCE
-                    || lower == ValNull.INSTANCE
-                    || upper == ValNull.INSTANCE) {
-                    return ValErr.create("Null parameter in between function");
-                }
-
-                // Check if all are date strings
-                if (value instanceof ValString && lower instanceof ValString && upper instanceof ValString) {
-                    try {
-                        final java.time.LocalDate v = java.time.LocalDate.parse(value.toString());
-                        final java.time.LocalDate l = java.time.LocalDate.parse(lower.toString());
-                        final java.time.LocalDate u = java.time.LocalDate.parse(upper.toString());
-                        return ValBoolean.create((!v.isBefore(l)) && (!v.isAfter(u)));
-                    } catch (final Exception e) {
-                        return ValErr.create("Parameters must be valid ISO date strings for between function");
-                    }
-                }
-
-                // Check if all are numeric
-                if (value instanceof ValNumber && lower instanceof ValNumber && upper instanceof ValNumber) {
-                    try {
-                        final double v = value.toDouble();
-                        final double l = lower.toDouble();
-                        final double u = upper.toDouble();
-                        return ValBoolean.create(l <= v && v <= u);
-                    } catch (final Exception e) {
-                        return ValErr.create(
-                                "Parameters must be all numeric or all ISO date strings for between function");
-                    }
-                }
-
-                return ValErr.create("Parameters must be all numeric or all ISO date strings for between function");
-            }
-
-            @Override
-            public void merge(final StoredValues existingValues, final StoredValues newValues) {
-                // No-op
-            }
-        };
+    protected Generator createGenerator(final Generator[] childGenerators) {
+        return new Gen(childGenerators, zone);
     }
 
-    @Override
-    public boolean hasAggregate() {
-        return false;
+
+    // --------------------------------------------------------------------------------
+
+
+    // The first error of the three is the result, then null if any is null, then an error if they are of different
+    // kinds, whose types weren't known when the expression was compiled, as '<=' gives.
+    private static final class Gen extends AbstractManyChildGenerator {
+
+        private final Supplier<ZoneId> zone;
+
+        Gen(final Generator[] childGenerators, final Supplier<ZoneId> zone) {
+            super(childGenerators);
+            this.zone = zone;
+        }
+
+        @Override
+        public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+            final Val value = childGenerators[0].eval(storedValues, childDataSupplier);
+            final Val lower = childGenerators[1].eval(storedValues, childDataSupplier);
+            final Val upper = childGenerators[2].eval(storedValues, childDataSupplier);
+            for (final Val val : new Val[]{value, lower, upper}) {
+                if (val.type().isError()) {
+                    return val;
+                }
+            }
+            Val notComparable = Compare.notComparable(value, lower, true);
+            if (notComparable == null) {
+                notComparable = Compare.notComparable(value, upper, true);
+            }
+            if (notComparable == null) {
+                notComparable = Compare.notComparable(lower, upper, true);
+            }
+            if (notComparable != null) {
+                return notComparable;
+            }
+            try {
+                return ValBoolean.create(Compare.order(value, lower, zone) >= 0
+                                         && Compare.order(value, upper, zone) <= 0);
+            } catch (final DateTimeException e) {
+                // The time zone of the query, that a date is compared with a datetime in, can't be used.
+                return ValErr.create(e.getMessage());
+            }
+        }
     }
 }

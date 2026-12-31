@@ -53,25 +53,48 @@ class TestFloorMapHistogramBuckets {
     }
 
     @Test
-    void durationsAreAcceptableToDurationParse() {
-        // floorTime calls Duration.parse, which takes days and time units but has no month.
-        assertThat(FloorMapHistogramBuckets.durationFor(2L * HOUR)).isEqualTo("PT5M");
-        assertThat(FloorMapHistogramBuckets.durationFor(12L * HOUR)).isEqualTo("PT10M");
-        assertThat(FloorMapHistogramBuckets.durationFor(DAY)).isEqualTo("PT1H");
-        assertThat(FloorMapHistogramBuckets.durationFor(3L * DAY)).isEqualTo("P1D");
-        assertThat(FloorMapHistogramBuckets.durationFor(400L * DAY)).isEqualTo("P30D");
+    void durationsAreInTheShortFormThatParseDurationReads() {
+        // The size of floor() is read by parseDuration, which reads a duration as it is written in StroomQL. A
+        // day of a duration is 24 hours, and a duration has no month.
+        assertThat(FloorMapHistogramBuckets.durationFor(2L * HOUR)).isEqualTo("5m");
+        assertThat(FloorMapHistogramBuckets.durationFor(12L * HOUR)).isEqualTo("10m");
+        assertThat(FloorMapHistogramBuckets.durationFor(DAY)).isEqualTo("1h");
+        assertThat(FloorMapHistogramBuckets.durationFor(3L * DAY)).isEqualTo("1d");
+        assertThat(FloorMapHistogramBuckets.durationFor(400L * DAY)).isEqualTo("30d");
     }
 
     @Test
-    void everyDurationOnTheLadderActuallyParses() {
-        // The whole point of PnD over PnM: Duration.parse rejects months.
+    void everyDurationOnTheLadderIsTheLengthOfItsWidth() {
         final long[] ranges = {0, HOUR, 3L * HOUR, DAY, 3L * DAY, 365L * DAY, 4000L * DAY};
         for (final long range : ranges) {
-            final String iso = FloorMapHistogramBuckets.durationFor(range);
-            assertThat(java.time.Duration.parse(iso).toMillis())
-                    .as("%s should parse to the width for range %d", iso, range)
+            final String text = FloorMapHistogramBuckets.durationFor(range);
+            final long count = Long.parseLong(text.substring(0, text.length() - 1));
+            final long unit = switch (text.charAt(text.length() - 1)) {
+                case 'd' -> DAY;
+                case 'h' -> HOUR;
+                case 'm' -> MINUTE;
+                default -> throw new IllegalStateException("No unit of " + text);
+            };
+            assertThat(count * unit)
+                    .as("%s should be the width for range %d", text, range)
                     .isEqualTo(FloorMapHistogramBuckets.widthFor(range));
         }
+    }
+
+    // The server's floor() counts the multiples of a duration from Monday 1970-01-05T00:00Z, so buckets of 30 days
+    // are counted from there too, and a bucket that the server gives is one that the client has a bar for.
+    @Test
+    void bucketsOfThirtyDaysAreCountedFromTheMondayThatTheServerCountsFrom() {
+        final long monday = 4L * DAY;
+        final long start = monday + 600L * 30L * DAY + 5L * DAY;
+        final long end = start + 400L * DAY;
+
+        assertThat(FloorMapHistogramBuckets.widthFor(end - start)).isEqualTo(30L * DAY);
+        // The bucket that holds the start begins on a multiple of 30 days from that Monday.
+        assertThat(FloorMapHistogramBuckets.bucketIndex(start, end, monday + 600L * 30L * DAY)).isEqualTo(-1);
+        assertThat(FloorMapHistogramBuckets.bucketIndex(start, end, start)).isZero();
+        assertThat(FloorMapHistogramBuckets.bucketIndex(start, end, monday + 601L * 30L * DAY - 1)).isZero();
+        assertThat(FloorMapHistogramBuckets.bucketIndex(start, end, monday + 601L * 30L * DAY)).isEqualTo(1);
     }
 
     @Test

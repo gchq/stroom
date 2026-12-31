@@ -40,7 +40,7 @@ public final class HoppingWindow implements Window {
     private final String timeZone;
 
     /// Creates the time windows of a `window` clause, as in
-    /// `window EventTime by 1d advance 1h offset 6h`.
+    /// `window EventTime by P1D advance 1h offset 6h`.
     ///
     /// @param timeField   The field whose time puts a row in its windows.
     /// @param windowSize  The size of each window, as a duration such as `1d`.

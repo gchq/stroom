@@ -25,6 +25,11 @@ abstract class AbstractStaticFunction implements Function, Appendable {
     private final String name;
     private final Generator gen;
 
+    @Override
+    public Type staticType() {
+        return StaticTypes.declared(getClass().getAnnotation(FunctionDef.class), 0);
+    }
+
     AbstractStaticFunction(final String name, final Generator gen) {
         this.name = name;
         this.gen = gen;

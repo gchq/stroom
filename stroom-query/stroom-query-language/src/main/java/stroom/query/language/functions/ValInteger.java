@@ -84,7 +84,8 @@ public final class ValInteger implements ValNumber {
 
     @Override
     public void appendString(final StringBuilder sb) {
-        sb.append(this);
+        // A whole number written in an expression is a long, so an integer is written as a cast of one.
+        sb.append("toInteger(").append(this).append(')');
     }
 
     @Override

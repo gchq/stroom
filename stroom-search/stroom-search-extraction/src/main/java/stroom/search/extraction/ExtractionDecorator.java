@@ -26,17 +26,26 @@ import stroom.pipeline.PipelineStore;
 import stroom.pipeline.factory.PipelineDataCache;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.data.PipelineData;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
+import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.Coprocessors;
+import stroom.query.common.v2.ExpressionPredicateFactory;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.RerankScoringFilter;
 import stroom.query.common.v2.RerankScoringFilterFactory;
 import stroom.query.common.v2.SearchProgressLog;
 import stroom.query.common.v2.SearchProgressLog.SearchPhase;
+import stroom.query.common.v2.WhereCheck;
+import stroom.query.common.v2.WhereCheck.Outcome;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValList;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.search.extraction.StreamEventMap.EventSet;
 import stroom.security.api.SecurityContext;
 import stroom.task.api.ExecutorProvider;
@@ -55,6 +64,7 @@ import stroom.util.pipeline.scope.PipelineScopeRunnable;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +82,10 @@ import java.util.function.Supplier;
 public class ExtractionDecorator {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ExtractionDecorator.class);
+    // Rows that Stroom couldn't check, as neither the pipeline nor the index gave the value of a field it needs.
+    private static final String NOT_CHECKED =
+            "Rows kept without Stroom's check of the where, as neither the extraction pipeline nor the index gave " +
+            "the value of a field it checks";
 
     private static final ThreadPool STREAM_MAP_CREATOR_THREAD_POOL = new ThreadPoolImpl(
             "Extraction - Stream Map Creator");
@@ -93,8 +107,13 @@ public class ExtractionDecorator {
     private final RerankScoringFilterFactory rerankScoringFilterFactory;
 
     private final Map<DocRef, PipelineData> pipelineDataMap = new ConcurrentHashMap<>();
+    // The fields that the search has warned had more than one value where they can't, so that each is warned of
+    // once in the search, rather than once in each stream.
+    private final Set<String> fieldsWarnedOfManyValues = ConcurrentHashMap.newKeySet();
     private final StreamEventMap streamEventMap;
     private final StoredDataQueue storedDataQueue;
+    // The fields that Stroom checks for the where, none if it checks nothing.
+    private List<CheckedField> checkedFields = List.of();
     private final Map<DocRef, Receiver> receivers;
     private final List<RerankScoringFilter> rerankScoringFilterList = new ArrayList<>();
 
@@ -135,14 +154,57 @@ public class ExtractionDecorator {
         receivers = new HashMap<>();
     }
 
+    /// Makes the queue that a source gives the rows it finds to, from which they are extracted, if they are, and
+    /// given to the coprocessors, for a source that searches its whole `where` exactly.
+    ///
+    /// @param coprocessors The coprocessors of the search.
+    /// @param query        The query.
+    /// @return The queue.
     public StoredDataQueue createStoredDataQueue(final Coprocessors coprocessors,
                                                  final Query query) {
+        return createStoredDataQueue(coprocessors, query, query.getExpression(), null);
+    }
+
+    /// Makes the queue that a source gives the rows it finds to, from which they are extracted, if they are, and
+    /// given to the coprocessors once Stroom has checked the parts of the `where` that the source only narrowed.
+    ///
+    /// @param coprocessors The coprocessors of the search.
+    /// @param query        The query.
+    /// @param where        The `where` that the source searched.
+    /// @param plan         What the source searched exactly and what Stroom must check, or null if it searched the
+    ///                     whole `where` exactly.
+    /// @return The queue.
+    public StoredDataQueue createStoredDataQueue(final Coprocessors coprocessors,
+                                                 final Query query,
+                                                 final ExpressionOperator where,
+                                                 final IndexSearchPlan plan) {
         // Remember the datasource.
         this.dataSource = query.getDataSource();
 
         // We are going to do extraction or at least filter streams so add fields to the field index to do this.
         coprocessors.getFieldIndex().create(IndexConstants.STREAM_ID);
         coprocessors.getFieldIndex().create(IndexConstants.EVENT_ID);
+        // Stroom's check of what the source only narrowed, whose fields are added to the field index, so are read or
+        // extracted for each row.
+        final Optional<WhereCheck> whereCheck = plan == null
+                ? Optional.empty()
+                : WhereCheck.create(
+                        where,
+                        plan::isChecked,
+                        coprocessors.getFieldIndex(),
+                        plan::fieldType,
+                        coprocessors.getExpressionContext().getDateTimeSettings(),
+                        new ExpressionPredicateFactory(),
+                        ConditionErrors.where(coprocessors, where));
+        checkedFields = whereCheck
+                .map(check -> check.getFields()
+                        .stream()
+                        .map(field -> new CheckedField(field,
+                                coprocessors.getFieldIndex().getPos(field),
+                                plan.isStored(field)))
+                        .toList())
+                .orElse(List.of());
+        final LeftOut leftOut = coprocessors.getLeftOut();
         coprocessors.forEachExtractionCoprocessor((docRef, coprocessorSet) -> {
             // We assume all coprocessors for the same extraction use the same field index map.
             // This is only the case at the moment as the CoprocessorsFactory creates field index maps this way.
@@ -166,9 +228,24 @@ public class ExtractionDecorator {
                     valuesConsumer,
                     coprocessors.getErrorConsumer());
             optionalRerankScoringFilter.ifPresent(rerankScoringFilterList::add);
-            final ValuesConsumer consumer = optionalRerankScoringFilter
+            final ValuesConsumer scored = optionalRerankScoringFilter
                     .map(rerankScoringFilter -> (ValuesConsumer) rerankScoringFilter)
                     .orElse(valuesConsumer);
+            // Only the rows that pass the check go on. A row that has no value of a field the check needs, as the
+            // pipeline doesn't give it and the index doesn't store it, is kept as the index found it, and counted.
+            final ValuesConsumer consumer = whereCheck
+                    .map(check -> (ValuesConsumer) values -> {
+                        final CheckedField missing = missing(values);
+                        if (missing != null) {
+                            if (leftOut != null) {
+                                leftOut.add(NOT_CHECKED, missing.name());
+                            }
+                            scored.accept(values);
+                        } else if (passes(check, values, checkedFields, leftOut, () -> exampleOf(values, fieldIndex))) {
+                            scored.accept(values);
+                        }
+                    })
+                    .orElse(scored);
 
             // Add the receiver.
             receivers.put(docRef, new Receiver(fieldIndex, consumer));
@@ -444,10 +521,17 @@ public class ExtractionDecorator {
                             final FieldValueExtractor fieldValueExtractor =
                                     fieldValueExtractorFactory.create(dataSource, receiver.fieldIndex);
                             final StandardFieldListConsumer fieldListConsumer =
-                                    new StandardFieldListConsumer(fieldValueExtractor);
+                                    new StandardFieldListConsumer(fieldValueExtractor,
+                                            errorConsumer,
+                                            fieldsWarnedOfManyValues);
                             fieldListConsumer.setQueryKey(queryKey);
                             fieldListConsumer.setFieldIndex(receiver.fieldIndex);
-                            fieldListConsumer.setReceiver(receiver.valuesConsumer);
+                            // A field that the pipeline doesn't give has the value the index stored, if it did.
+                            final Map<Long, Val[]> storedValues = storedValues(events);
+                            fieldListConsumer.setReceiver(values -> receiver.valuesConsumer.accept(
+                                    withStored(values,
+                                            storedOf(values, storedValues, receiver.fieldIndex),
+                                            checkedFields)));
                             fieldListConsumerHolderProvider.get().setFieldListConsumer(fieldListConsumer);
 
                             final QueryInfoHolder queryInfoHolder = queryInfoHolderProvider.get();
@@ -489,7 +573,8 @@ public class ExtractionDecorator {
                                 LOGGER.debug("Interrupted, breaking out");
                                 break;
                             }
-                            receiver.valuesConsumer.accept(event.getValues());
+                            receiver.valuesConsumer.accept(
+                                    withStored(event.getValues(), event.getValues(), checkedFields));
                             extractionCount.increment();
                         }
                     }
@@ -507,6 +592,125 @@ public class ExtractionDecorator {
                 errorConsumer.add(extractionException);
             }
         }
+    }
+
+    /// Tells whether a row passes the check. A row with a list of values of a field it checks, as a field that can
+    /// have many values gives, passes if any of them does, as the index finds it, and one with too many to try is
+    /// kept and counted.
+    ///
+    /// @param check         The check.
+    /// @param values        The row.
+    /// @param checkedFields The fields that the check reads, with their positions in the row.
+    /// @param leftOut       Where a row kept unchecked is counted, or null for nowhere.
+    /// @param example       Gives the row as an example of one kept unchecked.
+    /// @return True if the row is kept.
+    static boolean passes(final WhereCheck check,
+                          final Val[] values,
+                          final List<CheckedField> checkedFields,
+                          final LeftOut leftOut,
+                          final Supplier<String> example) {
+        boolean lists = false;
+        for (final CheckedField field : checkedFields) {
+            lists |= values[field.pos()] instanceof ValList;
+        }
+        if (!lists) {
+            return check.test(values);
+        }
+        final Map<String, List<Val>> byField = new HashMap<>();
+        for (final CheckedField field : checkedFields) {
+            final Val value = values[field.pos()];
+            byField.put(field.name(), value instanceof final ValList list
+                    ? list.getValues()
+                    : Collections.singletonList(value));
+        }
+        final Outcome outcome = check.testAny(byField::get);
+        if (outcome == Outcome.NOT_CHECKED && leftOut != null) {
+            leftOut.add(WhereCheck.TOO_MANY_VALUES, example.get());
+        }
+        return outcome != Outcome.LEFT_OUT;
+    }
+
+    /// Names a row by its stream and event, as an example of a row kept unchecked.
+    ///
+    /// @param values     The row.
+    /// @param fieldIndex The positions of the row's fields.
+    /// @return The example, with null for an id the row doesn't have.
+    static String exampleOf(final Val[] values, final FieldIndex fieldIndex) {
+        return "Stream " + valueAt(values, fieldIndex.getPos(IndexConstants.STREAM_ID))
+               + ", event " + valueAt(values, fieldIndex.getPos(IndexConstants.EVENT_ID));
+    }
+
+    private static Val valueAt(final Val[] values, final Integer pos) {
+        return pos == null || pos >= values.length
+                ? null
+                : values[pos];
+    }
+
+    // The values that the index stored for each event, by its id, when Stroom checks a field, or null if it doesn't.
+    private Map<Long, Val[]> storedValues(final Set<Event> events) {
+        if (checkedFields.isEmpty()) {
+            return null;
+        }
+        final Map<Long, Val[]> map = new HashMap<>();
+        for (final Event event : events) {
+            map.put(event.getEventId(), event.getValues());
+        }
+        return map;
+    }
+
+    /// Gives the values that the index stored for the event of an extracted row, found by its id.
+    ///
+    /// @param values       The extracted row.
+    /// @param storedValues The values the index stored, by the id of each event, or null if not read.
+    /// @param fieldIndex   The positions of the row's fields.
+    /// @return The stored values, or null if the row has no id or the event isn't known, as when the pipeline
+    /// doesn't give the id.
+    static Val[] storedOf(final Val[] values, final Map<Long, Val[]> storedValues, final FieldIndex fieldIndex) {
+        if (storedValues == null) {
+            return null;
+        }
+        final Integer eventIdPos = fieldIndex.getPos(IndexConstants.EVENT_ID);
+        final Val eventId = eventIdPos == null || eventIdPos >= values.length
+                ? null
+                : values[eventIdPos];
+        return eventId != null && eventId.type().isNumber()
+                ? storedValues.get(eventId.toLong())
+                : null;
+    }
+
+    /// Gives each field that Stroom checks and that a row has no value of the value the index stored, and no value
+    /// at all if the index stores the field and has none there. Where the stored values aren't known, a field the
+    /// row has no value of stays missing, so that the row is kept unchecked and counted, and not left out.
+    ///
+    /// @param values        The row, which is changed.
+    /// @param stored        The values the index stored for the row's event, or null if not known.
+    /// @param checkedFields The fields that Stroom checks.
+    /// @return The row.
+    static Val[] withStored(final Val[] values, final Val[] stored, final List<CheckedField> checkedFields) {
+        if (checkedFields.isEmpty() || stored == null) {
+            return values;
+        }
+        for (final CheckedField field : checkedFields) {
+            final int pos = field.pos();
+            if (pos < values.length && values[pos] == null) {
+                if (pos < stored.length && stored[pos] != null) {
+                    values[pos] = stored[pos];
+                } else if (field.stored()) {
+                    values[pos] = ValNull.INSTANCE;
+                }
+            }
+        }
+        return values;
+    }
+
+    // The first field that Stroom checks that a row has no value of, or null if it has them all.
+    private CheckedField missing(final Val[] values) {
+        for (final CheckedField field : checkedFields) {
+            if (field.pos() >= values.length || values[field.pos()] == null) {
+                return field;
+            }
+        }
+        return null;
     }
 
     private PipelineData getPipelineData(final DocRef pipelineRef) {
@@ -533,6 +737,15 @@ public class ExtractionDecorator {
 
 
     private record Receiver(FieldIndex fieldIndex, ValuesConsumer valuesConsumer) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A field that Stroom checks, its position in a row, and whether the index stores it.
+    record CheckedField(String name, int pos, boolean stored) {
 
     }
 }

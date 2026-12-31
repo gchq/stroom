@@ -26,15 +26,26 @@ import stroom.query.api.QueryJoin;
 import stroom.query.api.TableSettings;
 import stroom.query.api.TimeRange;
 import stroom.query.api.token.AbstractToken;
-import stroom.query.api.token.KeywordGroup;
-import stroom.query.api.token.QuotedStringToken;
 import stroom.query.api.token.TokenException;
-import stroom.query.api.token.TokenGroup;
-import stroom.query.api.token.TokenType;
 import stroom.query.language.JoinWhereSplitter.JoinedSource;
 import stroom.query.language.JoinWhereSplitter.Split;
+import stroom.query.language.functions.ExpressionParser;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.SourceText;
+import stroom.query.language.grammar.StroomQLLexer;
+import stroom.query.language.grammar.StroomQLParser.AdditiveContext;
+import stroom.query.language.grammar.StroomQLParser.ExpressionContext;
+import stroom.query.language.grammar.StroomQLParser.FromClauseContext;
+import stroom.query.language.grammar.StroomQLParser.JoinClauseContext;
+import stroom.query.language.grammar.StroomQLParser.QueryContext;
+import stroom.query.language.grammar.StroomQLParser.QuerySourceContext;
+import stroom.query.language.grammar.StroomQLParser.SourceContext;
+import stroom.query.language.grammar.StroomQLParser.SqlContext;
 import stroom.util.shared.NullSafe;
+
+import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.tree.TerminalNode;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -42,10 +53,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// The from clause and join lines of a StroomQL query while [SearchRequestFactory] parses it, with
+/// The from clause and join lines of a StroomQL query while [SearchRequestFactory] reads it, with
 /// the `exists` and `in` forms of where that become joins, and the placing of where and filter once
 /// the joins are known.
 final class JoinClauses {
+
+    private static final String BRACKETED_SQL_MESSAGE = "Put the sql clause of a bracketed query inside its "
+                                                        + "brackets, straight after its from";
 
     private final Parser parser;
     private final FieldIndex fieldIndex;
@@ -60,11 +74,12 @@ final class JoinClauses {
     private final Map<String, String> postJoinColumns = new LinkedHashMap<>();
     // The number of fields named in the from and join lines; any later ones are named elsewhere.
     private int fieldCountInKeys;
+    // The where conditions that are tested on the joined rows, once they are placed.
+    private ExpressionOperator postJoinConditions;
     // The alias of the first source, and the bracketed query in from, if there is one.
     private String firstAlias;
     private ParsedQuery fromQuery;
-    // The join line being parsed, which still needs its keys, and the finished ones.
-    private PendingJoin pendingJoin;
+    // The join lines read so far.
     private final List<PendingJoin> joins = new ArrayList<>();
 
     /// @param parser     The parser of the query, for the parts of it the joins need.
@@ -101,8 +116,7 @@ final class JoinClauses {
     ///
     /// @return True if a join has a time window.
     boolean hasWindowedJoin() {
-        return joins.stream().anyMatch(join -> join.window != null)
-               || (pendingJoin != null && pendingJoin.window != null);
+        return joins.stream().anyMatch(join -> join.window != null);
     }
 
     /// Gets the hidden columns that the where conditions on joined rows test, once where is placed.
@@ -112,117 +126,110 @@ final class JoinClauses {
         return postJoinColumns;
     }
 
-    /// Checks that the last join line had its keys, at the end of the query.
-    ///
-    /// @throws TokenException If a join line has no on clause.
-    void checkNoPendingJoin() {
-        if (pendingJoin != null) {
-            throw new TokenException(pendingJoin.token, JoinLineParser.getMissingKeysMessage(pendingJoin.alias));
+    // The SQL is a single quoted string. A triple-quoted one is taken as written, so it can hold double quotes and
+    // backslashes without escaping.
+    private void processSql(final SqlContext sql, final Query.Builder queryBuilder) {
+        final SourceText source = parser.source();
+        // What follows the word sql.
+        final List<Token> values = new ArrayList<>();
+        for (int i = 1; i < sql.getChildCount(); i++) {
+            values.add(((TerminalNode) sql.getChild(i)).getSymbol());
         }
+        if (values.isEmpty()) {
+            throw source.refuse(sql, "Expected the SQL to run after sql, as a quoted string, "
+                                     + "e.g. sql \"\"\"select * from my_table\"\"\"");
+        }
+        final Token value = values.getFirst();
+        if (value.getType() != StroomQLLexer.TEXT
+            && value.getType() != StroomQLLexer.TRIPLE_TEXT
+            && value.getType() != StroomQLLexer.BAD_TEXT) {
+            throw source.refuse(value, "The SQL must be a quoted string, e.g. "
+                                       + "sql \"\"\"select * from my_table\"\"\"");
+        }
+        if (values.size() > 1) {
+            throw source.refuse(values.get(1), "Unexpected token after the SQL");
+        }
+        queryBuilder.nativeQuery(ExpressionParser.quotedText(source, value));
     }
 
-    // The SQL is a single quoted string. A triple-quoted one is taken as written, so it can hold
-    // double quotes and backslashes without escaping.
-    private void processSql(final KeywordGroup keywordGroup, final Query.Builder queryBuilder) {
-        final List<AbstractToken> children = keywordGroup.getChildren();
-        if (children.isEmpty()) {
-            throw new TokenException(keywordGroup, "Expected the SQL to run after sql, as a quoted string, "
-                                                   + "e.g. sql \"\"\"select * from my_table\"\"\"");
-        }
-        final AbstractToken sql = children.getFirst();
-        if (!(sql instanceof QuotedStringToken)) {
-            throw new TokenException(sql, "The SQL must be a quoted string, e.g. "
-                                          + "sql \"\"\"select * from my_table\"\"\"");
-        }
-        if (children.size() > 1) {
-            throw new TokenException(children.get(1), "Unexpected token after the SQL");
-        }
-        queryBuilder.nativeQuery(sql.getUnescapedText());
-    }
-
-    /// Parses the from clause: a data source or a bracketed query, then an optional alias.
+    /// Reads the from clause: a data source or a bracketed query, then an optional alias and sql.
     ///
-    /// @param keywordGroup The from clause.
+    /// @param ctx          The from clause.
     /// @param queryBuilder The query, which takes the data source.
-    void processFrom(final KeywordGroup keywordGroup, final Query.Builder queryBuilder) {
-        fromToken = keywordGroup;
-        final List<AbstractToken> children = keywordGroup.getChildren();
-        if (children.isEmpty()) {
-            throw new TokenException(keywordGroup, "Expected data source value");
-        }
-
-        final AbstractToken source = children.getFirst();
-        if (source instanceof final TokenGroup bracketedQuery) {
-            fromQuery = parser.parseBracketedQuery(bracketedQuery);
+    void processFrom(final FromClauseContext ctx, final Query.Builder queryBuilder) {
+        final SourceText source = parser.source();
+        fromToken = source.token(ctx);
+        if (ctx.source() instanceof final QuerySourceContext bracketedQuery) {
+            fromQuery = parser.parseBracketedQuery(bracketedQuery.query(), bracketedQuery);
         } else {
-            queryBuilder.dataSource(parser.resolveDataSource(source));
+            queryBuilder.dataSource(parser.resolveDataSource(ctx.source()));
         }
-        firstAlias = JoinLineParser.parseAlias(children);
-    }
-
-    /// Parses a sql clause, which belongs to the source straight before it: the from source, or the
-    /// source of the join line being parsed.
-    ///
-    /// @param keywordGroup   The sql clause.
-    /// @param consumedTokens The clauses parsed so far.
-    /// @param queryBuilder   The query, which takes the first source's SQL.
-    void processSqlClause(final KeywordGroup keywordGroup,
-                          final List<TokenType> consumedTokens,
-                          final Query.Builder queryBuilder) {
-        if (pendingJoin != null) {
-            if (pendingJoin.bracketedQuery != null) {
-                throw new TokenException(keywordGroup, "Put the sql clause of a bracketed query inside its "
-                                                       + "brackets, straight after its from");
-            } else if (pendingJoin.sqlToken != null) {
-                throw new TokenException(keywordGroup, "A join line can only have one sql clause");
-            }
-            pendingJoin.sqlToken = keywordGroup;
-            processSql(keywordGroup, pendingJoin.queryBuilder);
-        } else if (!consumedTokens.isEmpty() && TokenType.FROM.equals(consumedTokens.getLast())) {
+        firstAlias = JoinLineParser.parseAlias(source, ctx.alias());
+        if (ctx.sql() != null) {
             if (fromQuery != null) {
-                throw new TokenException(keywordGroup, "Put the sql clause of a bracketed query inside its "
-                                                       + "brackets, straight after its from");
+                throw source.refuse(ctx.sql(), BRACKETED_SQL_MESSAGE);
             }
-            sqlToken = keywordGroup;
-            processSql(keywordGroup, queryBuilder);
-        } else {
-            throw new TokenException(keywordGroup, "A sql clause must come straight after the data source "
-                                                   + "it is for, after from or in a join line");
+            sqlToken = source.token(ctx.sql());
+            processSql(ctx.sql(), queryBuilder);
         }
     }
 
-    /// Parses a join line: its kind and `join`, then a data source or a bracketed query, then an
-    /// optional alias. Its keys follow in an on clause.
+    /// Reads a join line: its kind and `join`, then a data source or a bracketed query, then an optional alias and
+    /// sql, then on and its keys, with an optional time window.
     ///
-    /// @param keywordGroup The join line.
-    void processJoin(final KeywordGroup keywordGroup) {
-        final JoinType type = JoinLineParser.getJoinType(keywordGroup);
-        final List<AbstractToken> children = keywordGroup.getChildren();
-        if (children.isEmpty()) {
-            throw new TokenException(keywordGroup, "Expected the data source to join after "
-                                                   + type.getDisplayValue());
-        }
-
-        final AbstractToken source = children.getFirst();
+    /// @param ctx The join line.
+    void processJoin(final JoinClauseContext ctx) {
+        final SourceText source = parser.source();
+        final JoinType type = JoinLineParser.getJoinType(source, ctx);
+        final AbstractToken token = source.token(ctx);
         final PendingJoin join;
-        if (source instanceof final TokenGroup bracketedQuery) {
-            final ParsedQuery parsedQuery = parser.parseBracketedQuery(bracketedQuery);
-            join = new PendingJoin(keywordGroup, type, parsedQuery.query().copy(), parsedQuery);
+        if (ctx.source() instanceof final QuerySourceContext bracketedQuery) {
+            final ParsedQuery parsedQuery = parser.parseBracketedQuery(bracketedQuery.query(), bracketedQuery);
+            join = new PendingJoin(token, type, parsedQuery.query().copy(), parsedQuery);
         } else {
-            join = new PendingJoin(keywordGroup, type, createJoinedQuery(parser.resolveDataSource(source)), null);
+            join = new PendingJoin(token, type, createJoinedQuery(parser.resolveDataSource(ctx.source())), null);
         }
 
-        final String givenAlias = JoinLineParser.parseAlias(children);
+        final String givenAlias = JoinLineParser.parseAlias(source, ctx.alias());
         if (givenAlias == null && join.bracketedQuery != null) {
-            throw new TokenException(keywordGroup, "A bracketed query in a join line needs an alias for "
-                                                   + "its fields, e.g. ( ... ) as x");
+            throw source.refuse(ctx, "A bracketed query in a join line needs an alias for its fields, e.g. "
+                                     + "( ... ) as x");
         }
         final String alias = givenAlias != null
                 ? givenAlias
                 : join.queryBuilder.build().getDataSource().getName();
-        checkAliasUnused(alias, firstAlias, keywordGroup, "Give this join line its own, e.g. as x");
+        checkAliasUnused(alias, firstAlias, token, "Give this join line its own, e.g. as x");
         join.alias = alias;
-        pendingJoin = join;
+
+        if (ctx.sql() != null) {
+            if (join.bracketedQuery != null) {
+                throw source.refuse(ctx.sql(), BRACKETED_SQL_MESSAGE);
+            }
+            join.sqlToken = source.token(ctx.sql());
+            processSql(ctx.sql(), join.queryBuilder);
+        }
+
+        if (ctx.ON() == null) {
+            throw new TokenException(token, JoinLineParser.getMissingKeysMessage(alias));
+        } else if (ctx.expression() == null) {
+            throw source.refuse(ctx.ON().getSymbol(), "Expected the keys to join on after on, e.g. on UserId = "
+                                                      + JoinLineParser.getFieldReference(alias, "UserId"));
+        }
+        join.keys = JoinLineParser.parseKeys(
+                source,
+                ctx.expression(),
+                alias,
+                JoinLineParser.getFieldlessAliases(joins),
+                parser::parseKeyExpression);
+        if (ctx.joinWindow() != null) {
+            join.window = JoinLineParser.parseWindow(source, ctx.joinWindow());
+        }
+        if (join.bracketedQuery == null) {
+            parser.checkNativeQuery(join.queryBuilder.build(), join.sqlToken, join.token);
+        }
+        joins.add(join);
+        // Every field named after this, by eval, select and the rest, is named outside the keys.
+        fieldCountInKeys = fieldIndex.size();
     }
 
     // The search of a joined data source, which shares the params and time range of the query.
@@ -233,8 +240,8 @@ final class JoinClauses {
                 .timeRange(parser.getTimeRange());
     }
 
-    // Refuses an alias that the first source or another join already uses. The first source is
-    // known by its alias, or for the exists and in forms by its data source's name if it has none.
+    // Refuses an alias that the first source or another join already uses. The first source is known by its alias,
+    // or for the exists and in forms by its data source's name if it has none.
     private void checkAliasUnused(final String alias,
                                   final String firstSourceName,
                                   final AbstractToken errorToken,
@@ -245,93 +252,66 @@ final class JoinClauses {
         }
     }
 
-    /// Rewrites the `exists` and `in` forms at the top level of where into semi and anti joins, as if
-    /// they were join lines. See [WhereSubqueries].
+    /// Makes the `exists` and `in` forms at the top level of where into semi and anti joins, as if they were join
+    /// lines. See [WhereSubqueries].
     ///
-    /// @param where        The where clause.
-    /// @param queryBuilder The query, whose data source names the first source's fields if it has no
-    ///                     alias.
-    /// @return The where clause without the forms.
-    KeywordGroup addWhereSubqueryJoins(final KeywordGroup where, final Query.Builder queryBuilder) {
-        final WhereSubqueries.Extracted extracted = WhereSubqueries.extractForms(where, bracketed);
+    /// @param where        The conditions of the where clause.
+    /// @param queryBuilder The query, whose data source names the first source's fields if it has no alias.
+    /// @return The other conditions of where, joined by `and`.
+    List<ParserRuleContext> addWhereSubqueryJoins(final ExpressionContext where, final Query.Builder queryBuilder) {
+        final SourceText source = parser.source();
+        final WhereSubqueries.Extracted extracted = WhereSubqueries.extractForms(source, where, bracketed);
         if (!extracted.forms().isEmpty()) {
             final String outerName = firstAlias != null
                     ? firstAlias
                     : NullSafe.get(queryBuilder.build().getDataSource(), DocRef::getName);
             if (outerName == null) {
-                throw new TokenException(extracted.forms().getFirst().errorToken(), "Give the bracketed query "
-                        + "in from an alias to name its fields in where exists or in (from ...), e.g. as x");
+                throw source.refuse(extracted.forms().getFirst().at(), "Give the bracketed query in from an alias "
+                                                                       + "to name its fields in where exists or in "
+                                                                       + "(from ...), e.g. as x");
             }
             extracted.forms().forEach(form -> addSubqueryJoin(form, outerName));
         }
-        return extracted.where();
+        return extracted.rest();
     }
 
     // Adds the semi or anti join an exists or in form stands for.
     private void addSubqueryJoin(final WhereSubqueries.Form form, final String outerName) {
-        final WhereSubqueries.InnerQuery inner = WhereSubqueries.readInnerQuery(form);
-        final DocRef dataSource = parser.resolveDataSource(inner.source());
+        final SourceText source = parser.source();
+        final WhereSubqueries.InnerQuery inner = WhereSubqueries.readInnerQuery(source, form);
+        final DocRef dataSource = parser.resolveDataSource(inner.from().source());
         final Query.Builder joinQueryBuilder = createJoinedQuery(dataSource);
-        final PendingJoin join = new PendingJoin(form.errorToken(), form.type(), joinQueryBuilder, null);
-        if (inner.sql() != null) {
-            join.sqlToken = inner.sql();
-            processSql(inner.sql(), joinQueryBuilder);
+        final AbstractToken token = source.token(form.at());
+        final PendingJoin join = new PendingJoin(token, form.type(), joinQueryBuilder, null);
+        if (inner.from().sql() != null) {
+            join.sqlToken = source.token(inner.from().sql());
+            processSql(inner.from().sql(), joinQueryBuilder);
         }
-        final String alias = inner.alias() != null
-                ? inner.alias()
+        final String givenAlias = JoinLineParser.parseAlias(source, inner.from().alias());
+        final String alias = givenAlias != null
+                ? givenAlias
                 : dataSource.getName();
-        checkAliasUnused(alias, outerName, form.errorToken(), "Give the bracketed query its own, "
-                                                              + "e.g. (from X as x ...)");
+        checkAliasUnused(alias, outerName, token, "Give the bracketed query its own, e.g. (from X as x ...)");
         join.alias = alias;
 
         final WhereSubqueries.Correlation correlation =
-                WhereSubqueries.splitCorrelation(inner.where(), outerName, alias);
-        final List<WhereSubqueries.KeyFields> keyFields =
-                WhereSubqueries.getKeyFields(form, inner, correlation, alias, outerName, firstAlias != null);
+                WhereSubqueries.splitCorrelation(source, inner.where(), outerName, alias);
+        final List<WhereSubqueries.KeyFields> keyFields = WhereSubqueries.getKeyFields(
+                source, form, inner, correlation, alias, outerName, firstAlias != null);
         keyFields.forEach(fields -> {
             fieldIndex.create(fields.first());
             fieldIndex.create(fields.joined());
         });
         join.keys = keyFields.stream().map(WhereSubqueries.KeyFields::toJoinKey).toList();
 
-        // The bracketed query's other conditions go into its own search, as a joined source's
-        // conditions moved out of where do.
+        // The bracketed query's other conditions go into its own search, as a joined source's conditions moved out
+        // of where do.
         if (!correlation.rest().isEmpty()) {
-            final ExpressionOperator own = ExpressionUtil.simplify(parser.processLogic(correlation.rest()));
+            final ExpressionOperator own = parser.readConditions(correlation.rest());
             joinQueryBuilder.expression(JoinWhereSplitter.withoutAlias(own, alias));
         }
         parser.checkNativeQuery(joinQueryBuilder.build(), join.sqlToken, join.token);
         joins.add(join);
-        fieldCountInKeys = fieldIndex.size();
-    }
-
-    /// Parses the keys of the join line being parsed, as in `on UserId = hr.Username and Host = hr.Host`,
-    /// optionally followed by a time window, as in `within 10m after logon.EventTime`.
-    ///
-    /// @param keywordGroup The on clause.
-    void processOn(final KeywordGroup keywordGroup) {
-        if (pendingJoin == null) {
-            throw new TokenException(keywordGroup, "on can only follow a join line");
-        }
-        final PendingJoin join = pendingJoin;
-        final List<AbstractToken> children = keywordGroup.getChildren();
-        final int windowStart = JoinLineParser.findWindowStart(children);
-        join.keys = JoinLineParser.parseKeys(
-                children.subList(0, windowStart),
-                keywordGroup,
-                join.alias,
-                JoinLineParser.getFieldlessAliases(joins),
-                parser::parseKeyExpression);
-        if (windowStart < children.size()) {
-            join.window = JoinLineParser.parseWindow(children.subList(windowStart, children.size()), keywordGroup);
-        }
-
-        if (join.bracketedQuery == null) {
-            parser.checkNativeQuery(join.queryBuilder.build(), join.sqlToken, join.token);
-        }
-        joins.add(join);
-        pendingJoin = null;
-        // Every field named after this, by eval, select and the rest, is named outside the keys.
         fieldCountInKeys = fieldIndex.size();
     }
 
@@ -353,16 +333,6 @@ final class JoinClauses {
                     throw new TokenException(join.token, "A " + kind + " can't have a time window");
                 }
             }
-        }
-    }
-
-    /// Checks that a join line has had its keys before a clause other than its sql or keys ends it.
-    ///
-    /// @param keywordGroup The next clause.
-    void checkJoinHasKeys(final KeywordGroup keywordGroup) {
-        final TokenType tokenType = keywordGroup.getTokenType();
-        if (pendingJoin != null && !TokenType.SQL.equals(tokenType) && !TokenType.ON.equals(tokenType)) {
-            throw new TokenException(pendingJoin.token, JoinLineParser.getMissingKeysMessage(pendingJoin.alias));
         }
     }
 
@@ -433,21 +403,25 @@ final class JoinClauses {
                         ? null
                         : queryJoins);
 
-        checkFieldlessAliasesUnused(split.postJoin());
+        postJoinConditions = split.postJoin();
         final ExpressionOperator postJoin = JoinWhereSplitter.renameFields(split.postJoin(), field ->
                 postJoinColumns.computeIfAbsent(field, k ->
                         JoinWhereSplitter.POST_JOIN_COLUMN_PREFIX + (postJoinColumns.size() + 1) + "__"));
         tableSettingsBuilder.valueFilter(ExpressionUtil.combine(postJoin, filterExpression));
     }
 
-    // A semi or anti join adds no fields to the rows, so its fields can only be named in its own
-    // keys or in where conditions moved into its own search.
-    private void checkFieldlessAliasesUnused(final ExpressionOperator postJoin) {
+    /// Checks that the fields of a semi or anti join, which adds no fields to the rows, are named only in its own
+    /// keys or in where conditions moved into its own search. This is done once the conditions are placed and every
+    /// column of the query is made, including the hidden ones of filter and having, so that it sees every field
+    /// that the query uses.
+    ///
+    /// @throws TokenException If a field of a semi or anti join is used elsewhere.
+    void checkFieldlessAliasesUnused() {
         final List<String> fieldsUsed = new ArrayList<>();
         final String[] fields = fieldIndex.getFields();
         fieldsUsed.addAll(Arrays.asList(fields).subList(fieldCountInKeys, fields.length));
-        if (postJoin != null) {
-            fieldsUsed.addAll(ExpressionUtil.fields(postJoin));
+        if (postJoinConditions != null) {
+            fieldsUsed.addAll(ExpressionUtil.fields(postJoinConditions));
         }
         JoinLineParser.checkFieldlessFieldsUnused(fieldsUsed, joins);
     }
@@ -456,32 +430,38 @@ final class JoinClauses {
     // --------------------------------------------------------------------------------
 
 
-    /// The parts of [SearchRequestFactory]'s parser that the from clause and join lines need.
+    /// The parts of [SearchRequestFactory]'s reader that the from clause and join lines need.
     interface Parser {
 
-        /// Parses a bracketed query with the params and time range of the query it is in.
+        /// Gets the text of the query, for saying where a mistake is.
         ///
-        /// @param tokenGroup The brackets and their contents.
-        /// @return The parsed query.
-        ParsedQuery parseBracketedQuery(TokenGroup tokenGroup);
+        /// @return The text of the query.
+        SourceText source();
 
-        /// Resolves a data source from its name.
+        /// Reads a bracketed query with the params and time range of the query it is in.
         ///
-        /// @param dataSourceToken The data source's name.
+        /// @param query The bracketed query.
+        /// @param at    The brackets and their contents, to point errors at.
+        /// @return The read query.
+        ParsedQuery parseBracketedQuery(QueryContext query, ParserRuleContext at);
+
+        /// Finds a data source.
+        ///
+        /// @param source The data source, as written after from or join.
         /// @return The data source.
-        DocRef resolveDataSource(AbstractToken dataSourceToken);
+        DocRef resolveDataSource(SourceContext source);
 
-        /// Parses conditions joined by `and`, `or` and `not` into an expression.
+        /// Reads conditions of where that are joined by `and` into an expression.
         ///
-        /// @param tokens The conditions.
+        /// @param parts The conditions.
         /// @return The expression.
-        ExpressionOperator processLogic(List<AbstractToken> tokens);
+        ExpressionOperator readConditions(List<ParserRuleContext> parts);
 
-        /// Parses one side of a join key into its expression text.
+        /// Makes the expression text of one side of a join key.
         ///
-        /// @param tokens The tokens of the side.
+        /// @param side The side.
         /// @return The expression text.
-        String parseKeyExpression(List<AbstractToken> tokens);
+        String parseKeyExpression(AdditiveContext side);
 
         /// Checks that a data source that takes a native query has one, and no other has.
         ///

@@ -16,11 +16,13 @@
 
 package stroom.schedule.client.component;
 
+import stroom.docref.DocRef;
 import stroom.job.shared.ScheduleReferenceTime;
 import stroom.job.shared.ScheduleRestriction;
 import stroom.job.shared.ScheduledTimes;
 import stroom.schedule.client.ScheduledTimeClient;
 import stroom.schedule.client.component.SchedulePickerController;
+import stroom.util.shared.UserRef;
 import stroom.util.shared.scheduler.Schedule;
 import stroom.widget.component.client.Controller;
 
@@ -29,6 +31,7 @@ import com.google.inject.Provider;
 
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /// Checks the schedule in the [ScheduleBox] it is attached to with the server, marking the box
 /// invalid if it is rejected, and opens the "Change Schedule" dialog for it.
@@ -44,6 +47,8 @@ public class ScheduleBoxController extends Controller {
     private final ScheduledTimeClient scheduledTimeClient;
     private ScheduleBox box;
     private ScheduleRestriction scheduleRestriction = new ScheduleRestriction(false, true, true);
+    private DocRef owningDoc;
+    private Supplier<UserRef> runAsUserSupplier = () -> null;
     private Consumer<Consumer<ScheduleReferenceTime>> scheduleReferenceTimeSupplier = consumer ->
             consumer.accept(null);
 
@@ -67,6 +72,16 @@ public class ScheduleBoxController extends Controller {
         box.setOnOpenPicker(this::openPicker);
         box.setOnCheck(this::check);
         return this;
+    }
+
+    /// The document that the schedule is of, such as an analytic rule, so that the picker shows its times in the
+    /// document's time zone.
+    ///
+    /// @param owningDoc         The document, or null for a schedule read in UTC.
+    /// @param runAsUserSupplier Gives the user that the schedule runs as, as now chosen, or null for the current user.
+    public void setOwner(final DocRef owningDoc, final Supplier<UserRef> runAsUserSupplier) {
+        this.owningDoc = owningDoc;
+        this.runAsUserSupplier = runAsUserSupplier;
     }
 
     /// @param scheduleRestriction What the schedule may be, e.g. whether it may run more often
@@ -118,6 +133,7 @@ public class ScheduleBoxController extends Controller {
                     scheduleReferenceTimeSupplier.accept(guard(scheduleReferenceTime -> {
                         final SchedulePickerController picker = schedulePickerProvider.get();
                         picker.setScheduleRestriction(scheduleRestriction);
+                        picker.setOwner(owningDoc, runAsUserSupplier.get());
                         picker.edit(this, schedule, scheduleReferenceTime, chosen -> {
                             if (!Objects.equals(schedule, chosen)) {
                                 box.setValue(chosen, true);

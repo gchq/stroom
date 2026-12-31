@@ -17,6 +17,8 @@
 package stroom.annotation.shared;
 
 import stroom.docref.DocRef;
+import stroom.query.api.datasource.ConditionSet;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 
 import java.util.Arrays;
@@ -49,7 +51,13 @@ public interface AnnotationFields {
     String FEED = "Feed";
 
     QueryField ID_FIELD = QueryField.createId(ID);
-    QueryField UUID_FIELD = QueryField.createId(UUID);
+    // The UUID is text, found by the conditions of an id.
+    QueryField UUID_FIELD = QueryField.builder()
+            .fldName(UUID)
+            .fldType(FieldType.TEXT)
+            .conditionSet(ConditionSet.DEFAULT_ID)
+            .queryable(true)
+            .build();
     QueryField CREATED_ON_FIELD = QueryField.createDate(CREATED_ON);
     QueryField UPDATED_ON_FIELD = QueryField.createDate(UPDATED_ON);
 
@@ -73,8 +81,19 @@ public interface AnnotationFields {
     QueryField ASSIGNED_TO_FIELD = QueryField.createText(ASSIGNED_TO);
     QueryField LABEL_FIELD = QueryField.createText(LABEL);
     QueryField COLLECTION_FIELD = QueryField.createText(COLLECTION);
-    QueryField STREAM_ID_FIELD = QueryField.createText(STREAM_ID);
-    QueryField EVENT_ID_FIELD = QueryField.createText(EVENT_ID);
+    // Their values are longs, found by the exact-match conditions above.
+    QueryField STREAM_ID_FIELD = QueryField.builder()
+            .fldName(STREAM_ID)
+            .fldType(FieldType.LONG)
+            .conditionSet(ConditionSet.DEFAULT_TEXT)
+            .queryable(true)
+            .build();
+    QueryField EVENT_ID_FIELD = QueryField.builder()
+            .fldName(EVENT_ID)
+            .fldType(FieldType.LONG)
+            .conditionSet(ConditionSet.DEFAULT_TEXT)
+            .queryable(true)
+            .build();
     QueryField FEED_FIELD = QueryField.createText(FEED);
 
     List<QueryField> FIELDS = Arrays.asList(

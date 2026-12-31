@@ -23,10 +23,13 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.SearchProgressLog;
 import stroom.query.common.v2.SearchProgressLog.SearchPhase;
+import stroom.query.common.v2.WhereCheck;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.search.extraction.StoredDataQueue;
 import stroom.search.solr.SolrIndexDocCache;
 import stroom.search.solr.search.SearchExpressionQueryBuilder.SearchExpressionQuery;
@@ -86,7 +89,9 @@ public class SolrSearchFactory {
                                           final TaskContext parentContext,
                                           final LongAdder hitCount,
                                           final StoredDataQueue storedDataQueue,
-                                          final ErrorConsumer errorConsumer) {
+                                          final ErrorConsumer errorConsumer,
+                                          final WhereCheck check,
+                                          final LeftOut leftOut) {
         SearchProgressLog.increment(queryKey, SearchPhase.INDEX_SHARD_SEARCH_FACTORY_SEARCH);
 
         // Reload the index.
@@ -116,7 +121,9 @@ public class SolrSearchFactory {
                                     fieldIndex,
                                     storedDataQueue,
                                     errorConsumer,
-                                    hitCount);
+                                    hitCount,
+                                    check,
+                                    leftOut);
                         }), executor)
                 .whenCompleteAsync((r, t) ->
                         taskContextFactory.childContext(parentContext, "Search Index", taskContext -> {
@@ -124,6 +131,20 @@ public class SolrSearchFactory {
                             LOGGER.debug("Complete stored data queue");
                             storedDataQueue.complete();
                         }).run(), executor);
+    }
+
+    /// Gives the plan of what Solr searches exactly, narrows, or leaves to Stroom's check, for an index.
+    ///
+    /// @param indexDocRef The index.
+    /// @return The plan.
+    public IndexSearchPlan createPlan(final DocRef indexDocRef) {
+        return new SearchExpressionQueryBuilder(
+                indexDocRef,
+                indexFieldCache,
+                wordListProvider,
+                config.getMaxBooleanClauseCount(),
+                DateTimeSettings.builder().build())
+                .plan();
     }
 
     private SearchExpressionQuery getQuery(final DocRef indexDocRef,

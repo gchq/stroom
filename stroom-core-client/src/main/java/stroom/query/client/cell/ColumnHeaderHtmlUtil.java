@@ -93,6 +93,12 @@ public class ColumnHeaderHtmlUtil {
         if (column.getSort() != null && column.getSort().getDirection() != null) {
             sb.append("Sort: ").append(column.getSort().getDirection().getDisplayValue()).append('\n');
             sb.append("Sort Priority: ").append(column.getSort().getOrder() + 1).append('\n');
+            if (!column.getSort().isCaseSensitive()) {
+                sb.append("Sort: Ignore Case").append('\n');
+            }
+            if (column.getSort().getNulls() != null) {
+                sb.append("Sort: ").append(column.getSort().getNulls().getDisplayValue()).append('\n');
+            }
         }
 
         if (column.getGroup() != null) {

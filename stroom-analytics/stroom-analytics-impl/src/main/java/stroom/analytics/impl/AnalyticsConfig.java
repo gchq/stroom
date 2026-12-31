@@ -35,8 +35,6 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 public class AnalyticsConfig extends AbstractConfig implements IsStroomConfig, HasDbConfig {
 
     private final AnalyticsDbConfig dbConfig;
-    @JsonPropertyDescription("Name of timezone (ZoneId) that will be used during alert generation.")
-    private final String timezone;
     @JsonPropertyDescription("Configuration for the data store used for analytics.")
     private final AnalyticResultStoreConfig resultStoreConfig;
     @JsonPropertyDescription("Configuration for the data store used for duplicate checks.")
@@ -50,7 +48,6 @@ public class AnalyticsConfig extends AbstractConfig implements IsStroomConfig, H
 
     public AnalyticsConfig() {
         dbConfig = new AnalyticsDbConfig();
-        timezone = "UTC";
         resultStoreConfig = new AnalyticResultStoreConfig();
         duplicateCheckStore = new DuplicateCheckStoreConfig();
         emailConfig = new EmailConfig();
@@ -64,14 +61,12 @@ public class AnalyticsConfig extends AbstractConfig implements IsStroomConfig, H
     @SuppressWarnings("unused")
     @JsonCreator
     public AnalyticsConfig(@JsonProperty("db") final AnalyticsDbConfig dbConfig,
-                           @JsonProperty("timezone") final String timezone,
                            @JsonProperty("resultStore") final AnalyticResultStoreConfig resultStoreConfig,
                            @JsonProperty("duplicateCheckStore") final DuplicateCheckStoreConfig duplicateCheckStore,
                            @JsonProperty("emailConfig") final EmailConfig emailConfig,
                            @JsonProperty("streamingAnalyticCache") final CacheConfig streamingAnalyticCache,
                            @JsonProperty("executionHistoryRetention") final StroomDuration executionHistoryRetention) {
         this.dbConfig = dbConfig;
-        this.timezone = timezone;
         this.resultStoreConfig = resultStoreConfig;
         this.duplicateCheckStore = duplicateCheckStore;
         this.emailConfig = emailConfig;
@@ -83,11 +78,6 @@ public class AnalyticsConfig extends AbstractConfig implements IsStroomConfig, H
     @JsonProperty("db")
     public AnalyticsDbConfig getDbConfig() {
         return dbConfig;
-    }
-
-    @JsonProperty
-    public String getTimezone() {
-        return timezone;
     }
 
     @JsonProperty("resultStore")

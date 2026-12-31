@@ -25,12 +25,19 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 @JsonPropertyOrder({"use", "id", "offsetHours", "offsetMinutes"})
 @Schema(description = "The timezone to apply to a date time value")
 @JsonInclude(Include.NON_DEFAULT)
 public final class UserTimeZone {
+
+    // The areas of the tz database whose ids name a place.
+    private static final List<String> PLACE_AREAS = Arrays.asList(
+            "Africa", "America", "Antarctica", "Arctic", "Asia", "Atlantic", "Australia", "Europe", "Indian",
+            "Pacific");
 
     @Schema(description = "How the time zone will be specified, e.g. " +
                           "from provided client 'Local' time, " +
@@ -41,8 +48,9 @@ public final class UserTimeZone {
     @JsonProperty
     private final Use use;
 
-    @Schema(description = "The id of the time zone, conforming to java.time.ZoneId",
-            example = "GMT")
+    @Schema(description = "The id of the time zone, spelled exactly, which is that of a place in the tz database, "
+                          + "as Europe/London, or an offset from UTC, as +05:30",
+            example = "Europe/London")
     @JsonProperty
     private final String id;
 
@@ -74,6 +82,21 @@ public final class UserTimeZone {
         this.id = Objects.requireNonNullElse(id, "");
         this.offsetHours = Objects.requireNonNullElse(offsetHours, 0);
         this.offsetMinutes = Objects.requireNonNullElse(offsetMinutes, 0);
+    }
+
+    /// Tells whether the id of a time zone is that of a place: an id of the tz database of the form Area/Location,
+    /// as `Europe/London`, whose area is one of the ten that name places. An id of any other form, as `GMT`, `CET`,
+    /// `US/Eastern` and `Etc/GMT+1`, is not one that a time zone is given by, so is not offered where one is picked.
+    /// Whether there is such a place is not told here, as the tz database is not held where this is asked.
+    ///
+    /// @param id The id of a time zone.
+    /// @return True if it has the form of the id of a place.
+    public static boolean isPlaceId(final String id) {
+        if (id == null) {
+            return false;
+        }
+        final int slash = id.indexOf('/');
+        return slash > 0 && slash < id.length() - 1 && PLACE_AREAS.contains(id.substring(0, slash));
     }
 
     public static UserTimeZone local() {

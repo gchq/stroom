@@ -16,6 +16,7 @@
 
 package stroom.search.extraction;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 
@@ -57,6 +58,9 @@ public class ExpressionCopier {
                         builder.addTerm(copiedTerm);
                     }
                 }
+            } else if (child instanceof final ExpressionCondition condition) {
+                // A condition can't be changed, so is its own copy.
+                builder.addItem(condition);
             }
         });
         return builder;
@@ -74,13 +78,7 @@ public class ExpressionCopier {
     }
 
     public static ExpressionTerm.Builder createTermBuilder(final ExpressionTerm expressionTerm) {
-        final ExpressionTerm.Builder builder = ExpressionTerm.builder();
-        builder.enabled(expressionTerm.enabled());
-        builder.field(expressionTerm.getField());
-        builder.condition(expressionTerm.getCondition());
-        builder.value(expressionTerm.getValue());
-        builder.docRef(expressionTerm.getDocRef());
-        builder.options(expressionTerm.getOptions());
-        return builder;
+        // A copy keeps a literal value as a literal.
+        return expressionTerm.copy().enabled(expressionTerm.enabled());
     }
 }

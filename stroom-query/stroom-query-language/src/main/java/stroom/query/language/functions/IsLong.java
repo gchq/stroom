@@ -24,7 +24,7 @@ package stroom.query.language.functions;
         commonReturnType = ValBoolean.class,
         commonReturnDescription = "True if value is a long.",
         signatures = @FunctionSignature(
-                description = "Checks if the passed value has a long data type.",
+                description = "Checks if a value is a long, a whole number.",
                 args = {
                         @FunctionArg(
                                 name = "value",
@@ -49,7 +49,11 @@ class IsLong extends AbstractIsFunction {
 
         @Override
         public Val test(final Val val) {
-            return ValBoolean.create(val instanceof ValLong);
+            // A narrower whole number is only a way to store a long.
+            return ValBoolean.create(val instanceof ValLong
+                                     || val instanceof ValInteger
+                                     || val instanceof ValShort
+                                     || val instanceof ValByte);
         }
     }
 }

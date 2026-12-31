@@ -27,6 +27,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import org.fusesource.restygwt.client.DirectRestService;
 
@@ -38,6 +39,11 @@ public interface ReceiveDataRuleSetResource extends RestResource, DirectRestServ
 
     String BASE_RESOURCE_PATH = "/ruleset" + ResourcePaths.V2;
     String FETCH_HASHED_PATH_PART = "/fetchHashedRules";
+    /// The query parameter by which a proxy asks for a form of the hashed rules.
+    String FORM_PARAM = "form";
+    /// The form of the hashed rules with literals and condition items, which a proxy of this version asks for. Any
+    /// other request gets the old form, which an older proxy can read.
+    String TYPED_FORM = "typed";
 
     @GET
     @Path("/")
@@ -53,7 +59,10 @@ public interface ReceiveDataRuleSetResource extends RestResource, DirectRestServ
     @Operation(
             summary = "Fetch hashed receipt rules",
             operationId = "fetchHashedReceiveDataRules")
-    HashedReceiveDataRules fetchHashedRules();
+    HashedReceiveDataRules fetchHashedRules(
+            @Parameter(description = "The form of the rules: 'typed' for the form with literals and condition "
+                                     + "items, or none for the old form")
+            @QueryParam(FORM_PARAM) String form);
 
     @PUT
     @Path("/")

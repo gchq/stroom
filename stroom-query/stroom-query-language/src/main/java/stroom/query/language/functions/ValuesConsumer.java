@@ -16,7 +16,17 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.functions.ref.LeftOut;
+
 public interface ValuesConsumer {
 
     void accept(Val[] values);
+
+    /// Gives what counts the rows and values that the search these rows are for leaves out because they were an
+    /// error, as rows whose `where` a source tests itself, so that the search reports them.
+    ///
+    /// @return The counts, or null if the rows aren't for a search, when a source logs what it leaves out.
+    default LeftOut getLeftOut() {
+        return null;
+    }
 }

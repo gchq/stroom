@@ -106,6 +106,16 @@ public class StreamingAnalyticCache implements Clearable, EntityEvent.Handler {
                                                + " because a streaming rule can't have a window clause. "
                                                + "Use a table builder or scheduled query rule");
                 }
+                // Nor does it make more rows of an event, as an expand clause does.
+                final boolean hasExpand = NullSafe.list(searchRequest.getResultRequests())
+                        .stream()
+                        .flatMap(resultRequest -> NullSafe.list(resultRequest.getMappings()).stream())
+                        .anyMatch(tableSettings -> NullSafe.hasItems(tableSettings.getExpansions()));
+                if (hasExpand) {
+                    throw new RuntimeException("Unable to process analytic: " + ruleIdentity
+                                               + " because a streaming rule can't have an expand clause. "
+                                               + "Use a table builder or scheduled query rule");
+                }
 
                 if (dataSource == null || !ViewDoc.TYPE.equals(dataSource.getType())) {
                     throw new RuntimeException("Error: Rule needs to reference a view");

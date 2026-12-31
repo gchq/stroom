@@ -62,6 +62,7 @@ import stroom.query.common.v2.SizesProvider;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ParamKeys;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.util.concurrent.ThreadUtil;
@@ -89,6 +90,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.ParseException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -594,7 +596,10 @@ class TestSearchResultCreation {
         for (int j = 0; j < values.length; j++) {
             final String value = values[j];
             final int target = mappings[j];
-            vals[target] = ValString.create(value);
+            // EventTime is a date field, so the index gives a datetime, which the functions of dates take.
+            vals[target] = j == 0
+                    ? ValDateTime.create(Instant.parse(value))
+                    : ValString.create(value);
         }
         consumer.accept(Val.of(vals));
     }
@@ -831,7 +836,7 @@ class TestSearchResultCreation {
                 .addColumns(Column.builder()
                         .id("table-78LF4|7JU9H")
                         .name("EventTime")
-                        .expression("roundMinute(${EventTime})")
+                        .expression("round(${EventTime}, 1m)")
                         .format(Format.DATE_TIME)
                         .sort(new Sort(0, SortDirection.ASCENDING))
                         .group(0)

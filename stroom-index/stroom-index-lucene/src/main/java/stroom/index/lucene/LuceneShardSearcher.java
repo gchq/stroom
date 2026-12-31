@@ -31,6 +31,7 @@ import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.common.v2.SearchProgressLog;
 import stroom.query.common.v2.SearchProgressLog.SearchPhase;
+import stroom.query.language.functions.FieldValues;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
@@ -46,6 +47,7 @@ import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.io.PathCreator;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.Severity;
 
 import org.apache.lucene.document.Document;
 import org.apache.lucene.index.IndexWriter;
@@ -60,9 +62,12 @@ import org.apache.lucene.search.SearcherManager;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.channels.ClosedByInterruptException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
@@ -82,6 +87,8 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
 
     private final QueryKey queryKey;
     private final Query query;
+    // The fields that this search has warned had more than one value where they can't, so it warns once of each.
+    private final Set<String> fieldsWarnedOfManyValues = ConcurrentHashMap.newKeySet();
     private final ScoreMode scoreMode;
 
     LuceneShardSearcher(final IndexShardWriterCache indexShardWriterCache,
@@ -356,12 +363,13 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
 
                 // If the field is null then it isn't stored.
                 if (storedField != null) {
-                    final IndexableField indexableField = document.getField(storedField.getFldName());
+                    final IndexableField[] indexableFields = document.getFields(storedField.getFldName());
 
-                    // If the field is not in fact stored then it will be null here.
-                    if (indexableField != null) {
+                    // If the field is not in fact stored then there are none here.
+                    if (indexableFields.length > 0) {
                         try {
-                            values[i] = fieldFactory.convertValue(storedField, indexableField);
+                            values[i] = storedValue(fieldFactory, storedField, indexableFields,
+                                    fieldsWarnedOfManyValues, errorConsumer);
                         } catch (final RuntimeException e) {
                             error(errorConsumer, e);
                         }
@@ -375,6 +383,35 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
         } catch (final IOException | RuntimeException e) {
             error(errorConsumer, e);
         }
+    }
+
+    /// Gives the value of a stored field of a document: a list of all its values if it can have many, or else its
+    /// first, warning once of a field with more.
+    ///
+    /// @param fieldFactory    Reads each stored value.
+    /// @param storedField     The field.
+    /// @param indexableFields The document's stored values of the field, at least one.
+    /// @param warnedFields    The fields already warned of, to which this one is added when it is warned of.
+    /// @param errorConsumer   Where the warning goes, or null for nowhere.
+    /// @return The value.
+    static Val storedValue(final FieldFactory fieldFactory,
+                           final IndexField storedField,
+                           final IndexableField[] indexableFields,
+                           final Set<String> warnedFields,
+                           final ErrorConsumer errorConsumer) {
+        if (!storedField.isManyValues()) {
+            if (indexableFields.length > 1
+                && errorConsumer != null
+                && warnedFields.add(storedField.getFldName())) {
+                errorConsumer.add(Severity.WARNING, () -> FieldValues.tooManyMessage(storedField.getFldName()));
+            }
+            return fieldFactory.convertValue(storedField, indexableFields[0]);
+        }
+        final List<Val> values = new ArrayList<>(indexableFields.length);
+        for (final IndexableField indexableField : indexableFields) {
+            values.add(fieldFactory.convertValue(storedField, indexableField));
+        }
+        return FieldValues.of(values, true);
     }
 
     /// @return `true` if the thread was interrupted, or the exception was caused by an interruption,

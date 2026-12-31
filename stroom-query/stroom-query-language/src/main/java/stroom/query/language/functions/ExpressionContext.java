@@ -18,6 +18,8 @@ package stroom.query.language.functions;
 
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.HoppingWindow;
+import stroom.query.language.functions.ref.CompileHints;
+import stroom.query.language.functions.ref.LeftOut;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 
@@ -34,6 +36,8 @@ public class ExpressionContext {
     private final AiProvider aiProvider;
     private final HoppingWindow window;
     private final int maxCountDistinctValues;
+    private final LeftOut leftOut;
+    private final CompileHints hints;
 
     public ExpressionContext() {
         this.maxStringLength = 100;
@@ -42,6 +46,8 @@ public class ExpressionContext {
         this.aiProvider = (modelNameOrUuid, systemPrompt, message) -> ValNull.INSTANCE;
         this.window = null;
         this.maxCountDistinctValues = DEFAULT_MAX_COUNT_DISTINCT_VALUES;
+        this.leftOut = new LeftOut();
+        this.hints = new CompileHints();
     }
 
     @JsonCreator
@@ -54,7 +60,9 @@ public class ExpressionContext {
                 stateProvider,
                 aiProvider,
                 null,
-                DEFAULT_MAX_COUNT_DISTINCT_VALUES);
+                DEFAULT_MAX_COUNT_DISTINCT_VALUES,
+                null,
+                null);
     }
 
     private ExpressionContext(final Integer maxStringLength,
@@ -62,13 +70,21 @@ public class ExpressionContext {
                               final StateProvider stateProvider,
                               final AiProvider aiProvider,
                               final HoppingWindow window,
-                              final int maxCountDistinctValues) {
+                              final int maxCountDistinctValues,
+                              final LeftOut leftOut,
+                              final CompileHints hints) {
         this.maxStringLength = Objects.requireNonNullElse(maxStringLength, 0);
         this.dateTimeSettings = dateTimeSettings;
         this.stateProvider = stateProvider;
         this.aiProvider = aiProvider;
         this.window = window;
         this.maxCountDistinctValues = maxCountDistinctValues;
+        this.leftOut = leftOut == null
+                ? new LeftOut()
+                : leftOut;
+        this.hints = hints == null
+                ? new CompileHints()
+                : hints;
     }
 
     public int getMaxStringLength() {
@@ -101,6 +117,24 @@ public class ExpressionContext {
     /// @return The most unique values.
     public int getMaxCountDistinctValues() {
         return maxCountDistinctValues;
+    }
+
+    /// Gets what counts the rows and values that the search leaves out because they were an error, which the
+    /// search reports when it finishes. It isn't part of what makes two contexts equal.
+    ///
+    /// @return The counts.
+    public LeftOut getLeftOut() {
+        return leftOut;
+    }
+
+    /// Gets the hints that are given while a query or an expression is compiled with this context: what is probably
+    /// a mistake, though it still runs. What compiles gives them here, and a search shows them among its messages.
+    /// A copy of this context shares them, unless it is given others. They aren't part of what makes two contexts
+    /// equal.
+    ///
+    /// @return The hints.
+    public CompileHints getHints() {
+        return hints;
     }
 
     @Override
@@ -153,6 +187,8 @@ public class ExpressionContext {
         private AiProvider aiProvider;
         private HoppingWindow window;
         private int maxCountDistinctValues = DEFAULT_MAX_COUNT_DISTINCT_VALUES;
+        private LeftOut leftOut;
+        private CompileHints hints;
 
         private Builder() {
         }
@@ -164,6 +200,8 @@ public class ExpressionContext {
             this.aiProvider = expressionContext.aiProvider;
             this.window = expressionContext.window;
             this.maxCountDistinctValues = expressionContext.maxCountDistinctValues;
+            this.leftOut = expressionContext.leftOut;
+            this.hints = expressionContext.hints;
         }
 
         public Builder maxStringLength(final int maxStringLength) {
@@ -204,6 +242,24 @@ public class ExpressionContext {
             return this;
         }
 
+        /// Sets what counts the rows and values that the search leaves out because they were an error.
+        ///
+        /// @param leftOut The counts, or `null` for new ones.
+        /// @return This builder.
+        public Builder leftOut(final LeftOut leftOut) {
+            this.leftOut = leftOut;
+            return this;
+        }
+
+        /// Sets what the hints of compiling with the context are given to.
+        ///
+        /// @param hints The hints, or `null` for new ones.
+        /// @return This builder.
+        public Builder hints(final CompileHints hints) {
+            this.hints = hints;
+            return this;
+        }
+
         public ExpressionContext build() {
             return new ExpressionContext(
                     maxStringLength,
@@ -211,7 +267,9 @@ public class ExpressionContext {
                     stateProvider,
                     aiProvider,
                     window,
-                    maxCountDistinctValues);
+                    maxCountDistinctValues,
+                    leftOut,
+                    hints);
         }
     }
 }

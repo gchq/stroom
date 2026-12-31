@@ -16,15 +16,14 @@
 
 package stroom.query.client.component;
 
-import stroom.query.api.ExpressionTerm.Condition;
-import stroom.util.shared.NullSafe;
-import stroom.util.shared.StringUtil;
+import stroom.query.api.TermLiterals;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/// The values of an `in` term, as its value box holds them: separated by commas, with any space
-/// around each ignored. Used by [TermEditor] to put values picked from the value picker in the box.
+/// The values of an `in` term, as its value box holds them: separated by the commas that aren't in quotes, with any
+/// space around each ignored, and a value with a comma in it in quotes ([TermLiterals#split]). Used by [TermEditor]
+/// to put values picked from the value picker in the box, and to tick the values it holds.
 public final class TermValueList {
 
     private TermValueList() {
@@ -32,31 +31,37 @@ public final class TermValueList {
     }
 
     /// @param text The value box's text, or null.
-    /// @return The values in it, in order, without blank ones.
+    /// @return The text of each value in it, without its quotes, in order, without blank ones.
     public static List<String> parse(final String text) {
         final List<String> values = new ArrayList<>();
-        final String trimmedText = StringUtil.trimWhitespace(text);
-        if (NullSafe.isNonBlankString(trimmedText)) {
-            for (final String item : trimmedText.split(Condition.IN_CONDITION_DELIMITER)) {
-                final String trimmed = StringUtil.trimWhitespace(item);
-                if (NullSafe.isNonBlankString(trimmed)) {
-                    values.add(trimmed);
-                }
-            }
+        for (final String value : TermLiterals.split(text)) {
+            values.add(TermLiterals.textOf(value));
         }
         return values;
     }
 
-    /// Adds a value to the list, or removes it if the list holds it.
+    /// Adds a value to the list, or removes it if the list holds it, the values being compared by their text,
+    /// whether or not they are in quotes. The other values are kept as they were typed.
     ///
     /// @param text  The value box's text, or null.
     /// @param value The value picked.
     /// @return The box's new text: the values separated by a comma and a space.
     public static String toggle(final String text, final String value) {
-        final List<String> values = parse(text);
-        if (!values.remove(value)) {
-            values.add(value);
+        final List<String> values = new ArrayList<>(TermLiterals.split(text));
+        final String picked = TermLiterals.textOf(value);
+        boolean removed = false;
+        for (int i = 0; i < values.size() && !removed; i++) {
+            if (TermLiterals.textOf(values.get(i)).equals(picked)) {
+                values.remove(i);
+                removed = true;
+            }
         }
-        return String.join(Condition.IN_CONDITION_DELIMITER + " ", values);
+        if (!removed) {
+            // A value the data source quoted is kept in its quotes
+            values.add(value.equals(picked)
+                    ? TermLiterals.shownInList(picked)
+                    : value);
+        }
+        return String.join(", ", values);
     }
 }

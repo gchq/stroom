@@ -208,6 +208,16 @@ public class ElasticIndexFieldList extends Component {
                         .centerAligned()
                         .build(),
                 80);
+        dataGrid.addResizableColumn(
+                DataGridUtil.textColumnBuilder(ElasticFieldRow::getManyValuesLabel)
+                        .withSorting(SortColumn.MANY_VALUES.name())
+                        .build(),
+                DataGridUtil.headingBuilder("Many Values")
+                        .withToolTip("Whether a hit can have more than one value of the field, which a search then " +
+                                     "gives as a list. Set it in the field's settings. A dense_vector field always " +
+                                     "has many.")
+                        .build(),
+                100);
         // Only problems are shown, so a normal field, mapped or virtual, has no status
         dataGrid.addResizableColumn(
                 DataGridUtil.textWithTooltipColumnBuilder((ElasticFieldRow row) -> NullSafe.string(row.getStateNote()))
@@ -353,6 +363,13 @@ public class ElasticIndexFieldList extends Component {
     /// @return The type filter's button, which its chooser opens below.
     public Element getTypeFilterElement() {
         return typeFilter.getButtonElement();
+    }
+
+    /// Shows the mistake in the name filter, as the server found it, or that there is none.
+    ///
+    /// @param filterError The mistake, or null for none.
+    public void setNameFilterError(final String filterError) {
+        nameFilter.setFilterError(filterError);
     }
 
     /// Clears the name filter, without the filter change callback being told.

@@ -20,6 +20,7 @@ import stroom.floormap.client.cluster.FloorMapCluster;
 import stroom.floormap.client.cluster.FloorMapClusterFilter;
 import stroom.floormap.client.cluster.FloorMapClusterMember;
 import stroom.floormap.client.overlay.FloorMapAreaMembership;
+import stroom.quickfilter.client.QuickFilterRows;
 import stroom.widget.component.client.Controller;
 import stroom.widget.component.client.ControllerDialog;
 import stroom.widget.component.client.HasControllerNode;
@@ -32,6 +33,7 @@ import com.google.web.bindery.event.shared.EventBus;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -68,6 +70,16 @@ public class FloorMapClusterDialogController extends Controller {
 
     private final FloorMapClusterDialog view;
 
+    // The fields of the search
+    private static final String NAME_FIELD = "name";
+    private static final String ID_FIELD = "id";
+    private static final String TYPE_FIELD = "type";
+    private static final String AREA_FIELD = "area";
+    private static final String GROUP_FIELD = "group";
+    private static final List<String> SEARCH_FIELDS = List.of(
+            NAME_FIELD, ID_FIELD, TYPE_FIELD, AREA_FIELD, GROUP_FIELD);
+
+    private final QuickFilterRows quickFilterRows;
     /// Every member of the cluster being shown, name-sorted — the list the search and dropdowns
     /// filter. Held because filtering must always run against the whole cluster: narrowing an
     /// already-narrowed list would make the controls one-way, and backspacing in the search box
@@ -80,12 +92,15 @@ public class FloorMapClusterDialogController extends Controller {
     /// Made by GIN, with its content.
     ///
     /// @param eventBus The application's event bus.
-    /// @param view     The content.
+    /// @param view            The content.
+    /// @param quickFilterRows Filters the members by the search, as the server reads quick filters.
     @Inject
     public FloorMapClusterDialogController(final EventBus eventBus,
-                                           final FloorMapClusterDialog view) {
+                                           final FloorMapClusterDialog view,
+                                           final QuickFilterRows quickFilterRows) {
         super(eventBus);
         this.view = view;
+        this.quickFilterRows = quickFilterRows;
         initWidget(view);
         view.setOnFilterChange(this::applyFilter);
         view.setOnTrack(this::trackSelected);
@@ -161,13 +176,35 @@ public class FloorMapClusterDialogController extends Controller {
                 .fire();
     }
 
-    // Re-runs the search and the dropdowns over the whole cluster and shows what survives
+    // Re-runs the dropdowns, then the search, as a quick filter that the server reads, over the whole cluster and
+    // shows what survives
     private void applyFilter() {
-        view.setMembers(FloorMapClusterFilter.filter(
+        final List<FloorMapClusterMember> inDropdowns = FloorMapClusterFilter.filter(
                 allMembers,
-                view.getSearchText(),
+                null,
                 view.getAreaFilter(),
-                view.getGroupFilter()));
+                view.getGroupFilter());
+        quickFilterRows.filter(this,
+                view.getSearchText(),
+                SEARCH_FIELDS,
+                SEARCH_FIELDS,
+                inDropdowns,
+                FloorMapClusterDialogController::searchFields,
+                (members, error) -> {
+                    view.setSearchError(error);
+                    view.setMembers(members);
+                });
+    }
+
+    // Everything a row shows, which a term with no name looks in
+    private static Map<String, List<String>> searchFields(final FloorMapClusterMember member) {
+        final Map<String, List<String>> fields = QuickFilterRows.fields(
+                NAME_FIELD, member.getName(),
+                ID_FIELD, member.getId(),
+                TYPE_FIELD, member.getType());
+        fields.put(AREA_FIELD, member.getAreaNames());
+        fields.put(GROUP_FIELD, member.getGroupNames());
+        return fields;
     }
 
     // Tracks the selected member and closes, since the map is what to look at next

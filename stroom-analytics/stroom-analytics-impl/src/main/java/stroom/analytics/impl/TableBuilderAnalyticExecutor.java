@@ -60,6 +60,7 @@ import stroom.query.common.v2.TableResultCreator;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.types.TextReader;
 import stroom.search.extraction.AnalyticFieldListConsumer;
 import stroom.search.extraction.ExtractionException;
 import stroom.search.extraction.ExtractionState;
@@ -425,12 +426,12 @@ public class TableBuilderAnalyticExecutor {
             builder = builder.addIdTerm(MetaFields.ID, Condition.GREATER_THAN_OR_EQUAL_TO, minMetaId);
         }
 
-        if (minMetaCreateTimeMs != null) {
+        if (minMetaCreateTimeMs != null && TextReader.isDateTimeMillis(minMetaCreateTimeMs)) {
             builder = builder.addDateTerm(MetaFields.CREATE_TIME,
                     Condition.GREATER_THAN_OR_EQUAL_TO,
                     DateUtil.createNormalDateTimeString(minMetaCreateTimeMs));
         }
-        if (maxMetaCreateTimeMs != null) {
+        if (maxMetaCreateTimeMs != null && TextReader.isDateTimeMillis(maxMetaCreateTimeMs)) {
             builder = builder.addDateTerm(MetaFields.CREATE_TIME,
                     Condition.LESS_THAN_OR_EQUAL_TO,
                     DateUtil.createNormalDateTimeString(maxMetaCreateTimeMs));
@@ -556,7 +557,8 @@ public class TableBuilderAnalyticExecutor {
         // Cache the memory index for use across multiple streams.
         final MemoryIndex memoryIndex = memoryIndexProvider.get();
 
-        // Get the field index.
+        // Get the fields of the rows that the store is given, which with an expand clause aren't those that its
+        // columns read.
         final FieldIndex fieldIndex = lmdbDataStore.getFieldIndex();
 
         // Resolve the field names against the view we are actually extracting with, not the one the
@@ -570,8 +572,9 @@ public class TableBuilderAnalyticExecutor {
         // We don't filter table analytics as they are already filtered by the LMDB data store.
         final Predicate<Val[]> valFilter = Predicates.alwaysTrue();
         return new TableBuilderAnalyticFieldListConsumer(
+                analytic.ruleIdentity(),
                 searchRequest,
-                lmdbDataStore.getCompiledColumns(),
+                fieldIndex,
                 fieldValueExtractor,
                 lmdbDataStore,
                 memoryIndex,

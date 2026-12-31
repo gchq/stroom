@@ -20,6 +20,7 @@ import stroom.query.api.Sort.SortDirection;
 import stroom.query.language.functions.Val;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Function;
@@ -53,39 +54,100 @@ public class CompiledSorter<E extends Item> implements Comparator<E>, Function<S
         }
     }
 
+    /// Sorts a stream of items, reading each item's sort values once rather than at each comparison.
+    ///
+    /// @param stream The items.
+    /// @return The items in order.
     @Override
     public Stream<E> apply(final Stream<E> stream) {
-        return stream.sorted(this);
+        return stream
+                .map(this::keyed)
+                .sorted(this::compareKeyed)
+                .map(Keyed::item);
     }
 
-    @Override
-    public int compare(final E o1, final E o2) {
-        for (final CompiledSort compiledSort : compiledSorts) {
-            final int fieldPos = compiledSort.getFieldIndex();
+    /// Sorts part of an array of items, reading each item's sort values once rather than at each comparison.
+    ///
+    /// @param items The items.
+    /// @param from  The index of the first item sorted.
+    /// @param to    The index after the last item sorted.
+    public void sort(final E[] items, final int from, final int to) {
+        @SuppressWarnings("unchecked") final Keyed<E>[] keyed = new Keyed[to - from];
+        for (int i = from; i < to; i++) {
+            keyed[i - from] = keyed(items[i]);
+        }
+        Arrays.sort(keyed, this::compareKeyed);
+        for (int i = from; i < to; i++) {
+            items[i] = keyed[i - from].item();
+        }
+    }
 
-            final Val v1 = o1.getValue(fieldPos);
-            final Val v2 = o2.getValue(fieldPos);
+    private Keyed<E> keyed(final E item) {
+        final Val[] sortValues = new Val[compiledSorts.size()];
+        for (int i = 0; i < sortValues.length; i++) {
+            final CompiledSort compiledSort = compiledSorts.get(i);
+            final Val value = item.getValue(compiledSort.getFieldIndex());
+            sortValues[i] = value == null
+                    ? null
+                    : compiledSort.getSortValue().apply(value);
+        }
+        return new Keyed<>(item, sortValues);
+    }
 
-            int res = 0;
-            if (v1 != null && v2 != null) {
-                res = compiledSort.getComparator().compare(v1, v2);
-            } else if (v1 != null) {
-                res = 1;
-            } else if (v2 != null) {
-                res = -1;
-            }
-
-            // If we already have a difference then return it rather than comparing all values.
+    private int compareKeyed(final Keyed<E> first, final Keyed<E> second) {
+        for (int i = 0; i < compiledSorts.size(); i++) {
+            final int res = compare(first.sortValues()[i], second.sortValues()[i], compiledSorts.get(i));
             if (res != 0) {
-                // Flip the compare direction if necessary.
-                if (SortDirection.DESCENDING.equals(compiledSort.getDirection())) {
-                    res = res * -1;
-                }
-
                 return res;
             }
         }
         return 0;
+    }
+
+    // Nulls, and values that are missing, go where the sort puts them whatever its direction, errors always go
+    // last, after the nulls if they are last too, in order of their messages, and other values are in the sort's
+    // order, turned round when it is descending.
+    private static int compare(final Val v1, final Val v2, final CompiledSort compiledSort) {
+        final boolean firstIsNull = isNull(v1);
+        final boolean secondIsNull = isNull(v2);
+        final boolean firstIsError = !firstIsNull && v1.type().isError();
+        final boolean secondIsError = !secondIsNull && v2.type().isError();
+        if (firstIsNull || secondIsNull) {
+            if (firstIsNull == secondIsNull) {
+                return 0;
+            } else if (firstIsError || secondIsError) {
+                // A null is before an error, wherever the nulls go
+                return firstIsNull
+                        ? -1
+                        : 1;
+            }
+            final int nullFirst = compiledSort.isNullsFirst()
+                    ? -1
+                    : 1;
+            return firstIsNull
+                    ? nullFirst
+                    : -nullFirst;
+        } else if (firstIsError || secondIsError) {
+            if (firstIsError == secondIsError) {
+                return compiledSort.getSortValueOrder().compare(v1, v2);
+            }
+            return firstIsError
+                    ? 1
+                    : -1;
+        }
+        final int res = compiledSort.getSortValueOrder().compare(v1, v2);
+        return SortDirection.DESCENDING.equals(compiledSort.getDirection())
+                ? -res
+                : res;
+    }
+
+    private static boolean isNull(final Val value) {
+        return value == null || value.type().isNull();
+    }
+
+    @Override
+    public int compare(final E o1, final E o2) {
+        return compareKeyed(keyed(o1), keyed(o2));
     }
 
     @Override
@@ -93,5 +155,10 @@ public class CompiledSorter<E extends Item> implements Comparator<E>, Function<S
         return "CompiledSorter{" +
                 "compiledSorts=" + compiledSorts +
                 '}';
+    }
+
+    // An item with the values that a sort compares of it.
+    private record Keyed<E>(E item, Val[] sortValues) {
+
     }
 }

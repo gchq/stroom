@@ -223,3 +223,10 @@
 		opacity: 1;
 	}
 }
+
+/* An item that can't keep what was typed in it (e.g. a value that isn't a number for a field of numbers):
+   the red border of an invalid field, just outside its row, as a moved item's is; the reason is in its
+   name and its tooltip */
+.expression-item--invalid .expression-item__row {
+	outline: thin solid var(--focus-border--invalid);
+}

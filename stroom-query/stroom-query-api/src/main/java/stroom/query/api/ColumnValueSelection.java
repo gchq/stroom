@@ -40,12 +40,26 @@ public class ColumnValueSelection {
     @JsonPropertyDescription("Is the selection inverted, " +
                              "i.e. are all values to be included except for the selected ones")
     private final boolean invert;
+    @JsonProperty
+    @JsonPropertyDescription("Is a row with no value in the column selected, as the values are")
+    private final boolean noValue;
+
+    /// A selection of values with no value unselected.
+    ///
+    /// @param values The texts of the values that are selected.
+    /// @param invert Whether the values are hidden rather than shown.
+    public ColumnValueSelection(final Set<String> values,
+                                final Boolean invert) {
+        this(values, invert, false);
+    }
 
     @JsonCreator
     public ColumnValueSelection(@JsonProperty("values") final Set<String> values,
-                                @JsonProperty("invert") final Boolean invert) {
+                                @JsonProperty("invert") final Boolean invert,
+                                @JsonProperty("noValue") final Boolean noValue) {
         this.values = values;
         this.invert = Objects.requireNonNullElse(invert, false);
+        this.noValue = Objects.requireNonNullElse(noValue, false);
     }
 
     public Set<String> getValues() {
@@ -56,6 +70,24 @@ public class ColumnValueSelection {
         return invert;
     }
 
+    /// Whether a row with no value in the column is selected, as the values are: shown if the selection isn't
+    /// inverted, and hidden if it is.
+    ///
+    /// @return True if no value is selected.
+    public boolean isNoValue() {
+        return noValue;
+    }
+
+    /// Whether a value is selected, where null is no value.
+    ///
+    /// @param value The text of a value, or null for no value.
+    /// @return True if it is one of the values, or is null and no value is selected.
+    public boolean isSelected(final String value) {
+        return value == null
+                ? noValue
+                : values != null && values.contains(value);
+    }
+
     /**
      * This filter is enabled if any values are selected or if the filter is inverted so only the selected values are
      * included.
@@ -64,7 +96,7 @@ public class ColumnValueSelection {
      */
     @JsonIgnore
     public boolean isEnabled() {
-        return !invert || (values != null && !values.isEmpty());
+        return !invert || noValue || (values != null && !values.isEmpty());
     }
 
     @Override
@@ -72,6 +104,7 @@ public class ColumnValueSelection {
         return "ColumnValueSelection{" +
                "values=" + values +
                ", invert=" + invert +
+               ", noValue=" + noValue +
                '}';
     }
 
@@ -84,12 +117,12 @@ public class ColumnValueSelection {
             return false;
         }
         final ColumnValueSelection that = (ColumnValueSelection) o;
-        return invert == that.invert && Objects.equals(values, that.values);
+        return invert == that.invert && noValue == that.noValue && Objects.equals(values, that.values);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(values, invert);
+        return Objects.hash(values, invert, noValue);
     }
 
     public static Builder builder() {
@@ -104,6 +137,7 @@ public class ColumnValueSelection {
 
         private Set<String> values;
         private boolean invert = true;
+        private boolean noValue;
 
         private Builder() {
             values = new HashSet<>();
@@ -111,6 +145,7 @@ public class ColumnValueSelection {
 
         private Builder(final ColumnValueSelection columnValueSelection) {
             values(columnValueSelection.values).invert(columnValueSelection.invert);
+            this.noValue = columnValueSelection.noValue;
         }
 
         public Builder values(final Set<String> values) {
@@ -122,13 +157,38 @@ public class ColumnValueSelection {
             return self();
         }
 
+        /// Selects a value.
+        ///
+        /// @param value The text of the value, or null for no value.
+        /// @return This.
         public Builder add(final String value) {
-            this.values.add(value);
+            if (value == null) {
+                noValue = true;
+            } else {
+                this.values.add(value);
+            }
             return self();
         }
 
+        /// Unselects a value.
+        ///
+        /// @param value The text of the value, or null for no value.
+        /// @return This.
         public Builder remove(final String value) {
-            this.values.remove(value);
+            if (value == null) {
+                noValue = false;
+            } else {
+                this.values.remove(value);
+            }
+            return self();
+        }
+
+        /// Sets whether a row with no value is selected.
+        ///
+        /// @param noValue True if no value is selected.
+        /// @return This.
+        public Builder noValue(final boolean noValue) {
+            this.noValue = noValue;
             return self();
         }
 
@@ -139,11 +199,18 @@ public class ColumnValueSelection {
 
         public Builder clear() {
             values.clear();
+            noValue = false;
             return self();
         }
 
+        /// Selects a value that isn't selected, and unselects one that is.
+        ///
+        /// @param value The text of the value, or null for no value.
+        /// @return This.
         public Builder toggle(final String value) {
-            if (value != null) {
+            if (value == null) {
+                noValue = !noValue;
+            } else {
                 if (values.contains(value)) {
                     values.remove(value);
                 } else {
@@ -164,7 +231,8 @@ public class ColumnValueSelection {
                     values == null || values.isEmpty()
                             ? Collections.emptySet()
                             : new HashSet<>(values),
-                    invert
+                    invert,
+                    noValue
             );
         }
     }

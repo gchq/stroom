@@ -30,6 +30,7 @@ import stroom.pipeline.shared.data.PipelineElementType.Category;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.search.solr.SolrFieldStorage;
 import stroom.search.solr.SolrIndexClientCache;
 import stroom.search.solr.SolrIndexDocCache;
 import stroom.search.solr.shared.SolrIndexDoc;
@@ -50,6 +51,7 @@ import org.xml.sax.SAXException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Date;
 
 /**
  * The Solr index filter... takes the index XML and sends documents to Solr for indexing.
@@ -258,11 +260,20 @@ class SolrIndexingFilter extends AbstractXMLFilter {
             Object val = null;
 
             if (indexField.getFldType().isNumeric()) {
-                val = Long.parseLong(value);
+                // A number that may have a fraction is a double, as a whole one would lose it.
+                if (SolrFieldStorage.isDecimal(indexField)) {
+                    val = Double.parseDouble(value);
+                } else {
+                    val = Long.parseLong(value);
+                }
 
             } else if (FieldType.DATE.equals(indexField.getFldType())) {
                 try {
-                    val = DateUtil.parseUnknownString(value);
+                    // A Solr date is given as a date, and one that Solr holds as a number as milliseconds.
+                    final long millis = DateUtil.parseUnknownString(value);
+                    val = SolrFieldStorage.isSolrDate(indexField)
+                            ? new Date(millis)
+                            : millis;
                 } catch (final Exception e) {
                     LOGGER.trace(e::getMessage, e);
                 }

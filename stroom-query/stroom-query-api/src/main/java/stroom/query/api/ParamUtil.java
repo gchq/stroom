@@ -25,6 +25,7 @@ import stroom.util.shared.NullSafe;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -115,6 +116,44 @@ public final class ParamUtil {
         }
 
         return list;
+    }
+
+    /// Replaces each parameter, as `${x}` or `${x:-default}`, in an expression of StroomQL, such as that of a
+    /// table's column, by its value, written as StroomQL would read it if it were written there (see
+    /// [StroomQLLiterals#ofParameter]): `3` stays a number, and `prod` is the text `'prod'`, not the name of a field.
+    /// A parameter that has no value and no default is kept as it is, as it may be the name of a field.
+    ///
+    /// @param expression  The expression.
+    /// @param paramValues The parameters' values.
+    /// @return The expression with the parameters replaced.
+    public static String replaceExpressionParameters(final String expression,
+                                                     final ParamValues paramValues) {
+        if (NullSafe.isBlankString(expression)) {
+            return expression;
+        }
+        final StringBuilder sb = new StringBuilder();
+        for (final Token token : BasicTokeniser.parse(expression)) {
+            if (TokenType.PARAM.equals(token.getTokenType())) {
+                String key = token.getUnescapedText();
+                String defaultValue = null;
+                final int defaultValueIndex = key.indexOf(DEFAULT_VALUE_SEPARATOR);
+                if (defaultValueIndex != -1) {
+                    defaultValue = key.substring(defaultValueIndex + 2);
+                    key = key.substring(0, defaultValueIndex);
+                }
+                final String paramValue = paramValues.getParamValue(key);
+                if (paramValue != null) {
+                    sb.append(StroomQLLiterals.ofParameter(paramValue));
+                } else if (defaultValue != null) {
+                    sb.append(StroomQLLiterals.ofParameter(defaultValue));
+                } else {
+                    sb.append(token.getText());
+                }
+            } else {
+                sb.append(token.getText());
+            }
+        }
+        return sb.toString();
     }
 
     public static String replaceParameters(final String value,
@@ -245,6 +284,17 @@ public final class ParamUtil {
      * @param keepUnmatched If we don't find a parameter should we still keep the parameter placeholder?
      * @return The supplied value with parameters replaced.
      */
+    /// Gives the name of a parameter without its default, as `x` of `x:-5`.
+    ///
+    /// @param key The key of a parameter, as it is written between `${` and `}`.
+    /// @return The name.
+    public static String withoutDefault(final String key) {
+        final int defaultValueIndex = key.indexOf(DEFAULT_VALUE_SEPARATOR);
+        return defaultValueIndex == -1
+                ? key
+                : key.substring(0, defaultValueIndex);
+    }
+
     public static String replaceTermValueParameters(final String value,
                                                     final ParamValues paramValues,
                                                     final boolean keepUnmatched) {
@@ -286,6 +336,69 @@ public final class ParamUtil {
         }
 
         return sb.toString();
+    }
+
+    /// Writes each parameter in a StroomQL query as a call of `param()`, as in `param('feed')` for `${feed}`, so
+    /// that its value is a value however it is written, and is never read as part of the query. A parameter that has
+    /// no value is written as its default, in quotes, as `'Events'` for `${feed:-Events}`, so that each use has its
+    /// own default. One with neither is left as it is written, as it is the name of a field, as in `${Event Time}`.
+    /// A parameter with a value is always written as `param()`, even where a field of the same name is meant, so a
+    /// field whose name is that of a parameter is written with `${…}` only on a dashboard that doesn't give it.
+    ///
+    /// @param query       The text of the query.
+    /// @param paramValues The values of the parameters.
+    /// @param used        Is given the value of each parameter that is written as `param()`, by name, to be sent
+    ///                    with the query.
+    /// @return The text of the query, with the parameters that have values written as `param()`.
+    public static String replaceQueryParameters(final String query,
+                                                final ParamValues paramValues,
+                                                final Map<String, String> used) {
+        if (NullSafe.isBlankString(query)) {
+            return query;
+        }
+        final StringBuilder sb = new StringBuilder();
+        for (final Token token : BasicTokeniser.parse(query)) {
+            if (TokenType.PARAM.equals(token.getTokenType())) {
+                String key = token.getUnescapedText();
+                String defaultValue = null;
+                final int defaultValueIndex = key.indexOf(DEFAULT_VALUE_SEPARATOR);
+                if (defaultValueIndex != -1) {
+                    defaultValue = key.substring(defaultValueIndex + 2);
+                    key = key.substring(0, defaultValueIndex);
+                }
+                final String paramValue = paramValues.getParamValue(key);
+                if (paramValue != null) {
+                    used.put(key, paramValue);
+                    sb.append("param(").append(StroomQLLiterals.quote(key)).append(")");
+                } else if (defaultValue != null) {
+                    sb.append(StroomQLLiterals.quote(defaultValue));
+                } else {
+                    sb.append(token.getText());
+                }
+            } else {
+                sb.append(token.getText());
+            }
+        }
+        return sb.toString();
+    }
+
+    /// Gives the parameters with the values that were used for them, as by [#replaceQueryParameters], in place
+    /// of those of the same names, and after them those that the parameters didn't have.
+    ///
+    /// @param params The parameters.
+    /// @param values The values to give, by name.
+    /// @return The parameters with the values.
+    public static List<Param> withValues(final List<Param> params, final Map<String, String> values) {
+        final List<Param> result = new ArrayList<>();
+        final Map<String, String> remaining = new LinkedHashMap<>(values);
+        for (final Param param : NullSafe.list(params)) {
+            final String value = remaining.remove(param.getKey());
+            result.add(value == null
+                    ? param
+                    : new Param(param.getKey(), value));
+        }
+        remaining.forEach((key, value) -> result.add(new Param(key, value)));
+        return result;
     }
 
     public static boolean containsWhitespace(final String value) {

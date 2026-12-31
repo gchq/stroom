@@ -43,6 +43,12 @@ public class Last extends AbstractSelectorFunction {
         super(name, 1, 1);
     }
 
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
+    }
+
     @Override
     public Generator createGenerator() {
         return new LastSelector(super.createGenerator());

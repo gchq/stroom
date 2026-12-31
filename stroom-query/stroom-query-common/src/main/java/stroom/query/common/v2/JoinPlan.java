@@ -16,9 +16,11 @@
 
 package stroom.query.common.v2;
 
+import stroom.docref.DocRef;
 import stroom.query.api.JoinKey;
 import stroom.query.api.Query;
 import stroom.query.api.QueryJoin;
+import stroom.query.api.datasource.QueryField;
 import stroom.query.language.JoinWhereSplitter;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
@@ -31,6 +33,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /// What running one join line needs: the joined source's fields its table must hold, and the keys
 /// of both sides compiled.
@@ -73,6 +76,24 @@ public final class JoinPlan {
                                            final FieldIndex fieldIndex,
                                            final ExpressionContext expressionContext,
                                            final Map<String, String> paramMap) {
+        return createAll(query, fieldIndex, expressionContext, paramMap, dataSource -> List.of());
+    }
+
+    /// Plans every join line of a query, as [#createAll(Query, FieldIndex, ExpressionContext, Map)] does, knowing
+    /// the types of the joined sources' fields, so that keys of different kinds are refused.
+    ///
+    /// @param query             The query with joins.
+    /// @param fieldIndex        The field index of the query's coprocessors.
+    /// @param expressionContext The query's expression context.
+    /// @param paramMap          The query's parameters.
+    /// @param fieldsOf          Gives the fields that a data source declares, or none if they can't be found.
+    /// @return A plan for each join line, in order.
+    /// @throws IllegalArgumentException If a join can't be run, as one whose keys are of different kinds.
+    public static List<JoinPlan> createAll(final Query query,
+                                           final FieldIndex fieldIndex,
+                                           final ExpressionContext expressionContext,
+                                           final Map<String, String> paramMap,
+                                           final Function<DocRef, List<QueryField>> fieldsOf) {
         final List<QueryJoin> joins = NullSafe.list(query.getJoins());
         for (final QueryJoin join : joins) {
             if (join.getWindow() != null) {
@@ -82,7 +103,9 @@ public final class JoinPlan {
         }
 
         // The left keys first, as a later join's keys can name an earlier join's fields, which its
-        // table must then hold.
+        // table must then hold. They know the types of the fields named by an alias, so a key of the
+        // wrong kind is refused however its field is named.
+        addAliasTypes(query, fieldIndex, fieldsOf);
         final List<JoinKeys> leftKeys = new ArrayList<>(joins.size());
         for (final QueryJoin join : joins) {
             leftKeys.add(JoinKeys.compile(expressionContext, getLeftExpressions(join), fieldIndex, paramMap));
@@ -98,13 +121,55 @@ public final class JoinPlan {
                                                    + join.getAlias() + "', but the query uses "
                                                    + storedFields.size());
             }
-            final FieldIndex rightFieldIndex = new FieldIndex();
+            final FieldIndex rightFieldIndex = joinedFieldIndex(join, fieldsOf);
             storedFields.forEach(field -> rightFieldIndex.create(join.getAlias() + "." + field));
             final JoinKeys rightKeys = JoinKeys.compile(
                     expressionContext, getRightExpressions(join), rightFieldIndex, paramMap);
+            JoinKeys.checkKinds(leftKeys.get(i), rightKeys, join.getKeys());
             plans.add(new JoinPlan(join, storedFields, leftKeys.get(i), rightKeys));
         }
         return Collections.unmodifiableList(plans);
+    }
+
+    /// Makes a field index for a joined source's fields, named by its alias, that knows the types its data source
+    /// declares.
+    ///
+    /// @param join     The join line.
+    /// @param fieldsOf Gives the fields that a data source declares.
+    /// @return The field index, with no fields yet.
+    static FieldIndex joinedFieldIndex(final QueryJoin join,
+                                       final Function<DocRef, List<QueryField>> fieldsOf) {
+        final FieldIndex fieldIndex = new FieldIndex();
+        addJoinedTypes(join, fieldIndex, fieldsOf);
+        return fieldIndex;
+    }
+
+    /// Says the types that the data sources of a query declare for the fields that are named by an alias: the
+    /// first source's, as `e.UserId` for alias `e`, and each joined source's, as `hr.Username`. A source that is a
+    /// bracketed query is left out, as its fields are what its select makes, whose types its data source doesn't
+    /// declare.
+    ///
+    /// @param query      The query with joins.
+    /// @param fieldIndex The field index given the types.
+    /// @param fieldsOf   Gives the fields that a data source declares.
+    static void addAliasTypes(final Query query,
+                              final FieldIndex fieldIndex,
+                              final Function<DocRef, List<QueryField>> fieldsOf) {
+        if (query.getAlias() != null && query.getSourceTableSettings() == null && query.getDataSource() != null) {
+            fieldIndex.setFieldTypes(query.getAlias() + ".", fieldsOf.apply(query.getDataSource()));
+        }
+        for (final QueryJoin join : NullSafe.list(query.getJoins())) {
+            addJoinedTypes(join, fieldIndex, fieldsOf);
+        }
+    }
+
+    private static void addJoinedTypes(final QueryJoin join,
+                                       final FieldIndex fieldIndex,
+                                       final Function<DocRef, List<QueryField>> fieldsOf) {
+        final DocRef dataSource = NullSafe.get(join, QueryJoin::getQuery, Query::getDataSource);
+        if (dataSource != null && join.getTableSettings() == null) {
+            fieldIndex.setFieldTypes(join.getAlias() + ".", fieldsOf.apply(dataSource));
+        }
     }
 
     /// Gets the joined source's fields a join must hold: those its keys name, then those the rest of

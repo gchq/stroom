@@ -21,6 +21,7 @@ import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
@@ -37,6 +38,14 @@ public interface Coprocessors extends ValuesConsumer {
     ErrorConsumer getErrorConsumer();
 
     ExpressionContext getExpressionContext();
+
+    @Override
+    default LeftOut getLeftOut() {
+        final ExpressionContext expressionContext = getExpressionContext();
+        return expressionContext == null
+                ? null
+                : expressionContext.getLeftOut();
+    }
 
     Coprocessor get(int coprocessorId);
 

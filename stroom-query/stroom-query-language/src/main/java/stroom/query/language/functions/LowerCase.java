@@ -29,7 +29,7 @@ package stroom.query.language.functions;
                         @FunctionArg(
                                 name = "value",
                                 description = "The string to convert to lower case.",
-                                argType = ValString.class)}))
+                                argType = Val.class)}))
 class LowerCase extends AbstractStringFunction {
 
     static final String NAME = "lowerCase";

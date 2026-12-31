@@ -16,17 +16,16 @@
 
 package stroom.query.language.functions;
 
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = ToBoolean.NAME,
         commonCategory = FunctionCategory.CAST,
         commonReturnType = ValBoolean.class,
-        commonReturnDescription = "The value as the boolean type.",
+        commonReturnDescription = "The value as a boolean, or null if it can't be read as one.",
         signatures = @FunctionSignature(
-                description = "Converts the supplied value to a boolean (if it can be). For example if the value is " +
-                        "numeric then any non-zero value is considered true. For a text value, any value (ignoring " +
-                        "case) equal to \"true\" is considered true.",
+                description = "Converts a value to a boolean. A number is false if it is 0 and true otherwise. Text " +
+                              "is true or false, in any case, or 1 or 0, and null if it is anything else. A " +
+                              "datetime, duration or period is refused.",
                 args = @FunctionArg(
                         name = "value",
                         description = "Field, the result of another function or a constant.",
@@ -34,9 +33,11 @@ package stroom.query.language.functions;
 class ToBoolean extends AbstractCast {
 
     static final String NAME = "toBoolean";
-    private static final ValErr ERROR = ValErr.create("Unable to cast to a boolean");
-    private static final Cast CAST = new Cast();
+    private static final AbstractCaster CAST = new TypeCaster(Type.BOOLEAN, Casts::toBoolean);
 
+    /// Creates the function.
+    ///
+    /// @param name The name the function was called by.
     public ToBoolean(final String name) {
         super(name);
     }
@@ -44,21 +45,5 @@ class ToBoolean extends AbstractCast {
     @Override
     AbstractCaster getCaster() {
         return CAST;
-    }
-
-    private static class Cast extends AbstractCaster {
-
-        @Override
-        Val cast(final Val val) {
-            if (!val.type().isValue()) {
-                return val;
-            }
-
-            final Boolean value = val.toBoolean();
-            if (value != null) {
-                return ValBoolean.create(value);
-            }
-            return ERROR;
-        }
     }
 }

@@ -5,8 +5,8 @@
              xmlns:form="urn:import:stroom.widget.form.client">
     <g:FlowPanel styleName="max form">
         <form:FormGroup identity="filter" label="Filter" addStyleNames="dock-max"
-                        helpText="Text to filter this column's values by. Plain text keeps rows whose value contains it; start with ! to exclude, or use operators such as =, &gt;, &lt; with and, or and not, e.g. &gt;100 and &lt;200."
-                        screenReaderText="Plain text matches values containing it. Operators such as &gt;, = and ! are allowed.">
+                        helpText="Text to filter this column's values by, as they are shown, ignoring case. Plain text keeps rows whose text contains it, or whose number, date or duration is equal to it. Start a term with = (equal, with * and ? as wildcards), ^ (starts with), $ (ends with), / (a regular expression), &gt;, &gt;=, &lt; or &lt;= (in order), or ! for not. Terms with a space between them must all match; or, not and brackets join them, e.g. &gt;100 &lt;200, or =red or =blue. Quote a value to keep a space in it."
+                        screenReaderText="Plain text matches values containing it, or equal to it for numbers and dates. Start a term with =, ^, $, /, &gt;, &lt; or ! for not. A space means and.">
             <g:SimplePanel styleName="dock-max control-box">
                 <ed:CodeEditor ui:field="editor"/>
             </g:SimplePanel>

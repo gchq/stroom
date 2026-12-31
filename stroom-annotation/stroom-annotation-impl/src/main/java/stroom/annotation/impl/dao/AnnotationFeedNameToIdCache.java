@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -74,6 +75,15 @@ class AnnotationFeedNameToIdCache implements Clearable {
         final int id = loadOrCreate(name);
         cache.invalidate(name);
         return id;
+    }
+
+    /// Finds the feeds of some names, which may have wildcards, each with its id, for a typed term, which keeps only
+    /// the names that are exactly its values.
+    ///
+    /// @param wildCardedNames The names.
+    /// @return Each name found, with its id.
+    public List<Map.Entry<String, Integer>> findNamed(final List<String> wildCardedNames) {
+        return annotationFeedDao.findNamed(wildCardedNames);
     }
 
     public List<Integer> getIds(final List<String> wildCardedTypeNames) {

@@ -19,10 +19,12 @@ package stroom.query.client;
 import stroom.dashboard.shared.DashboardSearchResponse;
 import stroom.dispatch.client.FakeRestFactory;
 import stroom.dispatch.client.FakeRestFactory.FakeRequest;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.DestroyReason;
 import stroom.query.api.QueryKey;
 import stroom.query.api.Result;
 import stroom.query.api.TableResult;
+import stroom.query.api.UserTimeZone;
 import stroom.query.client.model.ResultStoreModel;
 import stroom.query.shared.QueryResource;
 import stroom.query.shared.QuerySearchRequest;
@@ -34,6 +36,8 @@ import com.google.web.bindery.event.shared.SimpleEventBus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -52,6 +56,7 @@ class TestQueryModel {
     private final List<List<ErrorMessage>> errors = new ArrayList<>();
     private QueryResultConsumer table;
     private ResultStoreModel resultStoreModel;
+    private DateTimeSettingsFactory dateTimeSettingsFactory;
     private QueryModel queryModel;
 
     @BeforeEach
@@ -59,10 +64,11 @@ class TestQueryModel {
         // The query resource is made with GWT.create, which only works in a browser
         GWTMockUtilities.disarm();
         resultStoreModel = Mockito.mock(ResultStoreModel.class);
+        dateTimeSettingsFactory = Mockito.mock(DateTimeSettingsFactory.class);
         queryModel = new QueryModel(
                 new SimpleEventBus(),
                 restFactory,
-                Mockito.mock(DateTimeSettingsFactory.class),
+                dateTimeSettingsFactory,
                 resultStoreModel,
                 () -> null);
         table = Mockito.mock(QueryResultConsumer.class);
@@ -85,6 +91,146 @@ class TestQueryModel {
                 .isEmpty();
         assertThat(searching)
                 .containsExactly(false);
+    }
+
+    // A query of a user's own runs in the zone of their preference
+    @Test
+    void startNewSearch_inTheUsersZone() {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(usersSettings());
+
+        startSearch();
+
+        assertThat(searchRequest(restFactory.getRequests().getFirst(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.fromId("Europe/London"));
+    }
+
+    // The query of a rule or a report runs in its editor in the zone that is set on it as it is edited, and never
+    // in that of the user's preference
+    @Test
+    void startNewSearch_inTheRulesZone() {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(usersSettings());
+        final UserTimeZone[] ruleZone = {UserTimeZone.fromId("Asia/Tokyo")};
+        queryModel.setRuleTimeZone(() -> ruleZone[0]);
+
+        startSearch();
+        final DateTimeSettings settings = searchRequest(restFactory.getRequests().getFirst(), null)
+                .getQueryContext()
+                .getDateTimeSettings();
+        assertThat(settings.getTimeZone()).isEqualTo(UserTimeZone.fromId("Asia/Tokyo"));
+        // The rest is the user's, as how the results are shown is.
+        assertThat(settings.getDateTimePattern()).isEqualTo(usersSettings().getDateTimePattern());
+        assertThat(settings.getLocalZoneId()).isEqualTo(usersSettings().getLocalZoneId());
+
+        // The zone is read when the search starts, so one that is changed and not yet saved is used.
+        ruleZone[0] = UserTimeZone.fromOffset(5, 30);
+        startSearch(false, 2);
+        assertThat(searchRequest(restFactory.getLastRequest(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.fromOffset(5, 30));
+    }
+
+    // A rule with no zone, or with Local, which a server hasn't, runs in UTC, so its query does here
+    @Test
+    void startNewSearch_ruleWithNoZoneIsInUtc() {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(usersSettings());
+        final UserTimeZone[] ruleZone = {null};
+        queryModel.setRuleTimeZone(() -> ruleZone[0]);
+
+        startSearch();
+        assertThat(searchRequest(restFactory.getRequests().getFirst(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.utc());
+
+        ruleZone[0] = UserTimeZone.local();
+        startSearch(false, 2);
+        assertThat(searchRequest(restFactory.getLastRequest(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.utc());
+    }
+
+    // A rule whose zone isn't read runs in UTC, with a warning in the log, so its query does here, and the messages
+    // of the search say so, after its own
+    @ParameterizedTest
+    @ValueSource(strings = {"GMT", "US/Eastern", "CET", "Etc/GMT+1", "+0100", "+19:00", "-00:00", "europe/london", ""})
+    void startNewSearch_ruleWithAZoneThatIsNotReadIsInUtcWithAWarning(final String id) {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(usersSettings());
+        queryModel.setRuleTimeZone(() -> UserTimeZone.fromId(id));
+
+        startSearch();
+        assertThat(searchRequest(restFactory.getRequests().getFirst(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.utc());
+
+        final ErrorMessage error = new ErrorMessage(Severity.WARNING, "Some shards were unavailable");
+        restFactory.getRequests().getFirst().succeed(response(true, List.of(error)));
+        assertThat(errors.getLast()).hasSize(2);
+        assertThat(errors.getLast().getFirst()).isEqualTo(error);
+        assertThat(errors.getLast().getLast().getSeverity()).isEqualTo(Severity.WARNING);
+        assertThat(errors.getLast().getLast().getMessage())
+                .contains("The time zone '" + id + "' of this rule or report")
+                .contains("its query is run in UTC");
+    }
+
+    // A search with no messages of its own still has the warning
+    @Test
+    void startNewSearch_ruleWithLocalIsWarnedOf() {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(usersSettings());
+        queryModel.setRuleTimeZone(UserTimeZone::local);
+
+        startSearch();
+        restFactory.getRequests().getFirst().succeed(response(true));
+
+        assertThat(errors.getLast())
+                .singleElement()
+                .satisfies(warning -> {
+                    assertThat(warning.getSeverity()).isEqualTo(Severity.WARNING);
+                    assertThat(warning.getMessage()).contains("is Local").contains("its query is run in UTC");
+                });
+    }
+
+    // A zone that is read is used, and nothing is said of it, nor of a search that follows one that was warned of
+    @ParameterizedTest
+    @ValueSource(strings = {"UTC", "+05:30", "-08:00", "+00:00", "+18:00", "Europe/London",
+            "America/Argentina/Buenos_Aires"})
+    void startNewSearch_ruleWithAZoneThatIsReadHasNoWarning(final String id) {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(usersSettings());
+        final UserTimeZone[] ruleZone = {UserTimeZone.fromId("GMT")};
+        queryModel.setRuleTimeZone(() -> ruleZone[0]);
+        startSearch();
+
+        ruleZone[0] = UserTimeZone.fromId(id);
+        startSearch(false, 2);
+        assertThat(searchRequest(restFactory.getLastRequest(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.fromId(id));
+        final ErrorMessage error = new ErrorMessage(Severity.WARNING, "Some shards were unavailable");
+        restFactory.getLastRequest().succeed(response(true, List.of(error)));
+        assertThat(errors.getLast()).containsExactly(error);
+    }
+
+    // The query of a user's own has no such warning, whatever their zone, as the server refuses one that isn't read
+    @Test
+    void startNewSearch_usersZoneIsSentAsItIs() {
+        Mockito.when(dateTimeSettingsFactory.getDateTimeSettings()).thenReturn(DateTimeSettings.builder()
+                .timeZone(UserTimeZone.fromId("GMT"))
+                .build());
+
+        startSearch();
+
+        assertThat(searchRequest(restFactory.getRequests().getFirst(), null).getQueryContext().getDateTimeSettings()
+                .getTimeZone())
+                .isEqualTo(UserTimeZone.fromId("GMT"));
+        restFactory.getRequests().getFirst().succeed(response(true));
+        assertThat(errors.getLast()).isNullOrEmpty();
+    }
+
+    private static DateTimeSettings usersSettings() {
+        return DateTimeSettings.builder()
+                .dateTimePattern("yyyy-MM-dd HH:mm")
+                .timeZone(UserTimeZone.fromId("Europe/London"))
+                .localZoneId("Europe/Paris")
+                .build();
     }
 
     @Test

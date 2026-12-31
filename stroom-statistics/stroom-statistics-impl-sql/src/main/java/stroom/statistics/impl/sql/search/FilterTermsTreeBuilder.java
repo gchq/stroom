@@ -16,6 +16,7 @@
 
 package stroom.statistics.impl.sql.search;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -70,6 +71,8 @@ public class FilterTermsTreeBuilder {
                 }
             } else if (oldNode instanceof ExpressionOperator) {
                 newNode = convertOperatorNode((ExpressionOperator) oldNode, fieldBlackList);
+            } else if (oldNode instanceof final ExpressionCondition condition) {
+                throw new UnsupportedOperationException(condition.notSearchableMessage());
             } else {
                 throw new RuntimeException("Node is of a type that we don't expect: " + oldNode.getClass().getName());
             }
@@ -105,7 +108,10 @@ public class FilterTermsTreeBuilder {
                 if (oldNode.getValue() == null) {
                     newNode = new TermNode(oldNode.getField(), Condition.EQUALS, null);
                 } else {
-                    final String[] values = oldNode.getValue().split(Condition.IN_CONDITION_DELIMITER);
+                    // A typed term's values may hold the delimiter, so are its own.
+                    final String[] values = oldNode.getLiteral() != null
+                            ? oldNode.getValues().toArray(new String[0])
+                            : oldNode.getValue().split(Condition.IN_CONDITION_DELIMITER);
 
                     if (values.length == 1) {
                         // only one value so just convert it like it is EQUALS

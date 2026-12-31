@@ -17,7 +17,6 @@
 package stroom.query.language.filter;
 
 import stroom.query.api.datasource.QueryField;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 
 import java.util.HashMap;
 import java.util.List;

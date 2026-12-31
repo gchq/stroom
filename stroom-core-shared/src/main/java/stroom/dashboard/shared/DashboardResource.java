@@ -70,6 +70,18 @@ public interface DashboardResource extends RestResource, DirectRestService, Fetc
     ValidateExpressionResult validateExpression(
             @Parameter(description = "expression", required = true) String expression);
 
+    /// Validates an expression against the types that its data source declares for its fields, as a search does.
+    ///
+    /// @param request The expression and its data source.
+    /// @return Whether it is valid, with the expression as it is read, or why it isn't.
+    @POST
+    @Path("/validateExpressionOfDataSource")
+    @Operation(
+            summary = "Validate an expression against the types of the fields of its data source",
+            operationId = "validateDashboardExpressionOfDataSource")
+    ValidateExpressionResult validateExpressionOfDataSource(
+            @Parameter(description = "request", required = true) ValidateExpressionRequest request);
+
     @POST
     @Path("/downloadQuery")
     @Operation(

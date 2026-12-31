@@ -26,9 +26,11 @@ import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.Param;
 import stroom.query.api.ParamUtil;
+import stroom.query.api.StroomQLLiterals;
 import stroom.query.api.TimeRange;
 import stroom.query.client.component.QueryToolbarController;
 import stroom.query.client.result.table.ComponentSelection;
@@ -333,6 +335,18 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
     @Override
     public Optional<ExpressionOperator> createSelectionHandlerExpression(
             final List<ComponentSelectionHandler> selectionHandlers) {
+        return createSelectionHandlerExpression(selectionHandlers, false);
+    }
+
+    @Override
+    public Optional<ExpressionOperator> createSelectionHandlerExpressionForSearch(
+            final List<ComponentSelectionHandler> selectionHandlers) {
+        return createSelectionHandlerExpression(selectionHandlers, true);
+    }
+
+    private Optional<ExpressionOperator> createSelectionHandlerExpression(
+            final List<ComponentSelectionHandler> selectionHandlers,
+            final boolean forSearch) {
         if (NullSafe.isEmptyCollection(selectionHandlers)) {
             return Optional.empty();
         }
@@ -342,7 +356,7 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
         for (final ComponentSelectionHandler selectionHandler : selectionHandlers) {
             if (selectionHandler.isEnabled()) {
                 replaceComponentSelection(componentStates,
-                        selectionHandler.getExpression(), false).map(list::add);
+                        selectionHandler.getExpression(), false, forSearch).map(list::add);
             }
         }
 
@@ -358,13 +372,82 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
     @Override
     public ExpressionOperator replaceExpression(final ExpressionOperator operator,
                                                 final boolean keepUnmatched) {
-        return replaceComponentSelection(getComponentStates(), operator, keepUnmatched).orElseGet(() ->
+        return replaceComponentSelection(getComponentStates(), operator, keepUnmatched, false).orElseGet(() ->
                 ExpressionOperator.builder().build());
+    }
+
+    @Override
+    public ExpressionOperator replaceExpressionForSearch(final ExpressionOperator operator) {
+        return replaceComponentSelection(getComponentStates(), operator, true, true).orElseGet(() ->
+                ExpressionOperator.builder().build());
+    }
+
+    @Override
+    public List<Param> getSearchParams(final ExpressionOperator expression) {
+        final List<ComponentState> componentStates = getComponentStates();
+        final Map<String, String> typed = new HashMap<>();
+        addTypedParams(expression, componentStates, typed);
+        final List<Param> params = new ArrayList<>();
+        for (final Param param : getParams()) {
+            if (!typed.containsKey(param.getKey())) {
+                params.add(param);
+            }
+        }
+        typed.forEach((key, value) -> params.add(new Param(key, value)));
+        return params;
+    }
+
+    // The values of the parameters that are alone in a value of a typed term, from the panes that give them.
+    private void addTypedParams(final ExpressionItem item,
+                                final List<ComponentState> componentStates,
+                                final Map<String, String> typed) {
+        if (item instanceof final ExpressionOperator operator) {
+            NullSafe.list(operator.getChildren()).forEach(child -> addTypedParams(child, componentStates, typed));
+        } else if (item instanceof final ExpressionTerm term && isReadByType(term)) {
+            for (final String value : StroomQLLiterals.values(term.getLiteral())) {
+                if (ExpressionUtil.isParam(value)) {
+                    for (final String key : ParamUtil.getKeys(value)) {
+                        // A parameter with a default, as ${x:-5}, is given its value, if it has one, under its own
+                        // key, and the server uses the default if it hasn't.
+                        final String name = ParamUtil.withoutDefault(key);
+                        final String paramValue = getParamValue(name, componentStates);
+                        if (paramValue != null) {
+                            typed.put(name, paramValue);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // A typed term whose value, if it is a parameter alone, the server reads as the type of the term's field. The
+    // pattern of has is text.
+    private static boolean isReadByType(final ExpressionTerm term) {
+        return term.hasLiteral()
+               && term.takesParams()
+               && !Condition.HAS.equals(term.getCondition())
+               && !Condition.HAS_CASE_SENSITIVE.equals(term.getCondition());
+    }
+
+    // A term of a search with each value that is a parameter alone kept, for the server to read as the type of
+    // the term's field, and parameters in text joined to it.
+    private ExpressionTerm keepingTypedParams(final ExpressionTerm term,
+                                              final List<ComponentState> componentStates) {
+        return term.copy()
+                .literal(StroomQLLiterals.mapValues(term.getLiteral(), value -> {
+                    if (StroomQLLiterals.isText(value) && value.contains("${")) {
+                        return Collections.singletonList(StroomQLLiterals.quote(ParamUtil.replaceTermValueParameters(
+                                StroomQLLiterals.text(value), v -> getParamValue(v, componentStates), true)));
+                    }
+                    return Collections.singletonList(value);
+                }))
+                .build();
     }
 
     private Optional<ExpressionOperator> replaceComponentSelection(final List<ComponentState> componentStates,
                                                                    final ExpressionOperator operator,
-                                                                   final boolean keepUnmatched) {
+                                                                   final boolean keepUnmatched,
+                                                                   final boolean forSearch) {
         if (!operator.enabled() || operator.getChildren() == null || operator.getChildren().isEmpty()) {
             return Optional.empty();
         }
@@ -375,7 +458,8 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
             final Map<String, List<ExpressionTerm>> selectionTermMap = new HashMap<>();
             for (final ExpressionItem item : operator.getChildren()) {
                 if (item instanceof final ExpressionTerm term) {
-                    if (NullSafe.isBlankString(term.getValue())) {
+                    if (NullSafe.isBlankString(term.getValue()) || !term.takesParams()) {
+                        // A term with no value, or whose text is as it is written, is kept as it is.
                         children.add(term);
                     } else {
                         final List<String> keys = ParamUtil.getKeys(term.getValue());
@@ -401,6 +485,21 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
                             if (valueFilter != null) {
                                 expandFilterTerm(term, valueFilter, componentStates).map(children::add);
 
+                            } else if (term.hasLiteral()) {
+                                // The parameters are replaced in the values of the literal, which keeps them apart
+                                // and keeps their types; a term left with no value is left out, as one of plain text
+                                // is.
+                                final ExpressionTerm resolved = ExpressionUtil.replaceTermParameters(term,
+                                        v -> getParamValue(v, componentStates), keepUnmatched);
+                                if (StroomQLLiterals.values(resolved.getLiteral())
+                                        .stream()
+                                        .anyMatch(one -> NullSafe.isNonBlankString(StroomQLLiterals.text(one)))) {
+                                    // A search is given the values of parameters alone in a typed term, which
+                                    // the server reads as the type of the term's field.
+                                    children.add(forSearch && isReadByType(term)
+                                            ? keepingTypedParams(term, componentStates)
+                                            : resolved);
+                                }
                             } else {
                                 final String value = term.getValue();
                                 final String resolved = ParamUtil.replaceTermValueParameters(term.getValue(),
@@ -423,7 +522,10 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
                         }
                     }
                 } else if (item instanceof final ExpressionOperator op) {
-                    replaceComponentSelection(componentStates, op, keepUnmatched).map(children::add);
+                    replaceComponentSelection(componentStates, op, keepUnmatched, forSearch).map(children::add);
+                } else {
+                    // A condition is given its parameters by param(), so is kept as it is.
+                    children.add(item);
                 }
             }
 

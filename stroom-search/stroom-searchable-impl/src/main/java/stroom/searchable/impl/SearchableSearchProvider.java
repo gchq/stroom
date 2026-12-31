@@ -19,7 +19,6 @@ package stroom.searchable.impl;
 import stroom.docref.DocRef;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.query.api.ExpressionOperator;
-import stroom.query.api.ExpressionUtil;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchTaskProgress;
 import stroom.query.api.datasource.FindFieldCriteria;
@@ -27,11 +26,13 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.CoprocessorsFactory;
 import stroom.query.common.v2.CoprocessorsImpl;
 import stroom.query.common.v2.DataStoreSettings;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.ResultStore;
 import stroom.query.common.v2.ResultStoreFactory;
 import stroom.query.common.v2.SearchProcess;
 import stroom.query.common.v2.SearchProvider;
 import stroom.query.common.v2.Sizes;
+import stroom.query.language.functions.ValuesConsumer;
 import stroom.searchable.api.Searchable;
 import stroom.security.api.SecurityContext;
 import stroom.task.api.TaskContext;
@@ -136,8 +137,9 @@ class SearchableSearchProvider implements SearchProvider {
 
             Preconditions.checkNotNull(searchable, "Searchable could not be found for " + docRef);
 
-            // Replace expression parameters.
-            final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+            // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+            // would change if they were written in again.
+            final SearchRequest modifiedSearchRequest = searchRequest;
 
             // Create a handler for search results.
             final CoprocessorsImpl coprocessors =
@@ -183,8 +185,6 @@ class SearchableSearchProvider implements SearchProvider {
         LOGGER.debug(() -> LogUtil.message("{} Starting search with key {}", taskName, searchKey));
         parentTaskContext.info(() -> infoPrefix + "initialising query");
 
-        final ExpressionCriteria criteria = new ExpressionCriteria(expression);
-
         final FindFieldCriteria findFieldInfoCriteria = new FindFieldCriteria(
                 new PageRequest(0, 1000),
                 FindFieldCriteria.DEFAULT_SORT_LIST,
@@ -227,12 +227,20 @@ class SearchableSearchProvider implements SearchProvider {
 
                 final Instant queryStart = Instant.now();
                 try {
+                    // The store searches each term it can exactly, and Stroom checks each row it finds for the
+                    // rest, which reports a condition it can't work out as an error of the search.
+                    final IndexSearchPlan plan = IndexSearchPlan.exactTerms(resultPage.getValues());
+                    final ExpressionCriteria criteria = new ExpressionCriteria(plan.searchedOrEvery(expression));
+                    final ValuesConsumer consumer = plan.checking(expression,
+                            coprocessors,
+                            searchRequest.getDateTimeSettings());
+
                     // Give the data array to each of our coprocessors
                     searchable.search(
                             criteria,
                             coprocessors.getFieldIndex(),
                             searchRequest.getDateTimeSettings(),
-                            coprocessors,
+                            consumer,
                             coprocessors.getErrorConsumer());
 
                 } catch (final RuntimeException e) {

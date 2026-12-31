@@ -25,7 +25,7 @@ package stroom.query.language.functions;
         commonReturnType = Val.class,
         commonReturnDescription = "The value the aggregate has in the earlier window.",
         commonDescription = "The value an aggregate has in an earlier time window of the same group, for a "
-                            + "query with a window clause, as in 'window EventTime by 1d'. For example "
+                            + "query with a window clause, as in 'window EventTime by P1D'. For example "
                             + "'lag(count(), 1)' is the count of the window before, so "
                             + "'count() - lag(count(), 1)' is the change from one window to the next. The "
                             + "earlier window is a number of window sizes before, whatever the advance.",
@@ -39,7 +39,7 @@ package stroom.query.language.functions;
                                 @FunctionArg(
                                         name = "windows",
                                         description = "How many windows earlier, as a whole number from 1.",
-                                        argType = ValInteger.class)}),
+                                        argType = ValLong.class)}),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
@@ -49,7 +49,7 @@ package stroom.query.language.functions;
                                 @FunctionArg(
                                         name = "windows",
                                         description = "How many windows earlier, as a whole number from 1.",
-                                        argType = ValInteger.class),
+                                        argType = ValLong.class),
                                 @FunctionArg(
                                         name = "default",
                                         description = "The value to give when the earlier window has none.",
@@ -64,5 +64,11 @@ class Lag extends AbstractWindowShiftFunction {
     /// @param name              The name the function was written with.
     public Lag(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, false);
+    }
+
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
     }
 }

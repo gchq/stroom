@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestWindowFunctions {
 
     private static final HoppingWindow LONDON_DAYS =
-            new HoppingWindow("EventTime", "1d", "1h", "-6h", "Europe/London");
+            new HoppingWindow("EventTime", "P1D", "1h", "-6h", "Europe/London");
     private static final ExpressionContext WINDOW_CONTEXT = ExpressionContext
             .builder()
             .window(LONDON_DAYS)
@@ -44,11 +44,11 @@ class TestWindowFunctions {
     @Test
     void functionTakesItsWindowsFromTheQueryBeingParsed() throws ParseException {
         assertThat(parse(WINDOW_CONTEXT, "windowStart()").toString())
-                .isEqualTo("windowStart('window:1d|1h|-6h|Europe/London')");
+                .isEqualTo("windowStart('window:P1D|1h|-6h|Europe/London')");
         assertThat(parse(WINDOW_CONTEXT, "windowEnd()").toString())
-                .isEqualTo("windowEnd('window:1d|1h|-6h|Europe/London')");
+                .isEqualTo("windowEnd('window:P1D|1h|-6h|Europe/London')");
         assertThat(parse(WINDOW_CONTEXT, "windowKey()").toString())
-                .isEqualTo("windowKey('window:1d|1h|-6h|Europe/London')");
+                .isEqualTo("windowKey('window:P1D|1h|-6h|Europe/London')");
     }
 
     @Test
@@ -75,7 +75,7 @@ class TestWindowFunctions {
         final TimeWindows timeWindows = TimeWindows.create(LONDON_DAYS);
         final long windowKey = lastWindowKey(timeWindows, "2026-06-15T13:47:00Z");
         assertThat(eval(compiledAgain, windowKey))
-                .isEqualTo(ValDate.create(timeWindows.getWindowStart(windowKey)));
+                .isEqualTo(ValDateTime.create(timeWindows.getWindowStart(windowKey)));
     }
 
     @Test
@@ -86,9 +86,9 @@ class TestWindowFunctions {
         // 13:47 UTC is 14:47 in London, and windows start on the hour, so the latest started at 14:00
         // there, which is 13:00 UTC.
         assertThat(eval(parse(WINDOW_CONTEXT, "windowStart()"), windowKey))
-                .isEqualTo(ValDate.create(Instant.parse("2026-06-15T13:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-06-15T13:00:00Z").toEpochMilli()));
         assertThat(eval(parse(WINDOW_CONTEXT, "windowEnd()"), windowKey))
-                .isEqualTo(ValDate.create(Instant.parse("2026-06-16T13:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-06-16T13:00:00Z").toEpochMilli()));
         assertThat(eval(parse(WINDOW_CONTEXT, "windowKey()"), windowKey))
                 .isEqualTo(ValLong.create(windowKey));
     }

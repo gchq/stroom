@@ -20,7 +20,11 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -31,8 +35,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.math.BigDecimal;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,6 +63,9 @@ class TestAthenaTypeMapper {
                 Arguments.of("char(3)", Types.VARCHAR),
                 Arguments.of("string", Types.VARCHAR),
                 Arguments.of("date", Types.DATE),
+                Arguments.of("time", Types.TIME),
+                Arguments.of("time(3)", Types.TIME),
+                Arguments.of("time(3) with time zone", Types.TIME_WITH_TIMEZONE),
                 Arguments.of("timestamp", Types.TIMESTAMP),
                 Arguments.of("timestamp(3)", Types.TIMESTAMP),
                 Arguments.of("timestamp(3) with time zone", Types.TIMESTAMP_WITH_TIMEZONE),
@@ -101,22 +111,48 @@ class TestAthenaTypeMapper {
     @Test
     void timestampIsTakenAsUtc() {
         assertThat(read("2026-11-10 09:30:00.123", "timestamp"))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00.123Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00.123Z")));
         assertThat(read("2026-11-10 09:30:00", "timestamp"))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00Z")));
     }
 
     @Test
     void timestampWithZoneKeepsItsInstant() {
         assertThat(read("2026-11-10 10:30:00.000 Europe/Paris", "timestamp(3) with time zone"))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00Z")));
         assertThat(read("2026-11-10 09:30:00.000 UTC", "timestamp(3) with time zone"))
-                .isEqualTo(ValDate.create(Instant.parse("2026-11-10T09:30:00Z")));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T09:30:00Z")));
+    }
+
+    // A time of day with an offset isn't a duration, so it is kept as text.
+    @Test
+    void timeWithZoneIsText() {
+        assertThat(read("10:15:30.000 +01:00", "time(3) with time zone"))
+                .isEqualTo(ValString.create("10:15:30.000 +01:00"));
     }
 
     @Test
-    void dateIsMidnightUtc() {
-        assertThat(read("2026-11-10", "date")).isEqualTo(ValDate.create(Instant.parse("2026-11-10T00:00:00Z")));
+    void dateIsADay() {
+        assertThat(read("2026-11-10", "date")).isEqualTo(ValDate.create(LocalDate.of(2026, 11, 10)));
+    }
+
+    @Test
+    void timeIsTheDurationSinceMidnight() {
+        assertThat(read("09:30:00.123", "time"))
+                .isEqualTo(ValDuration.create(Duration.ofHours(9).plusMinutes(30).plusMillis(123)));
+    }
+
+    @Test
+    void decimalIsExact() {
+        assertThat(read("12345678901234567890.123456789", "decimal(38,9)"))
+                .isEqualTo(ValDecimal.create(new BigDecimal("12345678901234567890.123456789")));
+    }
+
+    // A date outside the years 1 to 9999 is an error for that value, and doesn't stop the query.
+    @Test
+    void dateOutsideTheRangeIsAnError() {
+        assertThat(read("+10000-01-01", "date")).isInstanceOf(ValErr.class);
+        assertThat(read("+10000-01-01 00:00:00.000", "timestamp")).isInstanceOf(ValErr.class);
     }
 
     @Test

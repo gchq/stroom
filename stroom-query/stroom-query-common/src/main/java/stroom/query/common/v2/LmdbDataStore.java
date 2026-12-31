@@ -38,6 +38,7 @@ import stroom.query.language.functions.ChildData;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Generator;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.TimeWindows;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValNull;
@@ -46,6 +47,7 @@ import stroom.query.language.functions.ref.DataReader;
 import stroom.query.language.functions.ref.DataWriter;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.query.language.functions.ref.KryoDataReader;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.query.language.functions.ref.StoredValues;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
 import stroom.util.concurrent.CompleteException;
@@ -122,7 +124,10 @@ public class LmdbDataStore implements DataStore {
     private final CompletionState completionState = new CompletionStateImpl(this, complete);
     private final QueryKey queryKey;
     private final String componentId;
-    private final FieldIndex fieldIndex;
+    // The fields of the rows that the store is given.
+    private final FieldIndex sourceFieldIndex;
+    // Makes the rows of the table's expand clauses, or null if it has none.
+    private final RowExpander rowExpander;
     private final boolean producePayloads;
     private final Sizes maxResultSizes;
     private final ErrorConsumer errorConsumer;
@@ -170,7 +175,7 @@ public class LmdbDataStore implements DataStore {
                          final String componentId,
                          final TableSettings tableSettings,
                          final ExpressionContext expressionContext,
-                         final FieldIndex fieldIndex,
+                         final FieldIndex sourceFieldIndex,
                          final Map<String, String> paramMap,
                          final DataStoreSettings dataStoreSettings,
                          final Provider<Executor> executorProvider,
@@ -182,7 +187,17 @@ public class LmdbDataStore implements DataStore {
         this.bufferFactory = bufferFactory;
         this.queryKey = queryKey;
         this.componentId = componentId;
-        this.fieldIndex = fieldIndex;
+        this.sourceFieldIndex = sourceFieldIndex;
+        this.rowExpander = RowExpander.create(
+                tableSettings,
+                expressionContext,
+                sourceFieldIndex,
+                paramMap,
+                resultStoreConfig.getMaxExpandedRowsPerEvent(),
+                errorConsumer);
+        final FieldIndex fieldIndex = rowExpander == null
+                ? sourceFieldIndex
+                : rowExpander.getFieldIndex();
         this.producePayloads = dataStoreSettings.isProducePayloads();
         this.maxResultSizes = dataStoreSettings.getMaxResults() == null
                 ? Sizes.unlimited()
@@ -225,7 +240,7 @@ public class LmdbDataStore implements DataStore {
                 ? null
                 : windowRowGenerator;
         compiledDepths = new CompiledDepths(this.compiledColumnArray, tableSettings.showDetail());
-        compiledSorters = new CompiledSorters<>(compiledDepths, columns);
+        compiledSorters = new CompiledSorters<>(compiledDepths, columns, dateTimeSettings);
         final int maxStringFieldLength = tableSettings.overrideMaxStringFieldLength() &&
                                          tableSettings.getMaxStringFieldLength() != null
                 ?
@@ -272,7 +287,11 @@ public class LmdbDataStore implements DataStore {
                 compiledColumns,
                 dateTimeSettings,
                 expressionPredicateFactory,
-                paramMap, wordListProvider);
+                paramMap, wordListProvider,
+                ConditionErrors.counted(expressionContext == null
+                        ? new LeftOut()
+                        : expressionContext.getLeftOut(), ConditionErrors.FILTER),
+                column -> errorConsumer.add(Severity.WARNING, () -> ValFilter.ignoredMessage(column)));
 
         // Filter puts to the store if we need to. This filter has the effect of preventing addition of items if we have
         // reached the max result size if specified and aren't grouping or sorting.
@@ -289,6 +308,11 @@ public class LmdbDataStore implements DataStore {
         // Create a mapper to add annotation data.
         storedValueMapper = annotationMapperFactory.createMapper(valueReferenceIndex);
 
+        // Ask the source for the fields that the table's rows read, now that they are known.
+        if (rowExpander != null) {
+            rowExpander.link();
+        }
+
         // Start transfer loop.
         executorProvider.get().execute(this::transfer);
     }
@@ -300,6 +324,15 @@ public class LmdbDataStore implements DataStore {
      */
     @Override
     public void accept(final Val[] values) {
+        if (rowExpander == null) {
+            acceptRow(values);
+        } else {
+            rowExpander.expand(values, this::acceptRow);
+        }
+    }
+
+    // Adds a row, of the fields that the table reads.
+    private void acceptRow(final Val[] values) {
         // Filter incoming data.
         if (valueFilter.test(values)) {
             // Now add the rows if we aren't filtering.
@@ -426,6 +459,11 @@ public class LmdbDataStore implements DataStore {
                 throw new IllegalArgumentException(TimeWindows.tooManyCopiesMessage(
                         timeWindows.getWindowsPerTime(), windowShifts.length, maxCopies));
             }
+            // The rows of an expand clause are each added to their windows, so the copies share the most
+            // rows of an event.
+            if (rowExpander != null) {
+                rowExpander.shareWithWindowCopies(copies);
+            }
         }
     }
 
@@ -497,7 +535,7 @@ public class LmdbDataStore implements DataStore {
                 : null;
         final Long timeMs = time == null
                 ? null
-                : time.toLong();
+                : Millis.cutOff(time);
         if (timeMs == null) {
             // A row with no time can't be put in a window, so it is left out. How many are left out
             // is said once, when no more rows will be added.
@@ -1070,8 +1108,12 @@ public class LmdbDataStore implements DataStore {
         return keyFactory;
     }
 
+    /// Gets the fields of the rows that the store is given, by which [#accept] reads them. With an expand clause
+    /// they aren't the fields that the store's columns read, which [#getCompiledColumns] has.
+    ///
+    /// @return The fields.
     public FieldIndex getFieldIndex() {
-        return fieldIndex;
+        return sourceFieldIndex;
     }
 
     public CompiledColumns getCompiledColumns() {
@@ -1514,9 +1556,11 @@ public class LmdbDataStore implements DataStore {
                                     key,
                                     compiledColumns.getCompiledColumns(),
                                     storedValues);
+                            // A sort reads the stored row, whose columns are where the sort's are, not the
+                            // row made for the fetch, whose columns may have been moved.
                             mapper.create(item).forEach(row -> {
                                 totalRowCount.incrementAndGet();
-                                sortedItems.add(row);
+                                sortedItems.add(new SortedRow(row, item));
                             });
                         });
                     }
@@ -1528,7 +1572,8 @@ public class LmdbDataStore implements DataStore {
 
             // Finally transfer the sorted items to the result.
             long childCount = 0;
-            for (final Item item : sortedItems.getIterable()) {
+            for (final Item sorted : sortedItems.getIterable()) {
+                final Item item = ((SortedRow) sorted).row();
                 if (childCount >= limit) {
                     break;
                 }
@@ -1816,15 +1861,8 @@ public class LmdbDataStore implements DataStore {
         }
 
         private void sort(final CompiledSorter<Item> sorter) {
-            int maxFieldIndex = -1;
-            final List<CompiledSort> compiledSorts = sorter.getCompiledSorts();
-            for (final CompiledSort compiledSort : compiledSorts) {
-                final int fieldIndex = compiledSort.getFieldIndex();
-                maxFieldIndex = Math.max(maxFieldIndex, fieldIndex);
-            }
-
-            // Sort.
-            Arrays.sort(array, 0, size, sorter);
+            // Sort, reading each item's sort values once.
+            sorter.sort(array, 0, size);
         }
 
         private void trim(final int trimmedSize,
@@ -1885,6 +1923,8 @@ public class LmdbDataStore implements DataStore {
         private final Key key;
         private final CompiledColumn[] compiledColumn;
         private final StoredValues storedValues;
+        // Each value as it is first worked out, as a sort and the row made for a fetch may both read it.
+        private Val[] values;
 
         public LmdbItem(final LmdbReadContext readContext,
                         final Key key,
@@ -1903,7 +1943,15 @@ public class LmdbDataStore implements DataStore {
 
         @Override
         public Val getValue(final int index) {
-            return readContext.createValue(key, storedValues, index);
+            if (values == null) {
+                values = new Val[compiledColumn.length];
+            }
+            Val value = values[index];
+            if (value == null) {
+                value = readContext.createValue(key, storedValues, index);
+                values[index] = value;
+            }
+            return value;
         }
 
         @Override
@@ -1967,6 +2015,34 @@ public class LmdbDataStore implements DataStore {
         @Override
         public boolean awaitCompletion(final long timeout, final TimeUnit unit) throws InterruptedException {
             return complete.await(timeout, unit);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A row made for a fetch, put in order by the values of the stored row it was made from.
+    private record SortedRow(Item row, Item source) implements Item {
+
+        @Override
+        public Key getKey() {
+            return row.getKey();
+        }
+
+        @Override
+        public Val getValue(final int index) {
+            return source.getValue(index);
+        }
+
+        @Override
+        public int size() {
+            return source.size();
+        }
+
+        @Override
+        public Val[] toArray() {
+            return source.toArray();
         }
     }
 }

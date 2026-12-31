@@ -139,6 +139,63 @@ class TestIndexFieldDaoImpl {
                 .isEqualTo(3);
     }
 
+    // Dynamic indexing adds a field again, marked as having many values, once a document repeats it: the field it
+    // has is then marked, and a field that it has marked isn't unmarked by being added again without.
+    @Test
+    void addFieldsMarksAFieldAsHavingManyValuesButNeverUnmarksIt() {
+        indexFieldDao.addFields(DOC_REF_1, List.of(FIELD_1, FIELD_2));
+        assertThat(getFields(DOC_REF_1)).noneMatch(IndexField::isManyValues);
+
+        indexFieldDao.addFields(DOC_REF_1, List.of(FIELD_2.copy().manyValues(true).build()));
+        assertThat(getFields(DOC_REF_1))
+                .filteredOn(IndexField::isManyValues)
+                .extracting(IndexField::getFldName)
+                .containsExactly(FIELD_2.getFldName());
+
+        indexFieldDao.addFields(DOC_REF_1, List.of(FIELD_2));
+        assertThat(getFields(DOC_REF_1))
+                .filteredOn(IndexField::isManyValues)
+                .extracting(IndexField::getFldName)
+                .containsExactly(FIELD_2.getFldName());
+    }
+
+    // A new field can come twice in one batch, unmarked from one document and marked from another that repeats it.
+    // The marked one must win, whichever comes first.
+    @Test
+    void addFieldsGivenANewFieldBothUnmarkedAndMarkedMarksIt() {
+        indexFieldDao.addFields(DOC_REF_1, List.of(FIELD_1, FIELD_1.copy().manyValues(true).build()));
+        indexFieldDao.addFields(DOC_REF_2, List.of(FIELD_1.copy().manyValues(true).build(), FIELD_1));
+        assertThat(getFields(DOC_REF_1)).singleElement().matches(IndexField::isManyValues);
+        assertThat(getFields(DOC_REF_2)).singleElement().matches(IndexField::isManyValues);
+    }
+
+    @Test
+    void byNameKeepsOneFieldForEachNamePreferringTheMarkedOne() {
+        final IndexField marked = FIELD_1.copy().manyValues(true).build();
+        assertThat(IndexFieldDaoImpl.byName(List.of(FIELD_1, FIELD_2, marked, FIELD_1)))
+                .containsExactly(marked, FIELD_2);
+        assertThat(IndexFieldDaoImpl.byName(List.of())).isEmpty();
+    }
+
+    @Test
+    void manyValuesIsSavedAddedUpdatedAndCopied() {
+        indexFieldDao.addField(new AddField(DOC_REF_1, FIELD_1.copy().manyValues(true).build()));
+        indexFieldDao.addFields(DOC_REF_1, List.of(FIELD_3.copy().manyValues(true).build()));
+        assertThat(getFields(DOC_REF_1)).allMatch(IndexField::isManyValues);
+
+        indexFieldDao.updateField(new UpdateField(DOC_REF_1, FIELD_1.getFldName(), FIELD_1));
+        assertThat(getFields(DOC_REF_1))
+                .filteredOn(IndexField::isManyValues)
+                .extracting(IndexField::getFldName)
+                .containsExactly(FIELD_3.getFldName());
+
+        indexFieldDao.copyAll(DOC_REF_1, DOC_REF_2);
+        assertThat(getFields(DOC_REF_2))
+                .filteredOn(IndexField::isManyValues)
+                .extracting(IndexField::getFldName)
+                .containsExactly(FIELD_3.getFldName());
+    }
+
     @Disabled // Verifying lock behaviour
     @Test
     void test() throws ExecutionException, InterruptedException {

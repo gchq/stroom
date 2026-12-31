@@ -220,6 +220,11 @@ public final class CoprocessorsImpl implements Coprocessors, HasCompletionState 
             public void signalComplete() {
                 // A right or full join's unmatched rows are only known once the search is done.
                 giveUnmatchedJoinedRows();
+                // What the conditions and aggregates of every table of this node left out because it was an error,
+                // once for each reason, now that no more rows will be added.
+                if (expressionContext != null) {
+                    expressionContext.getLeftOut().report(errorConsumer);
+                }
                 for (final Coprocessor coprocessor : coprocessorMap.values()) {
                     getCompletionState(coprocessor).signalComplete();
                 }

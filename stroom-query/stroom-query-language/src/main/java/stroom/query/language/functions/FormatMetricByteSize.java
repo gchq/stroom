@@ -64,7 +64,7 @@ import java.util.function.Supplier;
                                         description = "Whether to omit trailing zeros (default false)"),
                                 @FunctionArg(
                                         name = "significantFigures",
-                                        argType = ValInteger.class,
+                                        argType = ValLong.class,
                                         description = "The number of significant digits required, however if the " +
                                                       "number of integer digits is greater that will be used. " +
                                                       "This is to ensure we always show full precision for the " +
@@ -105,6 +105,9 @@ class FormatMetricByteSize extends AbstractFunction {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
 
+        } else if (!((Val) param).type().isValue()) {
+            // A null gives null and an error that error.
+            gen = new StaticValueFunction((Val) param).createGenerator();
         } else {
             final Long bytes = ((Val) param).toLong();
             if (bytes == null) {
@@ -163,9 +166,12 @@ class FormatMetricByteSize extends AbstractFunction {
             if (!val.type().isValue()) {
                 return val;
             }
-            final Long bytes = val.toLong();
+            // Text is only read as a number by a cast.
+            final Long bytes = val.type().isNumber()
+                    ? val.toLong()
+                    : null;
             if (bytes == null) {
-                return ValErr.create("Unable to convert argument to long");
+                return ValErr.create(ArgTypes.notTaken(NAME, val, "a long", "toLong"));
             }
 
             try {

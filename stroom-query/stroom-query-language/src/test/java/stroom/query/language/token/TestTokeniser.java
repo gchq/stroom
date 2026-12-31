@@ -172,6 +172,26 @@ public class TestTokeniser extends AbstractQueryTest {
                 .containsExactly(TokenType.FROM, TokenType.STRING, TokenType.SELECT, TokenType.STRING);
     }
 
+    // The clause is read by the grammar. To this tokeniser, which only finds the data sources of a query that is
+    // being typed, the word is a name wherever it is, so a field of the name keeps working.
+    @Test
+    void timezoneIsANameWhereverItIs() {
+        for (final String query : new String[]{
+                "from x timezone 'Europe/London' where a = 1 select a",
+                "from x where timezone = 'UTC' select timezone",
+                "from x eval timezone = 1 select timezone",
+                "from timezone select a"}) {
+            assertThat(withoutWhitespace(query))
+                    .as(query)
+                    .extracting(Token::getTokenType)
+                    .doesNotContain(TokenType.TIMEZONE);
+        }
+        assertThat(withoutWhitespace("from x timezone 'Europe/London' where a = 1"))
+                .extracting(Token::getTokenType)
+                .startsWith(TokenType.FROM, TokenType.STRING, TokenType.STRING, TokenType.SINGLE_QUOTED_STRING,
+                        TokenType.WHERE);
+    }
+
     @Test
     void sqlAfterTheDataSourceAndACommentIsAKeyword() {
         assertThat(withoutWhitespace("from \"my source\" // the data\nsql 'select 1' select a"))

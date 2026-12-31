@@ -8,7 +8,7 @@
       "queryId" : "query-JT8D7",
       "fields" : [ {
         "name" : "Year",
-        "expression" : "formatDate(floorYear(${ReportPeriod}), 'yyyy', '+0000')",
+        "expression" : "formatDate(floor(${ReportPeriod}, P1Y), 'yyyy', '+0000')",
         "format" : {
           "type" : "GENERAL"
         },

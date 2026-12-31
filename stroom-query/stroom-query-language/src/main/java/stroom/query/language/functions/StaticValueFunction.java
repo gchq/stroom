@@ -31,6 +31,11 @@ public class StaticValueFunction implements Function, Appendable {
         this.gen = new StaticValueGen(value);
     }
 
+    @Override
+    public Type staticType() {
+        return StaticTypes.of(value);
+    }
+
     public static StaticValueFunction of(final Val value) {
         return new StaticValueFunction(value);
     }

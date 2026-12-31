@@ -18,7 +18,7 @@ package stroom.query.language.functions;
 
 public sealed interface ValNumber
         extends Val
-        permits ValByte, ValShort, ValInteger, ValLong, ValFloat, ValDouble, ValDate, ValDuration  {
+        permits ValByte, ValShort, ValInteger, ValLong, ValFloat, ValDouble, ValDecimal {
 
     @Override
     default boolean hasNumericValue() {

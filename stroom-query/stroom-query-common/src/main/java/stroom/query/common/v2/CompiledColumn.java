@@ -18,6 +18,7 @@ package stroom.query.common.v2;
 
 import stroom.query.api.Column;
 import stroom.query.language.functions.Generator;
+import stroom.query.language.functions.Type;
 
 public class CompiledColumn {
 
@@ -26,17 +27,27 @@ public class CompiledColumn {
     private final Generator generator;
     private final boolean hasAggregate;
     private final boolean requiresChildData;
+    private final Type staticType;
 
+    /// @param column            The column.
+    /// @param groupDepth        The depth of its group, or -1 if it isn't grouped by.
+    /// @param generator         Makes its values.
+    /// @param hasAggregate      True if its expression aggregates.
+    /// @param requiresChildData True if its expression needs the rows of its group.
+    /// @param staticType        The type of its values, or `null` for `any`, a type that isn't known until the
+    ///                          query runs, so they can be of more than one kind.
     public CompiledColumn(final Column column,
                           final int groupDepth,
                           final Generator generator,
                           final boolean hasAggregate,
-                          final boolean requiresChildData) {
+                          final boolean requiresChildData,
+                          final Type staticType) {
         this.column = column;
         this.groupDepth = groupDepth;
         this.generator = generator;
         this.hasAggregate = hasAggregate;
         this.requiresChildData = requiresChildData;
+        this.staticType = staticType;
     }
 
     public Column getColumn() {
@@ -49,6 +60,19 @@ public class CompiledColumn {
 
     public Generator getGenerator() {
         return generator;
+    }
+
+    /// @return True if the type of the column's values isn't known until the query runs, so they can be of more
+    ///         than one kind, which are grouped by [GroupValues].
+    public boolean isAnyType() {
+        return staticType == null;
+    }
+
+    /// Gets the type of the column's values, as its expression is known to give it.
+    ///
+    /// @return The type, or `null` for `any`, a type that isn't known until the query runs.
+    public Type getStaticType() {
+        return staticType;
     }
 
     /**

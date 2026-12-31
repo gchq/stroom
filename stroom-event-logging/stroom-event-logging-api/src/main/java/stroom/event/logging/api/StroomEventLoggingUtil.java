@@ -17,6 +17,7 @@
 package stroom.event.logging.api;
 
 import stroom.docref.DocRef;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -49,7 +50,6 @@ import event.logging.User;
 import event.logging.util.EventLoggingUtil;
 
 import java.math.BigInteger;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -251,6 +251,9 @@ public class StroomEventLoggingUtil {
                         }
                     }
                 }
+            } else if (expressionItem instanceof final ExpressionCondition condition) {
+                // A condition is logged as the term that it is true.
+                return EventLoggingUtil.createTerm(condition.getExpression(), TermCondition.EQUALS, "true");
             } else {
                 throw new RuntimeException("Unknown type " + expressionItem.getClass().getName());
             }
@@ -267,10 +270,10 @@ public class StroomEventLoggingUtil {
         final Condition condition = expressionTerm.getCondition();
         final AdvancedQueryItem result;
         if (condition.equals(Condition.IN)) {
-            final String[] parts = expressionTerm.getValue().split(",");
-            if (parts.length >= 2) {
+            final List<String> parts = expressionTerm.getValues();
+            if (parts.size() >= 2) {
                 result = Or.builder()
-                        .addTerm(Arrays.stream(parts)
+                        .addTerm(parts.stream()
                                 .map(part -> Term.builder()
                                         .withName(expressionTerm.getField())
                                         .withCondition(TermCondition.EQUALS)
@@ -285,18 +288,18 @@ public class StroomEventLoggingUtil {
                         expressionTerm.getValue());
             }
         } else if (condition.equals(Condition.BETWEEN)) {
-            final String[] parts = expressionTerm.getValue().split(",");
-            if (parts.length >= 2) {
+            final List<String> parts = expressionTerm.getValues();
+            if (parts.size() >= 2) {
                 result = And.builder()
                         .addTerm(Term.builder()
                                 .withName(expressionTerm.getField())
                                 .withCondition(TermCondition.GREATER_THAN_EQUAL_TO)
-                                .withValue(parts[0])
+                                .withValue(parts.get(0))
                                 .build())
                         .addTerm(Term.builder()
                                 .withName(expressionTerm.getField())
                                 .withCondition(TermCondition.LESS_THAN)
-                                .withValue(parts[1])
+                                .withValue(parts.get(1))
                                 .build())
                         .build();
             } else {

@@ -262,6 +262,8 @@ class TestElasticSearchProviderWireMock {
                         tuple("@timestamp", FieldType.DATE, true),
                         tuple("Bytes", FieldType.LONG, true),
                         tuple("Embedding", FieldType.DENSE_VECTOR, true),
+                        // An object is JSON, which the index can't search
+                        tuple("Host", FieldType.JSON, false),
                         tuple("Host.Ip", FieldType.IPV4_ADDRESS, true),
                         tuple("Host.Name", FieldType.TEXT, true),
                         tuple("Host.Name.keyword", FieldType.KEYWORD, true),
@@ -293,6 +295,7 @@ class TestElasticSearchProviderWireMock {
                         tuple("@timestamp", FieldType.DATE, "date", true),
                         tuple("Bytes", FieldType.LONG, "long", true),
                         tuple("Embedding", FieldType.DENSE_VECTOR, "dense_vector", true),
+                        tuple("Host", FieldType.JSON, "object", true),
                         tuple("Host.Ip", FieldType.IPV4_ADDRESS, "ip", true),
                         tuple("Host.Name", FieldType.TEXT, "text", true),
                         tuple("Host.Name.keyword", FieldType.KEYWORD, "keyword", true),
@@ -315,9 +318,9 @@ class TestElasticSearchProviderWireMock {
 
         assertThat(elasticSearchProvider.getFields(createIndex()))
                 .extracting(ElasticIndexField::getFldName)
-                .hasSize(16)
-                .contains("Host.Name.keyword", "User.Address.City", "Timestamp")
-                .doesNotContain("Host", "Location");
+                .hasSize(17)
+                .contains("Host", "Host.Name.keyword", "User.Address.City", "Timestamp")
+                .doesNotContain("Location");
     }
 
     @Test

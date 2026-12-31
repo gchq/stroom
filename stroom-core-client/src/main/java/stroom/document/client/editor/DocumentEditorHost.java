@@ -31,6 +31,7 @@ import stroom.widget.component.client.Contexts;
 import stroom.widget.component.client.DirtyTracker;
 import stroom.widget.component.client.LayerController;
 import stroom.widget.component.client.Listeners;
+import stroom.widget.form.client.PendingInputs;
 import stroom.widget.task.client.TaskMonitor;
 import stroom.widget.task.client.TaskMonitorFactory;
 import stroom.widget.util.client.ContentFocus;
@@ -93,12 +94,7 @@ public class DocumentEditorHost<D>
         if (editor instanceof final DocumentEditor<D> documentEditor) {
             documentEditor.setOnDirtyChange(this::setDirty);
             documentEditor.setOnSave(this::fireSave);
-            documentEditor.setOnSaveAs(() -> {
-                // Not while a field holds input that can't be kept, which the field says
-                if (!refuseInvalidInput()) {
-                    SaveAsDocumentEvent.fire(this, this);
-                }
-            });
+            documentEditor.setOnSaveAs(this::fireSaveAs);
         }
         listen(ContentTabSelectionChangeEvent.getType(),
                 event -> editor.onContentTabVisible(event.getTabData() == this));
@@ -259,8 +255,16 @@ public class DocumentEditorHost<D>
     // Asks DocumentPlugin to save the document, unless a field holds input that can't be kept, which
     // the field then says (DocumentPlugin checks too, for saves that don't come through here)
     private void fireSave() {
-        if (isDirty() && !refuseInvalidInput()) {
+        // Input the server is still checking, as a condition just typed, is checked first
+        if (!PendingInputs.defer(this::fireSave) && isDirty() && !refuseInvalidInput()) {
             SaveDocumentEvent.fire(this, this);
+        }
+    }
+
+    // Not while a field holds input that can't be kept, which the field says
+    private void fireSaveAs() {
+        if (!PendingInputs.defer(this::fireSaveAs) && !refuseInvalidInput()) {
+            SaveAsDocumentEvent.fire(this, this);
         }
     }
 

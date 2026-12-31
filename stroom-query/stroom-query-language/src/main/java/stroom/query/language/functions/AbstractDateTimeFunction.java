@@ -26,6 +26,8 @@ abstract class AbstractDateTimeFunction extends AbstractFunction {
 
     private final ExpressionContext expressionContext;
     final ZoneId zoneId;
+    // The same time zone, which DateReader knows as that of the query.
+    final QueryZone queryZone;
 
     public AbstractDateTimeFunction(final ExpressionContext expressionContext,
                                     final String name,
@@ -34,6 +36,7 @@ abstract class AbstractDateTimeFunction extends AbstractFunction {
         super(name, minParams, maxParams);
         this.expressionContext = expressionContext;
         zoneId = getZoneId();
+        queryZone = new QueryZone(expressionContext);
     }
 
     private ZoneId getZoneId() {

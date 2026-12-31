@@ -71,7 +71,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "limit",
                                         description = "The maximum number of values to concatenate together.",
-                                        argType = ValInteger.class),
+                                        argType = ValLong.class),
                         })
         })
 class Joining extends AbstractFunction implements AggregateFunction {
@@ -121,7 +121,8 @@ class Joining extends AbstractFunction implements AggregateFunction {
     @Override
     public Generator createGenerator() {
         final Generator childGenerator = function.createGenerator();
-        return new Gen(childGenerator, delimiter, limit, context.getMaxStringLength(), stringListReference);
+        return new Gen(childGenerator, delimiter, limit, context.getMaxStringLength(), stringListReference,
+                ErrorsLeftOut.of(context, this));
     }
 
     @Override
@@ -148,13 +149,16 @@ class Joining extends AbstractFunction implements AggregateFunction {
         private final int limit;
         private final int maxStringLength;
         private final StringListReference stringListReference;
+        private final ErrorsLeftOut errors;
 
         Gen(final Generator childGenerator,
             final String delimiter,
             final int limit,
             final int maxStringLength,
-            final StringListReference stringListReference) {
+            final StringListReference stringListReference,
+            final ErrorsLeftOut errors) {
             super(childGenerator);
+            this.errors = errors;
             this.delimiter = delimiter;
             this.limit = limit;
             this.maxStringLength = maxStringLength;
@@ -168,7 +172,11 @@ class Joining extends AbstractFunction implements AggregateFunction {
             List<String> list = stringListReference.get(storedValues);
             if (list.size() < limit) {
                 final Val val = childGenerator.eval(storedValues, null);
-                final String value = val.toString();
+                errors.leaveOut(values, val);
+                // A null is left out, and so is an error, rather than its message being joined as if it were text.
+                final String value = val.type().isValue()
+                        ? val.toString()
+                        : null;
                 if (value != null) {
                     list.add(value);
                     list = trimList(list);

@@ -30,7 +30,8 @@ import java.util.function.Supplier;
         commonReturnDescription = "The parsed ISO duration.",
         signatures = {
                 @FunctionSignature(
-                        description = "Parses the supplied value as an ISO duration, e.g. PTH3",
+                        description = "Parses the supplied value as an ISO 8601 duration, e.g. 'PT3H' or 'P1DT2H'. A " +
+                                "day is 24 hours. Use parsePeriod for days, weeks, months and years on the calendar.",
                         args = @FunctionArg(
                                 name = "value",
                                 argType = ValString.class,
@@ -57,9 +58,15 @@ class ParseISODuration extends AbstractFunction {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
         } else {
-            final String durationString = param.toString();
-            gen = new StaticValueFunction(ValDurationUtil.parseISODuration(durationString)).createGenerator();
+            gen = new StaticValueFunction(parse((Val) param)).createGenerator();
         }
+    }
+
+    // Only text is read.
+    private static Val parse(final Val val) {
+        return val.type().isValue() && !(val instanceof ValString)
+                ? ValErr.create(ArgTypes.notTaken(NAME, val, "text", null))
+                : ValDurationUtil.parseISODuration(val);
     }
 
     @Override
@@ -102,8 +109,7 @@ class ParseISODuration extends AbstractFunction {
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
-            final Val val = childGenerator.eval(storedValues, childDataSupplier);
-            return ValDurationUtil.parseISODuration(val);
+            return parse(childGenerator.eval(storedValues, childDataSupplier));
         }
     }
 }

@@ -19,6 +19,7 @@ package stroom.query.client;
 import stroom.dashboard.shared.DashboardSearchResponse;
 import stroom.dispatch.client.RestFactory;
 import stroom.docref.DocRef;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.DestroyReason;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.GroupSelection;
@@ -29,6 +30,8 @@ import stroom.query.api.Result;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.SearchRequestSource.SourceType;
 import stroom.query.api.TimeRange;
+import stroom.query.api.UserTimeZone;
+import stroom.query.api.UserTimeZone.Use;
 import stroom.query.client.model.ResultStoreModel;
 import stroom.query.shared.QueryContext;
 import stroom.query.shared.QueryResource;
@@ -84,6 +87,12 @@ public class QueryModel implements HasHandlers {
     // mean late results and poll churn.
     private Long timeout;
 
+    // Gives the zone of the rule or the report whose query this is, where it is one's. Null for a query of a user's.
+    private Supplier<UserTimeZone> ruleTimeZone;
+    // Says that the zone of the rule or the report was not used by the search that last started, and why. Null where
+    // it was used.
+    private String ruleZoneWarning;
+
     private final List<SearchStateListener> searchStateListeners = new ArrayList<>();
     private final List<SearchErrorListener> errorListeners = new ArrayList<>();
     private final List<TokenErrorListener> tokenErrorListeners = new ArrayList<>();
@@ -99,6 +108,76 @@ public class QueryModel implements HasHandlers {
         this.dateTimeSettingsFactory = dateTimeSettingsFactory;
         this.resultStoreModel = resultStoreModel;
         this.queryTablePreferencesSupplier = queryTablePreferencesSupplier;
+    }
+
+    /// Makes this the model of the query of an analytic rule or a report, which runs in the editor of one in the
+    /// time zone that the rule or the report would run it in: the zone set on it, saved or not, and UTC where it has
+    /// none. It never runs in the zone of the user's preference, as a rule runs with no user. A zone that is set but
+    /// is not in a form that is read, as one that was saved in an old spelling, is UTC too, as it is when the rule
+    /// runs, and the messages of the search say so, as a warning.
+    ///
+    /// @param ruleTimeZone Gives the zone that is set on the rule or the report as it is edited, or `null` where it
+    ///                     has none.
+    public void setRuleTimeZone(final Supplier<UserTimeZone> ruleTimeZone) {
+        this.ruleTimeZone = ruleTimeZone;
+    }
+
+    // The settings of a search: those of the user, but for the zone where the query is a rule's or a report's.
+    private DateTimeSettings dateTimeSettings() {
+        ruleZoneWarning = null;
+        final DateTimeSettings settings = dateTimeSettingsFactory.getDateTimeSettings();
+        if (ruleTimeZone == null || settings == null) {
+            return settings;
+        }
+        final UserTimeZone set = ruleTimeZone.get();
+        final UserTimeZone zone;
+        if (set == null) {
+            zone = UserTimeZone.utc();
+        } else if (Use.LOCAL.equals(set.getUse())) {
+            // Local is the zone of a browser, which a rule that runs on a server hasn't, so it is UTC there, and
+            // here.
+            ruleZoneWarning = "The time zone of this rule or report is Local, which means nothing where it runs, so "
+                              + "its query is run in UTC, as the rule or report is. Pick a time zone in its settings.";
+            zone = UserTimeZone.utc();
+        } else if (Use.ID.equals(set.getUse()) && !isWrittenZone(set.getId())) {
+            // The run of the rule uses UTC for a zone that isn't read, with a warning, and so does its editor.
+            ruleZoneWarning = "The time zone '" + set.getId() + "' of this rule or report is not UTC, an offset as "
+                              + "+01:00 or a place as Europe/London, so its query is run in UTC, as the rule or "
+                              + "report is. Pick a time zone in its settings.";
+            zone = UserTimeZone.utc();
+        } else {
+            zone = set;
+        }
+        return settings.copy().timeZone(zone).build();
+    }
+
+    /// Tells whether the id of a time zone has one of the three forms that a zone is written in: `UTC`, an offset as
+    /// `+01:00`, or the id of a place as `Europe/London`. Whether there is such a place is not told here, as the tz
+    /// database is held by the server.
+    ///
+    /// @param id The id of a time zone, or `null`.
+    /// @return True if it has one of the three forms.
+    static boolean isWrittenZone(final String id) {
+        if (id == null) {
+            return false;
+        }
+        return "UTC".equals(id)
+               || UserTimeZone.isPlaceId(id)
+               || id.matches("[+-](?:(?:0[0-9]|1[0-7]):[0-5][0-9]|18:00)") && !"-00:00".equals(id);
+    }
+
+    // The messages of a search, with the warning that the zone of the rule or the report was not used, where it
+    // was not.
+    private List<ErrorMessage> withRuleZoneWarning(final List<ErrorMessage> messages) {
+        if (ruleZoneWarning == null) {
+            return messages;
+        }
+        final List<ErrorMessage> all = new ArrayList<>();
+        if (messages != null) {
+            all.addAll(messages);
+        }
+        all.add(new ErrorMessage(Severity.WARNING, ruleZoneWarning));
+        return all;
     }
 
     public void addResultComponent(final String componentId, final QueryResultConsumer resultComponent) {
@@ -189,7 +268,7 @@ public class QueryModel implements HasHandlers {
                 .params(params)
                 .timeRange(timeRange)
                 .queryInfo(queryInfo)
-                .dateTimeSettings(dateTimeSettingsFactory.getDateTimeSettings())
+                .dateTimeSettings(dateTimeSettings())
                 .additionalQueryExpression(additionalQueryExpression)
                 .build();
 
@@ -418,7 +497,7 @@ public class QueryModel implements HasHandlers {
             resultComponents.values().forEach(QueryResultConsumer::endSearch);
         }
 
-        setErrors(response.getErrorMessages());
+        setErrors(withRuleZoneWarning(response.getErrorMessages()));
 
         if (response.getTokenError() != null) {
             setTokenErrors(response.getTokenError());

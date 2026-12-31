@@ -18,16 +18,23 @@ package stroom.dashboard.impl;
 
 import stroom.dashboard.shared.DashboardSearchRequest;
 import stroom.dashboard.shared.Search;
+import stroom.dashboard.shared.ValidateExpressionResult;
 import stroom.docref.DocRef;
+import stroom.query.api.datasource.QueryField;
+import stroom.query.common.v2.DataSourceFieldTypes;
+import stroom.query.common.v2.DataSourceProviderRegistry;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.PermissionException;
+import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.function.Supplier;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -37,9 +44,24 @@ class TestDashboardServiceImpl {
     private static final DocRef DATA_SOURCE = new DocRef("LuceneIndex", "ds-uuid", "index");
 
     private final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
+    private final DataSourceProviderRegistry registry = Mockito.mock(DataSourceProviderRegistry.class);
     private final DashboardServiceImpl service = new DashboardServiceImpl(
             null, null, null, null, null, null, securityContext,
-            null, null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null, new DataSourceFieldTypes(() -> registry));
+
+    /// An expression is validated against the types that its data source declares for its fields, as a search
+    /// checks it, and without a data source its fields aren't checked.
+    @Test
+    void validateExpressionWithTheTypesOfTheDataSource() {
+        when(registry.getFieldInfo(any())).thenReturn(ResultPage.createUnboundedList(
+                List.of(QueryField.createText("UserId"))));
+
+        final ValidateExpressionResult refused = service.validateExpression("${UserId} * 2", DATA_SOURCE);
+        assertThat(refused.isOk()).isFalse();
+        assertThat(refused.getString()).contains("but is given a string");
+        assertThat(service.validateExpression("toLong(${UserId}) * 2", DATA_SOURCE).isOk()).isTrue();
+        assertThat(service.validateExpression("${UserId} * 2").isOk()).isTrue();
+    }
 
     @Test
     void downloadQueryRequiresUsePermissionOnTheDataSource() {

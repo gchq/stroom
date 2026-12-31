@@ -29,10 +29,10 @@ import java.util.Objects;
 
 /// User-defined settings for one field of an [ElasticIndexDoc], keyed by the field's full name.
 ///
-/// Only settings that differ from the defaults are stored. A field with no settings entry is enabled and has no
-/// type-specific options. An entry with [#getVirtualGroups()] set defines a virtual field rather than settings for a
-/// field in the index mapping.
-@JsonPropertyOrder({"fieldName", "enabled", "denseVector", "virtualGroups"})
+/// Only settings that differ from the defaults are stored. A field with no settings entry is enabled, has one value
+/// for each hit, and has no type-specific options. An entry with [#getVirtualGroups()] set defines a virtual field
+/// rather than settings for a field in the index mapping.
+@JsonPropertyOrder({"fieldName", "enabled", "manyValues", "denseVector", "virtualGroups"})
 @JsonInclude(Include.NON_NULL)
 public final class ElasticIndexFieldSettings {
 
@@ -41,22 +41,30 @@ public final class ElasticIndexFieldSettings {
     @JsonProperty
     private final Boolean enabled;
     @JsonProperty
+    private final Boolean manyValues;
+    @JsonProperty
     private final ElasticDenseVectorSettings denseVector;
     @JsonProperty
     private final List<ElasticVirtualFieldGroup> virtualGroups;
 
     /// @param fieldName     the full name of the field these settings apply to
     /// @param enabled       whether the field is visible to users and usable in queries; `null` means enabled
+    /// @param manyValues    whether a hit can have more than one value of the field, which a search then gives as a
+    ///                      list; `null` means it can't
     /// @param denseVector   settings for a `dense_vector` field, or `null`
     /// @param virtualGroups the groups of a virtual field, or `null` if this is not a virtual field
     @JsonCreator
     public ElasticIndexFieldSettings(@JsonProperty("fieldName") final String fieldName,
                                      @JsonProperty("enabled") final Boolean enabled,
+                                     @JsonProperty("manyValues") final Boolean manyValues,
                                      @JsonProperty("denseVector") final ElasticDenseVectorSettings denseVector,
                                      @JsonProperty("virtualGroups")
                                      final List<ElasticVirtualFieldGroup> virtualGroups) {
         this.fieldName = fieldName;
         this.enabled = enabled;
+        this.manyValues = Boolean.TRUE.equals(manyValues)
+                ? Boolean.TRUE
+                : null;
         this.denseVector = denseVector;
         this.virtualGroups = virtualGroups;
     }
@@ -75,6 +83,17 @@ public final class ElasticIndexFieldSettings {
     @JsonIgnore
     public boolean isEnabled() {
         return !Boolean.FALSE.equals(enabled);
+    }
+
+    /// @return the stored many values flag, `true` or `null` (meaning one value)
+    public Boolean getManyValues() {
+        return manyValues;
+    }
+
+    /// @return `true` if a hit can have more than one value of the field, which a search then gives as a list
+    @JsonIgnore
+    public boolean isManyValues() {
+        return Boolean.TRUE.equals(manyValues);
     }
 
     /// @return settings for a `dense_vector` field, or `null`
@@ -96,7 +115,7 @@ public final class ElasticIndexFieldSettings {
     /// @return `true` if these settings hold nothing that differs from the defaults, so can be dropped
     @JsonIgnore
     public boolean isDefault() {
-        return isEnabled() && denseVector == null && virtualGroups == null;
+        return isEnabled() && !isManyValues() && denseVector == null && virtualGroups == null;
     }
 
     @Override
@@ -110,13 +129,14 @@ public final class ElasticIndexFieldSettings {
         final ElasticIndexFieldSettings that = (ElasticIndexFieldSettings) o;
         return Objects.equals(fieldName, that.fieldName) &&
                Objects.equals(enabled, that.enabled) &&
+               Objects.equals(manyValues, that.manyValues) &&
                Objects.equals(denseVector, that.denseVector) &&
                Objects.equals(virtualGroups, that.virtualGroups);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(fieldName, enabled, denseVector, virtualGroups);
+        return Objects.hash(fieldName, enabled, manyValues, denseVector, virtualGroups);
     }
 
     @Override
@@ -124,6 +144,7 @@ public final class ElasticIndexFieldSettings {
         return "ElasticIndexFieldSettings{" +
                "fieldName='" + fieldName + '\'' +
                ", enabled=" + enabled +
+               ", manyValues=" + manyValues +
                ", denseVector=" + denseVector +
                ", virtualGroups=" + virtualGroups +
                '}';
@@ -145,6 +166,7 @@ public final class ElasticIndexFieldSettings {
 
         private String fieldName;
         private Boolean enabled;
+        private Boolean manyValues;
         private ElasticDenseVectorSettings denseVector;
         private List<ElasticVirtualFieldGroup> virtualGroups;
 
@@ -155,6 +177,7 @@ public final class ElasticIndexFieldSettings {
         private Builder(final ElasticIndexFieldSettings settings) {
             this.fieldName = settings.fieldName;
             this.enabled = settings.enabled;
+            this.manyValues = settings.manyValues;
             this.denseVector = settings.denseVector;
             this.virtualGroups = settings.virtualGroups == null
                     ? null
@@ -177,6 +200,16 @@ public final class ElasticIndexFieldSettings {
             return this;
         }
 
+        /// @param manyValues whether a hit can have more than one value of the field; `false` is stored as `null`,
+        ///                   the default
+        /// @return this builder
+        public Builder manyValues(final boolean manyValues) {
+            this.manyValues = manyValues
+                    ? Boolean.TRUE
+                    : null;
+            return this;
+        }
+
         /// @param denseVector settings for a `dense_vector` field, or `null`
         /// @return this builder
         public Builder denseVector(final ElasticDenseVectorSettings denseVector) {
@@ -193,7 +226,7 @@ public final class ElasticIndexFieldSettings {
 
         /// @return the built settings
         public ElasticIndexFieldSettings build() {
-            return new ElasticIndexFieldSettings(fieldName, enabled, denseVector, virtualGroups);
+            return new ElasticIndexFieldSettings(fieldName, enabled, manyValues, denseVector, virtualGroups);
         }
     }
 }

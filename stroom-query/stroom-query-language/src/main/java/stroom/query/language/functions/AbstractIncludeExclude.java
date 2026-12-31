@@ -38,7 +38,8 @@ abstract class AbstractIncludeExclude extends AbstractManyChildFunction {
         // See if this is a static computation.
         simple = true;
         for (final Param param : params) {
-            if (!(param instanceof Val)) {
+            if (!(param instanceof final Val val) || !val.type().isValue()) {
+                // A null or an error is given by each row, as it is for a field.
                 simple = false;
                 break;
             }
@@ -74,7 +75,7 @@ abstract class AbstractIncludeExclude extends AbstractManyChildFunction {
 
         } else {
             for (int i = 1; i < params.length; i++) {
-                if (params[i] instanceof Val) {
+                if (params[i] instanceof final Val regexVal && regexVal.type().isValue()) {
                     // Test regex is valid.
                     final String regex = params[i].toString();
                     if (regex.isEmpty()) {
@@ -118,33 +119,42 @@ abstract class AbstractIncludeExclude extends AbstractManyChildFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
+            if (val.type().isError()) {
                 return val;
             }
 
             try {
-                final String value = val.toString();
-
+                // Every pattern is worked out, so that an error in any is the result, even with a null value. A
+                // null pattern might have matched, so if none other does the result is null, as for `not in`.
                 boolean found = false;
-                for (int i = 1; i < childGenerators.length && !found; i++) {
+                boolean hadNull = false;
+                for (int i = 1; i < childGenerators.length; i++) {
                     final Val v = childGenerators[i].eval(storedValues, childDataSupplier);
-                    if (v.type().isValue()) {
+                    if (v.type().isError()) {
+                        return v;
+                    } else if (!v.type().isValue()) {
+                        hadNull = true;
+                    } else if (!found && val.type().isValue()) {
                         final String regex = v.toString();
                         if (!regex.isEmpty()) {
                             final Pattern pattern = PatternCache.get(regex);
-                            if (pattern.matcher(value).matches()) {
+                            if (pattern.matcher(val.toString()).matches()) {
                                 found = true;
                             }
                         }
                     }
                 }
 
-                if (inverse()) {
+                if (!val.type().isValue()) {
+                    return val;
+                } else if (!found && hadNull) {
+                    return ValNull.INSTANCE;
+                } else if (inverse()) {
                     found = !found;
                 }
 
                 if (found) {
-                    return ValString.create(value);
+                    return ValString.create(val.toString());
                 } else {
                     return ValNull.INSTANCE;
                 }

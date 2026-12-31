@@ -132,6 +132,7 @@ import stroom.gwt.workbench.client.app.processing.ProcessorProfilesScreenStories
 import stroom.gwt.workbench.client.app.processing.ProcessorTaskListStories;
 import stroom.gwt.workbench.client.app.processing.ProcessorTaskSummaryStories;
 import stroom.gwt.workbench.client.app.query.ResultStoresDialogStories;
+import stroom.gwt.workbench.client.app.query.SavedQueryProblemsScreenStories;
 import stroom.gwt.workbench.client.app.security.AccountsScreenStories;
 import stroom.gwt.workbench.client.app.security.ApiKeysScreenStories;
 import stroom.gwt.workbench.client.app.security.AppPermissionsScreenStories;
@@ -289,6 +290,8 @@ public final class AppStories {
         RecentItemsDialogStories.addTo(registry);
         // App/Main/ResultStoresDialog
         ResultStoresDialogStories.addTo(registry);
+        // App/Main/SavedQueryProblemsScreen
+        SavedQueryProblemsScreenStories.addTo(registry);
         // App/Main/ServerTasksScreen
         ServerTasksScreenStories.addTo(registry);
         // App/Main/SigningKeysScreen

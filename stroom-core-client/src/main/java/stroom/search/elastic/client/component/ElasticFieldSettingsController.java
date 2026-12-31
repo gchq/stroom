@@ -24,6 +24,7 @@ import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.client.model.SimpleFieldSelectionListModel;
+import stroom.quickfilter.client.QuickFilterRows;
 import stroom.search.elastic.client.component.ElasticFieldSettings.GroupAction;
 import stroom.search.elastic.client.model.ElasticDenseVectorFormValues;
 import stroom.search.elastic.client.model.ElasticFieldListModel;
@@ -56,6 +57,9 @@ import java.util.function.Consumer;
 /// to the server: the index is saved with them.
 public class ElasticFieldSettingsController extends Controller {
 
+    // The one field of the rerank text field's filter
+    private static final String NAME_FIELD = "name";
+
     static final String NOTE_MISSING = "This field is missing from all source indices, so it can't be enabled or " +
                                        "disabled. Remove its settings if they are no longer needed.";
     static final String NOTE_CONFLICT = "The source indices map this field to different types, so it is always " +
@@ -85,14 +89,18 @@ public class ElasticFieldSettingsController extends Controller {
     /// @param view                 The panel.
     /// @param docSelectionProvider Makes the model pickers' controllers.
     /// @param groupEditorProvider  Makes the dialog that edits a virtual field's group.
+    /// @param quickFilterRows      Filters the rerank text field's names, as the server reads quick filters.
     @Inject
     public ElasticFieldSettingsController(final EventBus eventBus,
                                           final ElasticFieldSettings view,
                                           final Provider<DocSelectionController> docSelectionProvider,
                                           final Provider<ElasticVirtualFieldGroupEditorController>
-                                                  groupEditorProvider) {
+                                                  groupEditorProvider,
+                                          final QuickFilterRows quickFilterRows) {
         super(eventBus);
         this.view = view;
+        // The rerank text field's names are filtered as every quick filter is, by the server
+        view.setRerankTextFieldFilter(quickFilterRows.textFilter(this, NAME_FIELD));
         this.groupEditorProvider = groupEditorProvider;
         initWidget(view);
 
@@ -106,6 +114,7 @@ public class ElasticFieldSettingsController extends Controller {
         rerankModel.setRequiredPermissions(DocumentPermission.USE);
 
         view.setOnEnabledChange(this::onEnabledChange);
+        view.setOnManyValuesChange(this::onManyValuesChange);
         view.setOnDenseVectorChange(this::onDenseVectorChange);
         view.setOnGroupAction(this::onGroupAction);
         own(embeddingModel.addSelectionListener(docRef -> onDenseVectorChange()));
@@ -161,10 +170,12 @@ public class ElasticFieldSettingsController extends Controller {
                 view.setDenseVectorVisible(false);
                 view.setVirtualVisible(false);
                 view.setEnabledState(false, false, null);
+                view.setManyValuesState(false, false);
                 return;
             }
             view.setFieldName(row.getName());
             view.setEnabledState(row.isEnabled(), row.isEnabledEditable(), getEnabledNote(row));
+            view.setManyValuesState(row.isManyValuesEditable(), row.isManyValues());
             showDenseVector();
             showVirtual();
         } finally {
@@ -195,6 +206,13 @@ public class ElasticFieldSettingsController extends Controller {
     private void onEnabledChange() {
         if (canEdit()) {
             model.setEnabled(row.getName(), view.isEnabledTicked());
+            fireChanged(row.getName());
+        }
+    }
+
+    private void onManyValuesChange() {
+        if (canEdit()) {
+            model.setManyValues(row.getName(), view.isManyValuesTicked());
             fireChanged(row.getName());
         }
     }

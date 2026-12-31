@@ -19,47 +19,50 @@ package stroom.query.common.v2;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.TimeFilter;
 import stroom.query.api.TimeRange;
+import stroom.query.api.UserTimeZone;
+import stroom.query.api.UserTimeZone.Use;
 import stroom.query.api.token.AbstractToken;
 import stroom.query.api.token.TokenException;
-import stroom.query.api.token.TokenType;
+import stroom.query.language.functions.ExpressionContext;
+import stroom.query.language.functions.ExpressionParser;
 import stroom.query.language.functions.UserTimeZoneUtil;
+import stroom.query.language.types.TextReader;
+import stroom.query.language.types.TextReading;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.NullSafe;
 
 import java.time.DateTimeException;
-import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
-import java.time.format.DateTimeParseException;
-import java.time.temporal.ChronoUnit;
-import java.time.temporal.TemporalField;
-import java.time.temporal.WeekFields;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Function;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/// Reads date terms and the ends of time ranges, as stroom-query-language/docs/types-and-comparisons.md says: text is
+/// read as a datetime by the one reader of datetimes, and is otherwise an expression of StroomQL that is worked out
+/// once to a datetime, such as `startOfDay() - P1W`. A datetime with no offset is in the time zone of the query.
 public class DateExpressionParser {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DateExpressionParser.class);
 
-    // The inner digit run is possessive (\d++): a duration digit run is always terminated by a unit letter
-    // ([smhdwMy], disjoint from \d), so no backtracking into the digits is ever needed. This avoids O(n^2)
-    // scanning (ReDoS) on a long run of digits with no trailing unit.
-    private static final Pattern DURATION_PATTERN = Pattern.compile("[+\\- ]*(?:\\d++[smhdwMy])+");
-    private static final Pattern WHITESPACE = Pattern.compile("\\s");
-    private static final ZoneId DEFAULT_TIME_ZONE = ZoneId.of("Z");
+    // Text that is meant as a date or a datetime and nothing more: its date, then a time, an offset and a zone in
+    // brackets if it has them, whatever their digits are.
+    private static final Pattern DATE_TEXT_SHAPE = Pattern.compile(
+            "\\d{4}-\\d{1,2}-\\d{1,2}(?:[Tt ][0-9:.,]*(?:[Zz]|[+-][0-9:]*)?(?:\\[[^\\]]*])?)?");
 
     private DateExpressionParser() {
     }
 
+    /// Reads the ends of a time range.
+    ///
+    /// @param timeRange        The time range.
+    /// @param dateTimeSettings The time zone of the query and the time that `now()` is.
+    /// @return The milliseconds of its ends, from the first to the last there is if an end is not given.
     public static TimeFilter getTimeFilter(final TimeRange timeRange,
                                            final DateTimeSettings dateTimeSettings) {
         final long from = getMs(timeRange.getFrom(), dateTimeSettings, 0);
@@ -78,401 +81,200 @@ public class DateExpressionParser {
                 .orElse(defaultValue);
     }
 
+    /// Reads the value of a term of a date field, in UTC.
+    ///
+    /// @param fieldName The name of the field, to say what is wrong.
+    /// @param value     The value.
+    /// @return Its milliseconds.
     public static long getMs(final String fieldName, final String value) {
         return getMs(fieldName, value, DateTimeSettings.builder().build());
     }
 
+    /// Reads the value of a term of a date field.
+    ///
+    /// @param fieldName        The name of the field, to say what is wrong.
+    /// @param value            The value.
+    /// @param dateTimeSettings The time zone of the query and the time that `now()` is.
+    /// @return Its milliseconds.
     public static long getMs(final String fieldName,
                              final String value,
                              final DateTimeSettings dateTimeSettings) {
         try {
             return parse(value, dateTimeSettings)
                     .map(dt -> dt.toInstant().toEpochMilli())
-                    .orElseThrow();
+                    .orElseThrow(() -> new DateTimeException("There is no date"));
         } catch (final RuntimeException e) {
             LOGGER.debug(e::getMessage, e);
+            // Only these say what is wrong with the value in words that are fit for its author.
+            final String reason = e instanceof DateTimeException || e instanceof ArithmeticException
+                    ? ": " + e.getMessage()
+                    : "";
             throw new RuntimeException("Expected a standard date value for field \"" +
-                    fieldName +
-                    "\" but was given string \"" +
-                    value +
-                    "\"");
+                                       fieldName +
+                                       "\" but was given string \"" +
+                                       value +
+                                       "\"" +
+                                       reason, e);
         }
     }
 
+    /// Reads a date term, in UTC, with `now()` as the time it is read.
+    ///
+    /// @param expression The date term.
+    /// @return The datetime, or empty if there is none.
+    /// @throws DateTimeException If it is not one. The message is fit for its author.
     public static Optional<ZonedDateTime> parse(final String expression) {
-        return parse(
-                expression,
-                DateTimeSettings.builder().build());
+        return parse(expression, DateTimeSettings.builder().build());
     }
 
+    /// Reads a date term, in UTC.
+    ///
+    /// @param expression    The date term.
+    /// @param referenceTime The milliseconds of the time that `now()` is.
+    /// @return The datetime, or empty if there is none.
+    /// @throws DateTimeException If it is not one. The message is fit for its author.
     public static Optional<ZonedDateTime> parse(final String expression,
                                                 final long referenceTime) {
         return parse(expression, DateTimeSettings.builder().referenceTime(referenceTime).build());
     }
 
+    /// Reads a date term that is written in a query, by the grammar, so that a mistake is at its place in the query.
+    ///
+    /// @param tokens The tokens of the date term.
+    /// @param dts    The time zone of the query and the time that `now()` is, or null for UTC and now.
+    /// @return The datetime, or empty if there are no tokens.
+    /// @throws TokenException If it is not one.
     public static Optional<ZonedDateTime> parse(final List<AbstractToken> tokens,
                                                 final DateTimeSettings dts) {
-        final DateTimeSettings dateTimeSettings = Objects
-                .requireNonNullElseGet(dts, () -> DateTimeSettings.builder().build());
-        final long referenceTime = Objects
-                .requireNonNullElseGet(dateTimeSettings.getReferenceTime(), System::currentTimeMillis);
-
-        ZonedDateTime computedDateTime = null;
-        TokenType operator = null;
-        for (final AbstractToken token : tokens) {
-            if (TokenType.FUNCTION_GROUP.equals(token.getTokenType())) {
-                final String function = token.getUnescapedText();
-
-                ZonedDateTime dateTime = null;
-                for (final DatePoint datePoint : DatePoint.values()) {
-                    if (datePoint.getFunction().equals(function)) {
-                        dateTime = convertDatePoint(datePoint, fromEpochMillis(referenceTime));
-                        break;
-                    }
-                }
-                if (dateTime == null) {
-                    throw new TokenException(token, "Unexpected function in value");
-                } else if (computedDateTime != null) {
-                    throw new TokenException(token, "Unexpected date point function after time");
-                } else {
-                    computedDateTime = dateTime;
-                }
-
-            } else if (TokenType.DURATION.equals(token.getTokenType())) {
-                if (computedDateTime == null) {
-                    throw new TokenException(token, "Unexpected duration");
-                }
-                if (operator == null) {
-                    throw new TokenException(token, "Unexpected duration without operator");
-                }
-                final TimeFunction function = parseDuration(token.getUnescapedText(),
-                        operator == TokenType.PLUS
-                                ? '+'
-                                : '-');
-                computedDateTime = function.apply(computedDateTime);
-                operator = null;
-
-            } else if (TokenType.NUMBER.equals(token.getTokenType())) {
-                final long millis;
-                try {
-                    millis = Long.parseLong(token.getUnescapedText());
-                } catch (final NumberFormatException e) {
-                    throw new TokenException(token, "Error parsing number");
-                }
-
-                if (computedDateTime == null) {
-                    computedDateTime = fromEpochMillis(millis);
-
-                } else {
-                    if (operator == null) {
-                        throw new TokenException(token, "Unexpected duration in millis without operator");
-                    }
-                    final Duration duration = Duration.ofMillis(millis);
-                    if (operator == TokenType.MINUS) {
-                        computedDateTime = computedDateTime.minus(duration);
-                    } else {
-                        computedDateTime = computedDateTime.plus(duration);
-                    }
-                }
-
-            } else if (TokenType.MINUS.equals(token.getTokenType())) {
-                if (computedDateTime == null) {
-                    throw new TokenException(token, "Unexpected operator");
-                }
-                if (operator == TokenType.MINUS) {
-                    operator = TokenType.PLUS;
-                } else {
-                    operator = TokenType.MINUS;
-                }
-            } else if (TokenType.PLUS.equals(token.getTokenType())) {
-                if (computedDateTime == null) {
-                    throw new TokenException(token, "Unexpected operator");
-                }
-                if (operator == null) {
-                    operator = TokenType.PLUS;
-                }
-            } else {
-                if (computedDateTime != null) {
-                    throw new TokenException(token, "Unexpected token");
-                } else {
-                    try {
-                        computedDateTime = parseTimeString(token.getUnescapedText(), dateTimeSettings);
-                    } catch (final RuntimeException e) {
-                        throw new TokenException(token, "Unexpected token");
-                    }
-                }
-            }
-        }
-
-        return Optional.ofNullable(computedDateTime);
+        final DateTimeSettings dateTimeSettings = withReferenceTime(dts);
+        final Instant instant = ExpressionParser.parseDateTerm(toExpressionContext(dateTimeSettings), tokens);
+        return Optional.ofNullable(instant)
+                .map(time -> ZonedDateTime.ofInstant(time, zoneOf(dateTimeSettings)));
     }
 
+    /// Reads a date term or an end of a time range: a datetime, as the one reader of datetimes reads it, or else an
+    /// expression of StroomQL that is worked out once to a datetime, such as `startOfDay() - P1W`.
+    ///
+    /// @param expression The date term.
+    /// @param dts        The time zone of the query and the time that `now()` is, or null for UTC and now.
+    /// @return The datetime, or empty if there is none.
+    /// @throws DateTimeException If it is not one. The message is fit for its author.
     public static Optional<ZonedDateTime> parse(final String expression,
                                                 final DateTimeSettings dts) {
-        final DateTimeSettings dateTimeSettings = Objects
-                .requireNonNullElseGet(dts, () -> DateTimeSettings.builder().build());
-        final char[] chars = expression.toCharArray();
-        final Part[] parts = new Part[chars.length];
-        final long referenceTime = Objects
-                .requireNonNullElseGet(dateTimeSettings.getReferenceTime(), System::currentTimeMillis);
-        parseConstants(chars, parts, referenceTime);
-        parseDurations(chars, parts);
-
-        // Find index of any remaining date.
-        int index = -1;
-        for (int i = 0; i < chars.length && index == -1; i++) {
-            if (chars[i] != ' ') {
-                index = i;
-            }
+        if (expression == null || expression.isBlank()) {
+            return Optional.empty();
         }
-
-        if (index != -1) {
-            final String trimmed = new String(chars).trim();
-            final ZonedDateTime time = parseTimeString(trimmed, dateTimeSettings);
-            parts[index] = new Part(trimmed, time);
-        }
-
-        // Now validate and try and perform date calculation.
-        ZonedDateTime time = null;
-
-        for (final Part part : parts) {
-            if (part != null) {
-                if (part.object() instanceof ZonedDateTime) {
-                    if (time != null) {
-                        throw new DateTimeException("Attempt to set the date and time twice with '" +
-                                part.toString().trim() +
-                                "'. You cannot have more than one declaration of date and time.");
-                    }
-
-                    time = (ZonedDateTime) part.object();
-
-                } else if (part.object() instanceof final TimeFunction duration) {
-                    if (time == null) {
-                        throw new DateTimeException("You must specify a time or time constant before adding or " +
-                                "subtracting duration '" + part.toString().trim() + "'.");
-                    }
-                    time = duration.apply(time);
-                }
-            }
-        }
-
-        return Optional.ofNullable(time);
-    }
-
-    private static void parseConstants(final char[] chars, final Part[] parts, final long nowEpochMilli) {
-        final ZonedDateTime now = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowEpochMilli), ZoneOffset.UTC);
-        final String expression = new String(chars);
-        for (final DatePoint datePoint : DatePoint.values()) {
-            final String function = datePoint.getFunction();
-
-            int start = expression.indexOf(function);
-            while (start != -1) {
-                final int end = start + function.length();
-
-                // Obliterate the matched part of the expression, so it can't be matched by any other matcher.
-                Arrays.fill(chars, start, end, ' ');
-
-                final ZonedDateTime time = convertDatePoint(datePoint, now);
-                parts[start] = new Part(function, time);
-
-                start = expression.indexOf(function, end);
-            }
-        }
-    }
-
-    private static ZonedDateTime parseTimeString(final String trimmed,
-                                                 final DateTimeSettings dateTimeSettings)
-            throws DateTimeParseException {
-        try {
-            // Assume a timezone is specified on the string.
-            return ZonedDateTime.parse(trimmed);
-        } catch (final DateTimeParseException e) {
+        final DateTimeSettings dateTimeSettings = withReferenceTime(dts);
+        // Constant text against a field of datetimes is a datetime, or a date, which is the start of that day.
+        final Instant read = readText(expression, dateTimeSettings);
+        final Instant instant;
+        if (read != null) {
+            instant = read;
+        } else {
             try {
-                final ZoneId zoneId = UserTimeZoneUtil.getZoneId(dateTimeSettings);
-                return LocalDateTime.parse(trimmed).atZone(zoneId);
-            } catch (final RuntimeException ex) {
-                // Ignore error
+                instant = ExpressionParser.parseDateTerm(toExpressionContext(dateTimeSettings), expression);
+            } catch (final TokenException e) {
+                throw new DateTimeException(e.getMessage(), e);
             }
-
-            // If no time zone was specified then try and parse as a local datetime.
-            return LocalDateTime.parse(trimmed).atZone(DEFAULT_TIME_ZONE);
         }
+        return Optional.ofNullable(instant)
+                .map(time -> ZonedDateTime.ofInstant(time, zoneOf(dateTimeSettings)));
     }
 
-    private static ZonedDateTime convertDatePoint(final DatePoint datePoint,
-                                                  final ZonedDateTime now) {
-        switch (datePoint) {
-            case NOW:
-                return now;
-            case SECOND:
-                return now.truncatedTo(ChronoUnit.SECONDS);
-            case MINUTE:
-                return now.truncatedTo(ChronoUnit.MINUTES);
-            case HOUR:
-                return now.truncatedTo(ChronoUnit.HOURS);
-            case DAY:
-                return now.truncatedTo(ChronoUnit.DAYS);
-            case WEEK:
-                final TemporalField fieldISO = WeekFields.of(Locale.UK).dayOfWeek();
-                final ZonedDateTime time = now.with(fieldISO, 1); // Monday
-                return time.truncatedTo(ChronoUnit.DAYS);
-            case MONTH:
-                return ZonedDateTime.of(now.getYear(), now.getMonthValue(), 1, 0, 0, 0, 0, now.getZone());
-            case YEAR:
-                return ZonedDateTime.of(now.getYear(), 1, 1, 0, 0, 0, 0, now.getZone());
-            default:
-                throw new RuntimeException("Unexpected datePoint " + datePoint);
-        }
-    }
-
-    private static ZonedDateTime fromEpochMillis(final long nowEpochMilli) {
-        return ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowEpochMilli), ZoneOffset.UTC);
-    }
-
-    private static void parseDurations(final char[] chars, final Part[] parts) {
-        final Matcher matcher = DURATION_PATTERN.matcher(new String(chars));
-        while (matcher.find()) {
-            final int start = matcher.start();
-            final int end = matcher.end();
-
-            // Find out if there is a sign.
-            char sign = 'x';
-            int index = start;
-            boolean found;
-            do {
-                found = false;
-                final char c = chars[index];
-                if (c == '+') {
-                    sign = c;
-                    index++;
-                    found = true;
-                } else if (c == '-') {
-                    sign = c;
-                    index++;
-                    found = true;
-                } else if (c == ' ') {
-                    // Advance past whitespace.
-                    index++;
-                    found = true;
-                }
-            } while (found);
-
-            if (sign == 'x') {
-                throw new DateTimeException("You must specify a plus or minus operation before duration '" + new String(
-                        chars,
-                        start,
-                        end - start).trim() + "'.");
+    // Reads constant text as a datetime, or a date, which is the start of that day. Text with the shape of one that
+    // can't be read is refused here, with why, as the reader of expressions would only say that there is no literal
+    // of a datetime. Any other text is null, for the reader of expressions to read.
+    private static Instant readText(final String text, final DateTimeSettings dateTimeSettings) {
+        final boolean hasShape = DATE_TEXT_SHAPE.matcher(text.trim()).matches();
+        final TextReading<Instant> reading;
+        try {
+            reading = TextReader.dateTimeOrStartOfDay(text, () -> UserTimeZoneUtil.getZoneId(dateTimeSettings));
+        } catch (final DateTimeException e) {
+            // The time zone can't be got.
+            if (hasShape) {
+                throw e;
             }
-
-            final String section = new String(chars, index, end - index);
-
-            // Obliterate the matched part of the expression, so it can't be matched by any other matcher.
-            Arrays.fill(chars, start, end, ' ');
-
-            final TimeFunction duration = parseDuration(section, sign);
-            parts[index] = new Part(section, duration);
+            return null;
         }
+        if (reading.value() == null && hasShape && reading.reason() != null) {
+            throw new DateTimeException(reading.reason());
+        }
+        return reading.value();
     }
 
-    private static TimeFunction parseDuration(final String string, final char sign) {
-        // Strip out spaces.
-        final String expression = WHITESPACE.matcher(string).replaceAll("");
-
+    /// Splits the value of a term for between or in into its date terms, at the commas that are not inside
+    /// brackets or quotes, so that a function of more than one argument, as in `floor(now(), 1d), now()`, is
+    /// kept whole.
+    ///
+    /// @param value The value, such as `startOfDay() - P1W, startOfDay()`.
+    /// @return The date terms, each trimmed, as `String.split` gives them: with no empty ones at the end.
+    public static String[] splitValues(final String value) {
+        final List<String> parts = new ArrayList<>();
+        int depth = 0;
+        char quote = 0;
         int start = 0;
-        final char[] chars = expression.toCharArray();
-
-        TimeFunction lastFunction = null;
-        while (start < chars.length) {
-            // Get digits.
-            final int numStart = start;
-            while (Character.isDigit(chars[start])) {
-                start++;
-            }
-            final long num = Long.parseLong(new String(chars, numStart, start - numStart));
-
-            // Get duration type.
-            final char type = chars[start++];
-
-            // Create my duration.
-            final TimeFunction function = createFunction(sign, type, num);
-            if (lastFunction != null) {
-                final TimeFunction innerFunction = lastFunction;
-                lastFunction = time -> function.apply(innerFunction.apply(time));
-            } else {
-                lastFunction = function;
+        for (int i = 0; i < value.length(); i++) {
+            final char c = value.charAt(i);
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+            } else if (c == '(' || c == '[') {
+                depth++;
+            } else if ((c == ')' || c == ']') && depth > 0) {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                parts.add(value.substring(start, i).trim());
+                start = i + 1;
             }
         }
-        return lastFunction;
-    }
-
-    private static TimeFunction createFunction(final char sign, final char type, final long value) {
-        return switch (sign) {
-            case '+' -> switch (type) {
-                case 's' -> time -> time.plusSeconds(value);
-                case 'm' -> time -> time.plusMinutes(value);
-                case 'h' -> time -> time.plusHours(value);
-                case 'd' -> time -> time.plusDays(value);
-                case 'w' -> time -> time.plusWeeks(value);
-                case 'M' -> time -> time.plusMonths(value);
-                case 'y' -> time -> time.plusYears(value);
-                default -> throw new DateTimeException("Unknown duration type '" + type + "'.");
-            };
-            case '-' -> switch (type) {
-                case 's' -> time -> time.minusSeconds(value);
-                case 'm' -> time -> time.minusMinutes(value);
-                case 'h' -> time -> time.minusHours(value);
-                case 'd' -> time -> time.minusDays(value);
-                case 'w' -> time -> time.minusWeeks(value);
-                case 'M' -> time -> time.minusMonths(value);
-                case 'y' -> time -> time.minusYears(value);
-                default -> throw new DateTimeException("Unknown duration type '" + type + "'.");
-            };
-            default -> throw new DateTimeException("Unknown sign '" + sign + "'.");
-        };
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    public enum DatePoint {
-        NOW("now()"),
-        SECOND("second()"),
-        MINUTE("minute()"),
-        HOUR("hour()"),
-        DAY("day()"),
-        WEEK("week()"),
-        MONTH("month()"),
-        YEAR("year()");
-
-        private final String function;
-
-        DatePoint(final String function) {
-            this.function = function;
+        parts.add(value.substring(start).trim());
+        while (!parts.isEmpty() && parts.getLast().isEmpty()) {
+            parts.removeLast();
         }
+        return parts.toArray(String[]::new);
+    }
 
-        public String getFunction() {
-            return function;
+    /// Tells whether text that can't be read as a date could be if the time zone were UTC, so that it is the time zone
+    /// that is the matter and not the text.
+    ///
+    /// @param value            The text.
+    /// @param dateTimeSettings The date time settings that it can't be read with, or `null`.
+    /// @return True if it could be.
+    static boolean isDateInUtc(final String value, final DateTimeSettings dateTimeSettings) {
+        final DateTimeSettings utc = NullSafe.getOrElseGet(
+                        dateTimeSettings, DateTimeSettings::copy, DateTimeSettings::builder)
+                .timeZone(UserTimeZone.builder().use(Use.UTC).build())
+                .build();
+        try {
+            return parse(value, utc).isPresent();
+        } catch (final DateTimeException | ArithmeticException e) {
+            return false;
         }
     }
 
-
-    // --------------------------------------------------------------------------------
-
-
-    private record Part(String string, Object object) {
-
-        @Override
-        public String toString() {
-            return string;
-        }
+    // A date term is worked out at the time that the query is, or else now.
+    private static DateTimeSettings withReferenceTime(final DateTimeSettings dts) {
+        final DateTimeSettings dateTimeSettings = Objects.requireNonNullElseGet(
+                dts, () -> DateTimeSettings.builder().build());
+        return dateTimeSettings.getReferenceTime() != null
+                ? dateTimeSettings
+                : dateTimeSettings.copy().referenceTime(System.currentTimeMillis()).build();
     }
 
+    private static ExpressionContext toExpressionContext(final DateTimeSettings dateTimeSettings) {
+        return ExpressionContext.builder().dateTimeSettings(dateTimeSettings).build();
+    }
 
-    // --------------------------------------------------------------------------------
-
-
-    private interface TimeFunction extends Function<ZonedDateTime, ZonedDateTime> {
-
+    // The time zone of the query, for the datetime to be in, or UTC if it isn't known, as a date term with an offset
+    // can be read without it.
+    private static ZoneId zoneOf(final DateTimeSettings dateTimeSettings) {
+        try {
+            return UserTimeZoneUtil.getZoneId(dateTimeSettings);
+        } catch (final DateTimeException e) {
+            return ZoneOffset.UTC;
+        }
     }
 }

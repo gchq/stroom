@@ -74,8 +74,8 @@ abstract class AbstractEqualityFunctionTest<T extends AbstractEqualityFunction>
 
     protected TestCase buildCase(final Object param1,
                                  final Object param2,
-                                 final boolean expectedOutcome) {
-        return TestCase.convert(
+                                 final Boolean expectedOutcome) {
+        return TestCase.of(
                 param1
                 + " (" + getParamType(param1) + ") "
                 + getOperator() + " "
@@ -83,9 +83,16 @@ abstract class AbstractEqualityFunctionTest<T extends AbstractEqualityFunction>
                 + " (" + getParamType(param2) + ")"
                 + " => "
                 + expectedOutcome,
-                expectedOutcome,
-                param1,
-                param2);
+                Val.create(expectedOutcome),
+                param(param1),
+                param(param2));
+    }
+
+    // A null is given as a field's would be, as a comparison with a written null is refused.
+    private static Param param(final Object value) {
+        return value == null
+                ? untypedNull()
+                : Val.create(value);
     }
 
     private String getParamType(final Object param) {
@@ -99,14 +106,17 @@ abstract class AbstractEqualityFunctionTest<T extends AbstractEqualityFunction>
     // --------------------------------------------------------------------------------
 
 
-    protected record Values(Object param1, Object param2, boolean expectedOutput) {
+    // The expected output is null where a comparison with a null is null.
+    protected record Values(Object param1, Object param2, Boolean expectedOutput) {
 
-        static Values of(final Object param1, final Object param2, final boolean expectedOutput) {
+        static Values of(final Object param1, final Object param2, final Boolean expectedOutput) {
             return new Values(param1, param2, expectedOutput);
         }
 
         Values inverse() {
-            return new Values(param2, param1, !expectedOutput);
+            return new Values(param2, param1, expectedOutput == null
+                    ? null
+                    : !expectedOutput);
         }
     }
 }

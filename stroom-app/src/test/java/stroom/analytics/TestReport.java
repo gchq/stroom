@@ -125,9 +125,11 @@ class TestReport extends AbstractAnalyticsTest {
      */
     private static final String STREAM_ID = "${streamId}";
 
+    // UserId is a field of many values, as dynamic indexing found events with more than one, so each row has it as a
+    // list, which a report writes as the list is shown.
     private static final String QUERY = """
             from index_view
-            where UserId = user5
+            where UserId = 'user5'
             select StreamId, EventId, UserId""";
 
     /**
@@ -135,18 +137,18 @@ class TestReport extends AbstractAnalyticsTest {
      */
     private static final String EMPTY_QUERY = """
             from index_view
-            where UserId = nosuchuser
+            where UserId = 'nosuchuser'
             select StreamId, EventId, UserId""";
 
     @Test
     void test() {
         basicTest(QUERY, null, 9, """
                 "StreamId","EventId","UserId"
-                "${streamId}","5","user5"
-                "${streamId}","9","user5"
-                "${streamId}","14","user5"
-                "${streamId}","20","user5"
-                "${streamId}","23","user5"
+                "${streamId}","5","['user5']"
+                "${streamId}","9","['user5']"
+                "${streamId}","14","['user5']"
+                "${streamId}","20","['user5']"
+                "${streamId}","23","['user5']"
                 """);
     }
 
@@ -172,11 +174,11 @@ class TestReport extends AbstractAnalyticsTest {
 
         basicTest(QUERY, queryTablePreferences, 9, """
                 "StreamId","UserId"
-                "${streamId}","user5"
-                "${streamId}","user5"
-                "${streamId}","user5"
-                "${streamId}","user5"
-                "${streamId}","user5"
+                "${streamId}","['user5']"
+                "${streamId}","['user5']"
+                "${streamId}","['user5']"
+                "${streamId}","['user5']"
+                "${streamId}","['user5']"
                 """);
     }
 
@@ -253,11 +255,11 @@ class TestReport extends AbstractAnalyticsTest {
             // The data is untouched - a summary must never corrupt the report for whatever reads it.
             assertThat(SourceUtil.readString(source).trim()).isEqualTo(resolveStreamId("""
                     "StreamId","EventId","UserId"
-                    "${streamId}","5","user5"
-                    "${streamId}","9","user5"
-                    "${streamId}","14","user5"
-                    "${streamId}","20","user5"
-                    "${streamId}","23","user5"
+                    "${streamId}","5","['user5']"
+                    "${streamId}","9","['user5']"
+                    "${streamId}","14","['user5']"
+                    "${streamId}","20","['user5']"
+                    "${streamId}","23","['user5']"
                     """).trim());
 
             try (final InputStreamProvider inputStreamProvider = source.get(0)) {

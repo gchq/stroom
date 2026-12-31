@@ -21,8 +21,10 @@ import stroom.alert.client.event.ConfirmEvent;
 import stroom.dashboard.client.main.IndexLoader;
 import stroom.dashboard.client.main.SearchModel;
 import stroom.dashboard.shared.DashboardResource;
+import stroom.dashboard.shared.ValidateExpressionRequest;
 import stroom.dispatch.client.RestErrorHandler;
 import stroom.dispatch.client.RestFactory;
+import stroom.docref.DocRef;
 import stroom.editor.client.component.CodeEditorController;
 import stroom.editor.client.component.CodeEditorOptions;
 import stroom.query.api.Column;
@@ -55,6 +57,8 @@ public class ColumnFunctionEditorController extends Controller {
     private final RestFactory restFactory;
     private final CodeEditorController editor;
     private final QueryHelpController queryHelp;
+    // The data source of the table whose column is shown, whose fields the expression is checked against.
+    private DocRef dataSourceRef;
 
     /// Made by GIN, with its content.
     ///
@@ -89,11 +93,13 @@ public class ColumnFunctionEditorController extends Controller {
         editor.setText(column.getExpression() != null
                 ? column.getExpression()
                 : "");
+        dataSourceRef = null;
         final SearchModel searchModel = tableController.getCurrentSearchModel();
         if (searchModel != null) {
             final IndexLoader indexLoader = searchModel.getIndexLoader();
             if (indexLoader != null) {
-                queryHelp.setDataSourceRef(indexLoader.getLoadedDataSourceRef());
+                dataSourceRef = indexLoader.getLoadedDataSourceRef();
+                queryHelp.setDataSourceRef(dataSourceRef);
             }
         }
 
@@ -152,10 +158,12 @@ public class ColumnFunctionEditorController extends Controller {
                 columnChangeConsumer.accept(column, column.copy().expression(null).build());
                 e.hide();
             } else {
-                // Check the validity of the expression.
+                // Check the validity of the expression, against the types of the fields of the data source, as the
+                // search checks it.
+                final ValidateExpressionRequest request = new ValidateExpressionRequest(expression, dataSourceRef);
                 restFactory
                         .create(DASHBOARD_RESOURCE)
-                        .method(res -> res.validateExpression(expression))
+                        .method(res -> res.validateExpressionOfDataSource(request))
                         .onSuccess(result -> {
                             if (result.isOk()) {
                                 columnChangeConsumer.accept(column, column

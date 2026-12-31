@@ -28,6 +28,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -73,10 +75,34 @@ class TestReportEmailContent {
                 report(),
                 reportFile(DownloadSearchResultFileType.CSV, SUMMARY, file("report.csv"), null),
                 Instant.now(),
-                Instant.now());
+                Instant.now(),
+                ZoneOffset.UTC);
 
         assertThat(templatingService.renderTemplate("Summary: {{ aiSummary }}", context))
                 .isEqualTo("Summary: " + SUMMARY);
+    }
+
+    // The times of the report are written in its time zone
+    @Test
+    void theTimes_areInTheTimeZoneOfTheReport() {
+        final Instant time = Instant.parse("2024-07-01T09:00:00Z");
+        final Map<String, Object> context = EmailSender.createTemplateContext(
+                report(),
+                reportFile(DownloadSearchResultFileType.CSV, null, file("report.csv"), null),
+                time,
+                time,
+                ZoneId.of("Europe/London"));
+
+        assertThat(context.get("executionTime")).isEqualTo("2024-07-01T10:00:00.000+01:00");
+        assertThat(context.get("effectiveExecutionTime")).isEqualTo("2024-07-01T10:00:00.000+01:00");
+
+        final Map<String, Object> utc = EmailSender.createTemplateContext(
+                report(),
+                reportFile(DownloadSearchResultFileType.CSV, null, file("report.csv"), null),
+                time,
+                time,
+                ZoneOffset.UTC);
+        assertThat(utc.get("executionTime")).isEqualTo("2024-07-01T09:00:00.000Z");
     }
 
     /**
@@ -90,7 +116,8 @@ class TestReportEmailContent {
                 report(),
                 reportFile(DownloadSearchResultFileType.CSV, null, file("report.csv"), null),
                 Instant.now(),
-                Instant.now());
+                Instant.now(),
+                ZoneOffset.UTC);
 
         assertThat(templatingService.renderTemplate("Summary: {{ aiSummary }}", context))
                 .isEqualTo("Summary: ");

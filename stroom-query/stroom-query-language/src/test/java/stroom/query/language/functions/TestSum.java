@@ -42,13 +42,13 @@ class TestSum extends AbstractFunctionTest<Sum> {
         return Stream.of(
                 TestCase.of(
                         "basic int",
-                        ValDouble.create(111),
+                        ValLong.create(111),
                         ValInteger.create(1),
                         ValInteger.create(100),
                         ValInteger.create(10)),
                 TestCase.ofAggregate(
                         "aggregate int",
-                        ValDouble.create(111),
+                        ValLong.create(111),
                         ValInteger.create(1),
                         ValInteger.create(100),
                         ValInteger.create(10)),
@@ -71,45 +71,23 @@ class TestSum extends AbstractFunctionTest<Sum> {
                         ValDuration.create(Duration.ofMinutes(2).toMillis())),
                 TestCase.of(
                         "date",
-                        ValDate.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:02:00.000Z")),
-                        ValDate.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:00:00.000Z")),
+                        ValDateTime.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:02:00.000Z")),
+                        ValDateTime.create(DateUtil.parseNormalDateTimeString("2020-10-01T00:00:00.000Z")),
                         ValDuration.create(Duration.ofMinutes(2).toMillis())),
                 TestCase.of(
                         "null",
-                        ValDouble.create(111),
+                        ValLong.create(111),
                         ValInteger.create(1),
                         ValInteger.create(10),
                         ValNull.INSTANCE,
                         ValInteger.create(100)),
-                // Field values are often text.
-                TestCase.of(
-                        "numeric text",
-                        ValDouble.create(111),
-                        ValString.create("1"),
-                        ValString.create("100"),
-                        ValInteger.create(10)),
+                // Text is only read as a number by a cast, so a total of a column leaves it out.
                 TestCase.ofAggregate(
                         "aggregate numeric text",
-                        ValDouble.create(111),
+                        ValInteger.create(10),
                         ValString.create("1"),
                         ValString.create("100"),
                         ValInteger.create(10)),
-                TestCase.of(
-                        "booleans",
-                        BOOLEAN_ERROR,
-                        ValBoolean.TRUE,
-                        ValBoolean.TRUE),
-                TestCase.of(
-                        "boolean and int",
-                        BOOLEAN_ERROR,
-                        ValInteger.create(1),
-                        ValBoolean.TRUE,
-                        ValInteger.create(2)),
-                TestCase.of(
-                        "null and boolean",
-                        BOOLEAN_ERROR,
-                        ValNull.INSTANCE,
-                        ValBoolean.TRUE),
                 TestCase.ofAggregate(
                         "aggregate single boolean",
                         BOOLEAN_ERROR,
@@ -125,17 +103,18 @@ class TestSum extends AbstractFunctionTest<Sum> {
                         ValInteger.create(1),
                         ValBoolean.TRUE,
                         ValInteger.create(2)),
+                // An error in a row's value is left out, so that one bad row doesn't spoil the total.
                 TestCase.ofAggregate(
-                        "aggregate error before boolean",
+                        "aggregate error of a row left out",
+                        ValLong.create(2),
                         ValErr.create("other"),
-                        ValErr.create("other"),
-                        ValBoolean.TRUE)
+                        ValLong.create(2))
         );
     }
 
     @Test
     void mergeKeepsTheError() throws ParseException {
-        final Sum sum = new Sum(Sum.NAME);
+        final Sum sum = new Sum(ExpressionContext.builder().build(), Sum.NAME);
         sum.setParams(new Param[]{new Ref("${val}", 0)});
         final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
         sum.addValueReferences(valueReferenceIndex);
@@ -146,7 +125,7 @@ class TestSum extends AbstractFunctionTest<Sum> {
         assertThat(merge(generator, valueReferenceIndex, ValInteger.create(1), ValBoolean.TRUE))
                 .isEqualTo(BOOLEAN_ERROR);
         assertThat(merge(generator, valueReferenceIndex, ValInteger.create(1), ValInteger.create(2)))
-                .isEqualTo(ValDouble.create(3));
+                .isEqualTo(ValLong.create(3));
     }
 
     private Val merge(final Generator generator,

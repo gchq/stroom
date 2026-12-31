@@ -84,7 +84,7 @@ public class MetaFields {
     public static final QueryField REC_WARN = QueryField.createLong("Warning Count");
     public static final QueryField REC_ERROR = QueryField.createLong("Error Count");
     public static final QueryField REC_FATAL = QueryField.createLong("Fatal Error Count");
-    public static final QueryField DURATION = QueryField.createLong("Duration");
+    public static final QueryField DURATION = QueryField.createDuration("Duration");
     public static final QueryField FILE_SIZE = QueryField.createLong("File Size");
     public static final QueryField RAW_SIZE = QueryField.createLong("Raw Size");
 

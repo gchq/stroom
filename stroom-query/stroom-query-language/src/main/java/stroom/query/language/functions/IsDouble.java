@@ -24,7 +24,7 @@ package stroom.query.language.functions;
         commonReturnType = ValBoolean.class,
         commonReturnDescription = "True if value is a double.",
         signatures = @FunctionSignature(
-                description = "Checks if the passed value has a double data type.",
+                description = "Checks if a value is a double, a binary fraction.",
                 args = {
                         @FunctionArg(
                                 name = "value",
@@ -49,7 +49,8 @@ class IsDouble extends AbstractIsFunction {
 
         @Override
         public Val test(final Val val) {
-            return ValBoolean.create(val instanceof ValDouble);
+            // A float is only a way to store a double.
+            return ValBoolean.create(val instanceof ValDouble || val instanceof ValFloat);
         }
     }
 }

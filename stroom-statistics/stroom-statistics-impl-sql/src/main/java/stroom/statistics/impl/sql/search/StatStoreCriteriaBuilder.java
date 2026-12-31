@@ -17,6 +17,7 @@
 package stroom.statistics.impl.sql.search;
 
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -93,7 +94,7 @@ public class StatStoreCriteriaBuilder {
             // they have said user=* means it will use
             // the statistic name appropriate for that rollup, meaning the
             // filtering is built into the stat name.
-            if (term.getValue().equals(RollUpBitMask.ROLL_UP_TAG_VALUE)) {
+            if (RollUpBitMask.ROLL_UP_TAG_VALUE.equals(term.getValue())) {
                 rolledUpFieldNames.add(term.getField());
             }
         }
@@ -187,10 +188,12 @@ public class StatStoreCriteriaBuilder {
                     }
                 }
             }
-        } else {
-            if (((ExpressionTerm) expressionItem).getField() != null) {
-                hasBeenFound = ((ExpressionTerm) expressionItem).getField().equals(fieldToFind);
+        } else if (expressionItem instanceof final ExpressionTerm term) {
+            if (term.getField() != null) {
+                hasBeenFound = term.getField().equals(fieldToFind);
             }
+        } else if (expressionItem instanceof final ExpressionCondition condition) {
+            throw new UnsupportedOperationException(condition.notSearchableMessage());
         }
 
         return hasBeenFound;
@@ -206,7 +209,7 @@ public class StatStoreCriteriaBuilder {
             long rangeTo = Long.MAX_VALUE;
 
             if (Condition.BETWEEN.equals(term.getCondition())) {
-                final String[] dateArr = term.getValue().split(",");
+                final String[] dateArr = DateExpressionParser.splitValues(term.getValue());
 
                 if (dateArr.length != 2) {
                     throw RestUtil.badRequest("DateTime term is not a valid format, term: " + term);
@@ -217,15 +220,17 @@ public class StatStoreCriteriaBuilder {
                 rangeTo = parseDateTime("to", dateArr[1], dateTimeSettings) + 1;
             } else if (Condition.EQUALS.equals(term.getCondition())) {
                 rangeFrom = parseDateTime("from", term.getValue(), dateTimeSettings);
-                rangeTo = rangeFrom;
+                // The end is exclusive.
+                rangeTo = rangeFrom + 1;
             } else if (Condition.GREATER_THAN.equals(term.getCondition())) {
                 rangeFrom = parseDateTime("from", term.getValue(), dateTimeSettings) + 1;
             } else if (Condition.GREATER_THAN_OR_EQUAL_TO.equals(term.getCondition())) {
                 rangeFrom = parseDateTime("from", term.getValue(), dateTimeSettings);
             } else if (Condition.LESS_THAN.equals(term.getCondition())) {
-                rangeTo = parseDateTime("to", term.getValue(), dateTimeSettings) - 1;
-            } else if (Condition.LESS_THAN_OR_EQUAL_TO.equals(term.getCondition())) {
+                // The end is exclusive.
                 rangeTo = parseDateTime("to", term.getValue(), dateTimeSettings);
+            } else if (Condition.LESS_THAN_OR_EQUAL_TO.equals(term.getCondition())) {
+                rangeTo = parseDateTime("to", term.getValue(), dateTimeSettings) + 1;
             } else {
                 throw RestUtil.badRequest("Unsupported condition for DateTime term: " + term);
             }
@@ -243,7 +248,7 @@ public class StatStoreCriteriaBuilder {
         try {
             return DateExpressionParser.getMs(type, value, dateTimeSettings);
         } catch (final Exception e) {
-            throw RestUtil.badRequest("DateTime term has an invalid '" + type + "' value of '" + value + "'");
+            throw RestUtil.badRequest("DateTime term has an invalid '" + type + "' value. " + e.getMessage());
         }
     }
 }

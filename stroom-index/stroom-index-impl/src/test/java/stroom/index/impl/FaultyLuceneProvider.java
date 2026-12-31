@@ -26,6 +26,7 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.QueryKey;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.util.shared.NullSafe;
 
 import java.io.IOException;
@@ -181,6 +182,12 @@ final class FaultyLuceneProvider {
 
         @Override
         public HighlightProvider createHighlightProvider() {
+            throw new UnsupportedOperationException("Not searched");
+        }
+
+        @Override
+        public IndexSearchPlan createSearchPlan(final DocRef indexDocRef,
+                                                final IndexFieldCache indexFieldCache) {
             throw new UnsupportedOperationException("Not searched");
         }
 

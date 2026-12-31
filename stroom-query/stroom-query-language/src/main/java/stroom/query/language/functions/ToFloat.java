@@ -16,16 +16,15 @@
 
 package stroom.query.language.functions;
 
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = ToFloat.NAME,
         commonCategory = FunctionCategory.CAST,
         commonReturnType = ValFloat.class,
-        commonReturnDescription = "The value as the float type.",
+        commonReturnDescription = "The value as a float, or null if it can't be read as one.",
         signatures = @FunctionSignature(
-                description = "Converts the supplied value to a float (if it can be). For example, converting " +
-                        "the text \"1.2\" to the number 1.2",
+                description = "Deprecated: use toDouble(). Converts a value to a float, as toDouble() does, and null " +
+                              "if it is too large for a float.",
                 args = @FunctionArg(
                         name = "value",
                         description = "Field, the result of another function or a constant.",
@@ -33,9 +32,11 @@ package stroom.query.language.functions;
 class ToFloat extends AbstractCast {
 
     static final String NAME = "toFloat";
-    private static final ValErr ERROR = ValErr.create("Unable to cast to a float");
-    private static final Cast CAST = new Cast();
+    private static final AbstractCaster CAST = new TypeCaster(Type.FLOAT, Casts::toFloat);
 
+    /// Creates the function.
+    ///
+    /// @param name The name the function was called by.
     public ToFloat(final String name) {
         super(name);
     }
@@ -43,21 +44,5 @@ class ToFloat extends AbstractCast {
     @Override
     AbstractCaster getCaster() {
         return CAST;
-    }
-
-    private static class Cast extends AbstractCaster {
-
-        @Override
-        Val cast(final Val val) {
-            if (!val.type().isValue()) {
-                return val;
-            }
-
-            final Double value = val.toDouble();
-            if (value != null) {
-                return ValFloat.create(value.floatValue());
-            }
-            return ERROR;
-        }
     }
 }

@@ -28,6 +28,7 @@ import stroom.query.api.TimeRange;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.shared.FetchFieldValuesRequest;
 import stroom.query.shared.FetchSuggestionsRequest;
 import stroom.query.shared.FieldValueCount;
@@ -359,14 +360,17 @@ public class ElasticSuggestionsQueryHandlerImpl implements ElasticSuggestionsQue
     }
 
     /// Keeps the query's time conditions that can be searched with. One that can't, e.g. because a parameter in
-    /// its value has no value, is left out rather than stopping the picker from listing values.
+    /// its value has no value, or because Elasticsearch leaves it to Stroom's check, is left out rather than
+    /// stopping the picker from listing values, so that the scope the picker describes is the one it counted.
     private static List<ExpressionTerm> getUsableTerms(final SearchExpressionQueryBuilder builder,
                                                        final List<ExpressionTerm> terms) {
         final List<ExpressionTerm> usable = new ArrayList<>();
         for (final ExpressionTerm term : terms) {
             try {
                 builder.buildQuery(ExpressionOperator.builder().addTerm(term).build());
-                usable.add(term);
+                if (builder.plan().kind(term) != IndexSearchPlan.Kind.CHECKED) {
+                    usable.add(term);
+                }
             } catch (final RuntimeException e) {
                 LOGGER.debug(() -> LogUtil.message("Ignoring time condition '{}': {}", term, e.getMessage()), e);
             }

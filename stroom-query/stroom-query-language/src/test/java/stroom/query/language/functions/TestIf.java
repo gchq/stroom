@@ -33,12 +33,12 @@ class TestIf extends AbstractFunctionTest<If> {
                         ValLong.create(100),
                         ValBoolean.TRUE,
                         ValLong.create(100),
-                        ValString.create("abc")),
+                        ValLong.create(200)),
                 TestCase.of(
                         "static 2",
                         ValString.create("abc"),
                         ValBoolean.FALSE,
-                        ValLong.create(100),
+                        ValString.create("def"),
                         ValString.create("abc"))
         );
     }

@@ -32,7 +32,7 @@
             <forcedTypes>
                 <forcedType>
                     <name>BOOLEAN</name>
-                    <includeExpression>.*\.index.field\.indexed|.*\.index.field\.stored|.*\.index.field\.term.positions|.*\.index.field\.case.sensitive</includeExpression>
+                    <includeExpression>.*\.index.field\.indexed|.*\.index.field\.stored|.*\.index.field\.term.positions|.*\.index.field\.case.sensitive|.*\.index.field\.many.values</includeExpression>
                     <!-- see https://github.com/jOOQ/jOOQ/issues/9405 -->
                     <includeTypes>(?i:tinyint)(\(1\))?</includeTypes>
                 </forcedType>

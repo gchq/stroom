@@ -49,6 +49,7 @@ class CountDistinct extends AbstractFunction implements AggregateFunction {
     static final String NAME = "countDistinct";
 
     private final int maxValues;
+    private final ExpressionContext expressionContext;
     private Generator gen;
     private Function function;
     private DistinctCounterReference counterReference;
@@ -59,6 +60,7 @@ class CountDistinct extends AbstractFunction implements AggregateFunction {
     /// @param name    The name the function was called by.
     public CountDistinct(final ExpressionContext context, final String name) {
         super(name, 1, 1);
+        this.expressionContext = context;
         // The limit could be too low if the configuration is not valid, which must not fail every event.
         maxValues = context == null
                 ? ExpressionContext.DEFAULT_MAX_COUNT_DISTINCT_VALUES
@@ -109,7 +111,7 @@ class CountDistinct extends AbstractFunction implements AggregateFunction {
         }
 
         final Generator childGenerator = function.createGenerator();
-        return new Gen(childGenerator, counterReference);
+        return new Gen(childGenerator, counterReference, ErrorsLeftOut.of(expressionContext, this));
     }
 
     /// Find out if this function aggregates values.
@@ -146,10 +148,13 @@ class CountDistinct extends AbstractFunction implements AggregateFunction {
     private static final class Gen extends AbstractSingleChildGenerator {
 
         private final DistinctCounterReference counterReference;
+        private final ErrorsLeftOut errors;
 
         private Gen(final Generator childGenerator,
-                    final DistinctCounterReference counterReference) {
+                    final DistinctCounterReference counterReference,
+                    final ErrorsLeftOut errors) {
             super(childGenerator);
+            this.errors = errors;
             this.counterReference = counterReference;
         }
 
@@ -161,6 +166,7 @@ class CountDistinct extends AbstractFunction implements AggregateFunction {
         public void set(final Val[] values, final StoredValues storedValues) {
             childGenerator.set(values, storedValues);
             final Val val = childGenerator.eval(storedValues, null);
+            errors.leaveOut(values, val);
             if (val.type().isValue()) {
                 final DistinctCounter counter = counterReference.get(storedValues);
                 counter.add(UniqueValHasher.hash(val));

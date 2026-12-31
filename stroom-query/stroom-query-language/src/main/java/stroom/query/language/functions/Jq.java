@@ -45,7 +45,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "json",
                                 description = "The JSON string to evaluate.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "jq",
                                 description = "The JQ expression to use for extraction.",
@@ -85,7 +85,8 @@ class Jq extends AbstractManyChildFunction {
         // See if this is a static computation.
         simple = true;
         for (final Param param : params) {
-            if (!(param instanceof Val)) {
+            if (!(param instanceof final Val val) || !val.type().isValue()) {
+                // A null or an error is given by each row, as it is for a field.
                 simple = false;
                 break;
             }
@@ -100,7 +101,7 @@ class Jq extends AbstractManyChildFunction {
             // Validate whatever we can up front so the user gets told about a bad expression at parse time. Note
             // that the expression itself is compiled once per search by the generator, not here, as an expression
             // supplied as a query parameter only becomes constant after the parameters have been statically mapped.
-            if (params[JQ_ARG] instanceof Val) {
+            if (params[JQ_ARG] instanceof final Val jq && jq.type().isValue()) {
                 final String jqPattern = params[JQ_ARG].toString();
                 if (jqPattern.isEmpty()) {
                     throw new ParseException(
@@ -243,9 +244,6 @@ class Jq extends AbstractManyChildFunction {
         // expression for every row.
         private final Compiled constant;
 
-        // Resolved once if the delimiter is constant, which it normally is, else null and resolved per row.
-        private final String constantDelimiter;
-
         // Where the expression comes from a field or parameter we remember the last compilation so that we only
         // re-compile when the expression actually changes. Volatile as this generator is shared between threads,
         // but a lost update is harmless as it just results in another compilation.
@@ -253,8 +251,6 @@ class Jq extends AbstractManyChildFunction {
 
         Gen(final Generator[] childGenerators) {
             super(childGenerators);
-
-            constantDelimiter = constantValue(childGenerators, DELIMITER_ARG);
 
             // Note that this happens after any query parameters have been statically mapped, so an expression
             // supplied as a parameter will have become a constant by this point.
@@ -288,22 +284,22 @@ class Jq extends AbstractManyChildFunction {
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+            // Every argument is worked out, so that an error comes before a null wherever each is.
             final Val valJson = childGenerators[JSON_ARG].eval(storedValues, childDataSupplier);
-            if (!valJson.type().isValue()) {
-                return valJson;
+            final Val valJq = childGenerators[JQ_ARG].eval(storedValues, childDataSupplier);
+            final Val valDelimiter = childGenerators.length > DELIMITER_ARG
+                    ? childGenerators[DELIMITER_ARG].eval(storedValues, childDataSupplier)
+                    : ValString.EMPTY;
+            final Val notAValue = ArgTypes.notAValue(valJson, valJq, valDelimiter);
+            if (notAValue != null) {
+                return notAValue;
             }
-            final String delimiter = constantDelimiter != null
-                    ? constantDelimiter
-                    : evalArg(DELIMITER_ARG, storedValues, childDataSupplier);
+            final String delimiter = valDelimiter.toString();
 
             if (constant != null) {
                 return evaluate(constant, valJson.toString(), delimiter);
             }
 
-            final Val valJq = childGenerators[JQ_ARG].eval(storedValues, childDataSupplier);
-            if (!valJq.type().isValue()) {
-                return ValErr.wrap(valJq);
-            }
             final String jqPattern = valJq.toString();
             if (jqPattern.isEmpty()) {
                 return ValErr.create("An empty JQ expression has been defined for second argument of '"
@@ -324,17 +320,6 @@ class Jq extends AbstractManyChildFunction {
             return evaluate(compiled, valJson.toString(), delimiter);
         }
 
-        private String evalArg(final int index,
-                               final StoredValues storedValues,
-                               final Supplier<ChildData> childDataSupplier) {
-            if (childGenerators.length <= index) {
-                return "";
-            }
-            final Val val = childGenerators[index].eval(storedValues, childDataSupplier);
-            return val.type().isValue()
-                    ? val.toString()
-                    : "";
-        }
     }
 
 

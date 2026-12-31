@@ -15,17 +15,43 @@
  */
 
 plugins {
+    id 'antlr'
     id 'java-test-fixtures'
 }
 
 ext.moduleName = 'stroom.expression'
 
+// The ANTLR plugin puts the tool on the classpath of what uses this module, which only needs the runtime.
+configurations {
+    api {
+        setExtendsFrom(extendsFrom.findAll { it != configurations.antlr })
+    }
+}
+
+generateGrammarSource {
+    // The parser finds the lexer's tokens where ANTLR has just written them.
+    arguments += ['-package', 'stroom.query.language.grammar', '-visitor', '-no-listener', '-Werror',
+                  '-lib', "${outputDirectory}/stroom/query/language/grammar".toString()]
+    doFirst {
+        file("${outputDirectory}/stroom/query/language/grammar").mkdirs()
+    }
+}
+
+// Checkstyle is for what is written, not what ANTLR makes.
+tasks.named('checkstyleMain') {
+    exclude { it.file.path.contains('generated-src') }
+}
+
 dependencies {
+    antlr libs.antlr4
+
     implementation project(':stroom-docref')
     implementation project(':stroom-query:stroom-query-api')
     implementation project(':stroom-util')
     implementation project(':stroom-util-shared')
 
+    // A query is read by the parser of this module, and its parts are given to those who use the module.
+    api libs.antlr4.runtime
     implementation libs.classgraph
     implementation libs.fast.infoset
     implementation libs.fastutil

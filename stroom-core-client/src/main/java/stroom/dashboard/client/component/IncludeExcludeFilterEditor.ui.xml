@@ -9,7 +9,7 @@
         <split:SplitPane sizes="50%, *" names="Include, Exclude" addStyleNames="max split-pane--forms">
             <g:FlowPanel styleName="max form split-pane__form">
                 <form:FormGroup identity="filterInclude" label="Include" addStyleNames="dock-max"
-                                helpText="Regular expressions, one per line. A row is shown if its value contains a match for any of them (or matches an Include Dictionary). Parameters such as ${{key} can be used."
+                                helpText="Regular expressions, one per line, case-sensitive. A value is kept if it contains a match for any of them (or matches an Include Dictionary). Parameters such as ${{key} can be used. These act on values as they are found, before grouping, so they change totals and run the search again; they look at the value with no format. They are ignored on a column that totals, such as count(), which has no value before grouping: filter it with the box below its heading instead."
                                 screenReaderText="Regular expressions, one per line. Rows containing a match are shown.">
                     <form:TextArea ui:field="includeText" addStyleNames="w-100 h-100"/>
                 </form:FormGroup>
@@ -24,7 +24,7 @@
 
             <g:FlowPanel styleName="max form split-pane__form">
                 <form:FormGroup identity="filterExclude" label="Exclude" addStyleNames="dock-max"
-                                helpText="Regular expressions, one per line. A row is hidden if its value contains a match for any of them. Parameters such as ${{key} can be used."
+                                helpText="Regular expressions, one per line, case-sensitive. A value is left out if it contains a match for any of them. Parameters such as ${{key} can be used. These act on values as they are found, before grouping, and are ignored on a column that totals, such as count()."
                                 screenReaderText="Regular expressions, one per line. Rows containing a match are hidden.">
                     <form:TextArea ui:field="excludeText" addStyleNames="w-100 h-100"/>
                 </form:FormGroup>

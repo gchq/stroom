@@ -24,14 +24,19 @@ import stroom.query.api.ResultRequest.Fetch;
 import stroom.query.api.TableResult;
 import stroom.query.api.TableResultBuilder;
 import stroom.query.api.TableSettings;
+import stroom.query.api.token.TokenErrorUtil;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.TokenError;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class TableResultCreator implements ResultCreator {
@@ -42,6 +47,7 @@ public class TableResultCreator implements ResultCreator {
     private final ExpressionPredicateFactory expressionPredicateFactory;
 
     private final ErrorConsumer errorConsumer = new ErrorConsumerImpl();
+    private final LeftOut leftOut = new LeftOut();
     private final boolean cacheLastResult;
     private TableResult lastResult;
 
@@ -71,6 +77,7 @@ public class TableResultCreator implements ResultCreator {
     @Override
     public Result create(final DataStore dataStore, final ResultRequest resultRequest) {
         errorConsumer.clear();
+        leftOut.drain();
 
         final Fetch fetch = resultRequest.getFetch();
         if (Fetch.NONE.equals(fetch)) {
@@ -81,6 +88,8 @@ public class TableResultCreator implements ResultCreator {
         final KeyFactory keyFactory = dataStore.getKeyFactory();
         final AtomicLong pageLength = new AtomicLong();
         final OffsetRange range = resultRequest.getRequestedRange();
+        // The mistake in the filter of each column whose filter has one, which is said at its box
+        final Map<String, TokenError> columnFilterErrors = new HashMap<>();
 
         try {
             // What is the interaction between the paging and the maxResults? The assumption is that
@@ -100,7 +109,10 @@ public class TableResultCreator implements ResultCreator {
                         dataStore.getDateTimeSettings(),
                         errorConsumer,
                         expressionPredicateFactory,
-                        mapper);
+                        mapper,
+                        ConditionErrors.countedForPage(leftOut),
+                        (columnId, mistake) -> columnFilterErrors.put(
+                                columnId, TokenErrorUtil.toTokenError(mistake)));
 
                 mapper = ConditionalFormattingMapper.create(resultRequest.getSourceComponentId(),
                         resultRequest.getSourceComponentName(),
@@ -139,6 +151,9 @@ public class TableResultCreator implements ResultCreator {
         }
 
         resultBuilder.componentId(resultRequest.getComponentId());
+        resultBuilder.columnFilterErrors(columnFilterErrors);
+        // The rows that having left out of those read for this page.
+        leftOut.report(errorConsumer);
         resultBuilder.errorMessages(errorConsumer.getErrorMessages());
         resultBuilder.resultRange(new OffsetRange(offset, pageLength.get()));
         TableResult result = resultBuilder.build();

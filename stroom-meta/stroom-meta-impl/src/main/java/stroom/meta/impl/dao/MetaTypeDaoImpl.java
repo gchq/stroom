@@ -137,6 +137,20 @@ class MetaTypeDaoImpl implements MetaTypeDao, Clearable {
                 this::fetchWithWildCards);
     }
 
+    /// Finds the names of some names, which may have wildcards, as they are stored, each with its id, without the
+    /// cache, which holds the names that were asked for, whose case may not be the stored name's.
+    ///
+    /// @param names The names.
+    /// @return Each stored name found, with its id.
+    List<Map.Entry<String, Integer>> findStored(final List<String> names) {
+        final List<String> notBlank = NullSafe.stream(names)
+                .filter(name -> !NullSafe.isBlankString(name))
+                .toList();
+        return notBlank.isEmpty()
+                ? List.of()
+                : List.copyOf(fetchWithWildCards(notBlank).entrySet());
+    }
+
     private Map<String, Integer> fetchWithWildCards(final List<String> wildCardedTypeNames) {
         final Condition condition = JooqUtil.createWildCardedStringsCondition(
                 META_TYPE.NAME, wildCardedTypeNames, true, BooleanOperator.OR);
