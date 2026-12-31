@@ -213,7 +213,7 @@ public class ProcessorEditPresenter
                         final String profile = getView().getProfile().getValue();
                         final boolean exportRead = getView().isExport();
 
-                        validateExpression(fields, expression, () -> {
+                        validateExpression(fields, expression, e, () -> {
                             try {
                                 final QueryData qd = queryData
                                         .copy()
@@ -273,6 +273,7 @@ public class ProcessorEditPresenter
 
     private void validateExpression(final List<QueryField> fields,
                                     final ExpressionOperator expression,
+                                    final HidePopupRequestEvent event,
                                     final Runnable onSuccess) {
 
         restFactory
@@ -285,11 +286,11 @@ public class ProcessorEditPresenter
                     if (result.isOk()) {
                         onSuccess.run();
                     } else {
-                        AlertEvent.fireError(ProcessorEditPresenter.this, result.getString(), null);
+                        AlertEvent.fireError(ProcessorEditPresenter.this, result.getString(), event::reset);
                     }
                 })
                 .onFailure(throwable ->
-                        AlertEvent.fireError(ProcessorEditPresenter.this, throwable.getMessage(), null))
+                        AlertEvent.fireError(ProcessorEditPresenter.this, throwable.getMessage(), event::reset))
                 .taskMonitorFactory(this)
                 .exec();
     }
