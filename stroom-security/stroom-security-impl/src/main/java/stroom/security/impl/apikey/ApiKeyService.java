@@ -383,11 +383,31 @@ public class ApiKeyService implements Clearable, EntityEvent.Handler {
         }
     }
 
-    public HashedApiKey update(final HashedApiKey apiKey) {
+    /// Update the editable fields (name, comments and enabled state) of an existing API key.
+    /// All other fields keep their stored values, whatever is set on `apiKey`.
+    ///
+    /// @param id     The ID of the API key to update.
+    /// @param apiKey The new values for the editable fields, and the version of the API key that
+    ///               they are based on.
+    /// @return The API key as stored after the update.
+    /// @throws PermissionException if the user is not permitted to manage the API key.
+    public HashedApiKey update(final int id, final HashedApiKey apiKey) {
+        Objects.requireNonNull(apiKey);
+
         return securityContext.secureResult(AppPermission.MANAGE_API_KEYS, () -> {
-            checkAdditionalPerms(apiKey.getOwner());
-            final HashedApiKey updatedApiKey = apiKeyDao.update(apiKey);
-            // Users can only really change the enabled state
+            // fetch checks that the user can manage the stored key
+            final HashedApiKey storedApiKey = fetch(id)
+                    .orElseThrow(() -> new RuntimeException("No API Key found with ID " + id));
+
+            // The version comes from the caller so that optimistic locking detects a stale edit
+            final HashedApiKey modifiedApiKey = storedApiKey.copy()
+                    .version(apiKey.getVersion())
+                    .name(apiKey.getName())
+                    .comments(apiKey.getComments())
+                    .enabled(apiKey.getEnabled())
+                    .build();
+
+            final HashedApiKey updatedApiKey = apiKeyDao.update(modifiedApiKey);
             fireEvent(EntityAction.UPDATE, updatedApiKey);
             return updatedApiKey;
         });
