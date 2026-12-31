@@ -93,7 +93,8 @@ import java.util.function.Supplier;
 /// Reads the conditions of `where`, `filter` and `having` into expression trees.
 ///
 /// A condition that is a field compared with a value is a term, whose value is written as a StroomQL literal, so
-/// that its type is kept, as `'text'`, `10`, `1h` or `('a', 'b')` for `in`. A date term, as `day() - P1W`, is kept as
+/// that its type is kept, as `'text'`, `10`, `1h` or `('a', 'b')` for `in`. A date term, as `startOfDay() - P1W`, is
+/// kept as
 /// it is written, to be worked out when the query runs. A value that is a parameter, as `param('Feed')`, has no type
 /// of its own, so a term with one is written as plain text, as terms were before literals, and read by the type of
 /// its field. Any other condition, such as one with a text operator or a name on its right, can't be held by a term.

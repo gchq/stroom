@@ -396,10 +396,10 @@ class TestExpressionMatcher {
                         .referenceTime(Instant.parse("2024-07-01T09:30:00Z").toEpochMilli())
                         .build());
         final ExpressionOperator between = ExpressionOperator.builder()
-                .addTerm(time.getFldName(), Condition.BETWEEN, "floorTime(now(), 1h), now()")
+                .addTerm(time.getFldName(), Condition.BETWEEN, "floor(now(), 1h), now()")
                 .build();
         final ExpressionOperator in = ExpressionOperator.builder()
-                .addTerm(time.getFldName(), Condition.IN, "floorTime(now(), 1h), now()")
+                .addTerm(time.getFldName(), Condition.IN, "floor(now(), 1h), now()")
                 .build();
         final ExpressionOperator after = ExpressionOperator.builder()
                 .addTerm(time.getFldName(), Condition.GREATER_THAN, "now() - 1h")

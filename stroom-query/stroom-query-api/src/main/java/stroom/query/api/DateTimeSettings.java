@@ -47,7 +47,8 @@ public class DateTimeSettings {
 
     @Schema(description =
             "The time in milliseconds since epoch to use as the reference time for relative date " +
-            "functions like `day()`. Typically this is the current time when the query is executed. If null the " +
+            "functions like `startOfDay()`. Typically this is the current time when the query is executed. If " +
+            "null the " +
             "current time will be assumed.",
             required = true)
     // This is used in the API, so can't expect API users to set the reference time to now every time they
@@ -152,6 +153,7 @@ public class DateTimeSettings {
             this.dateTimePattern = dateTimeSettings.dateTimePattern;
             this.timeZone = dateTimeSettings.timeZone;
             this.localZoneId = dateTimeSettings.localZoneId;
+            this.referenceTime = dateTimeSettings.referenceTime;
         }
 
         public Builder dateTimePattern(final String dateTimePattern) {

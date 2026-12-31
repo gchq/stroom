@@ -72,7 +72,7 @@ public class ReportSettingsTab extends Component {
         aiSummaryEnabled.addValueChangeHandler(event -> onChange.run());
         aiSummaryPrompt.addValueChangeHandler(event -> onChange.run());
         timeZone.leaveLocalOut("Time Zone",
-                "Time zone that this report runs in. Its query's dates, day() and periods are read in it, "
+                "Time zone that this report runs in. Its query's dates, startOfDay() and periods are read in it, "
                 + "its schedule is read in it, and the dates in its file, its file's name and its email "
                 + "are written in it. With none set the report runs in UTC. It never runs in the time "
                 + "zone of a user's preferences. A timezone clause in its query sets the time zone of the query, "

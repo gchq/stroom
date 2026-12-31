@@ -63,6 +63,35 @@ public record ClockReading(Instant instant, Kind kind, LocalDateTime local, Zone
         return new ClockReading(instant, kind, local, zone);
     }
 
+    /// Makes the reading of a clock that is a multiple of rounding one instant, as "Origins and clock changes" has
+    /// it. A multiple that the clocks skip is the moment of the change, and one that happens twice is the earlier
+    /// of the two.
+    ///
+    /// @param local The reading of the clock.
+    /// @param zone  The time zone of the clock.
+    /// @return The one instant of the multiple.
+    public static Instant multiple(final LocalDateTime local, final ZoneId zone) {
+        final ClockReading reading = of(local, zone);
+        return reading.kind == Kind.SKIPPED
+                ? zone.getRules().getTransition(local).getInstant()
+                : reading.instant;
+    }
+
+    /// Makes the reading of a clock that a calendar step has moved an instant, as "Calendar steps" has it. A reading
+    /// that the clocks skip moves forward by the length of the gap. One that happens twice keeps the offset that the
+    /// datetime had before the step, where that is one of the two, and otherwise is the earlier.
+    ///
+    /// @param local  The reading of the clock after the step.
+    /// @param zone   The time zone of the clock.
+    /// @param offset The offset that the datetime had before the step.
+    /// @return The instant.
+    public static Instant stepped(final LocalDateTime local, final ZoneId zone, final ZoneOffset offset) {
+        final ClockReading reading = of(local, zone);
+        return reading.kind == Kind.TWICE && zone.getRules().isValidOffset(local, offset)
+                ? local.toInstant(offset)
+                : reading.instant;
+    }
+
     /// Says what was done with a reading that the clocks skip or that happens twice, for the author of constant
     /// text, who may not know that the clocks change then.
     ///

@@ -25,7 +25,8 @@ import java.math.BigDecimal;
         commonReturnType = Val.class,
         commonReturnDescription = "The result of multiplying the supplied number by -1",
         signatures = @FunctionSignature(
-                description = "Multiplies the supplied value by -1. The value can be a duration or period.",
+                description = "Multiplies the supplied value by -1. The value can be a duration or a period, each " +
+                        "part of which changes its sign.",
                 args = {
                         @FunctionArg(
                                 name = "value",

@@ -87,6 +87,14 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
         }
     }
 
+    /// Finds the time zone of the query now, for a function that is sure to need it, so that one that is not a
+    /// known time zone is refused where the function is written and not as an error in every row.
+    ///
+    /// @throws DateTimeException If it is not a known time zone.
+    void needQueryZone() {
+        queryZone.get();
+    }
+
     /// Tells whether a parameter is text that a cast reads as a date, so that text of it that is written in the
     /// expression, or given as a query parameter, is read in the time zone of the query, as its author wrote it, and
     /// blank text is null. Other functions don't read text.
@@ -200,7 +208,9 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
         // The value of a query parameter is known by now.
         final Param[] resolved = Arrays.copyOf(params, params.length);
         final int last = params.length - 1;
-        final Val val = ConstantParam.getValue(params[last]);
+        final Val val = last < 0
+                ? null
+                : ConstantParam.getValue(params[last]);
         if (val != null) {
             resolved[last] = val;
         }

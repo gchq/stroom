@@ -312,18 +312,18 @@ class Structures {
                         and EventTime < now() - 1h
                         ```
                         ```stroomql
-                        where EventTime >= day() - P1W
-                        and EventTime < day()
+                        where EventTime >= startOfDay() - P1W
+                        and EventTime < startOfDay()
                         ```
 
                         A date or a time is written as text against a field of dates and times. A date with
                         no time, such as `'2024-07-03'`, is its midnight. A date or time with no offset, such
-                        as `'2024-07-03T09:00:00'`, and times such as `day()` are in the time zone of the
-                        query. Times can be moved by a duration, which is whole numbers with the units `w`,
+                        as `'2024-07-03T09:00:00'`, and times such as `startOfDay()` are in the time zone of
+                        the query. Times can be moved by a duration, which is whole numbers with the units `w`,
                         `d`, `h`, `m` (minutes), `s`, `ms`, `us` and `ns`, e.g. `now() - 1d2h`, where a day is
                         24 hours, or by a period, which is a step of the calendar, written `P1D`, `P1W`, `P1M`
-                        or `P1Y`. Units are case-sensitive. A period follows the calendar, so `day() - P1D` is
-                        midnight yesterday even when the clocks have changed.
+                        or `P1Y`. Units are case-sensitive. A period follows the calendar, so
+                        `startOfDay(today() - P1D)` is midnight yesterday even when the clocks have changed.
                         """,
                 "where ${1:field} ${2:=} ${3:value}\n$0");
         add(list, name(TokenType.EVAL),
@@ -482,8 +482,8 @@ class Structures {
                         the window, or the end of the last window it reads with `lead`. It searches back
                         before the start of its time range as far as it needs to for the start of the
                         window and for the windows it reads with `lag`. Give each run a time range that
-                        follows on from the last one, such as `day() - P1D` to `day()` for a rule run
-                        once a day. This needs a time range with a start, on the field of the window.
+                        follows on from the last one, such as `startOfDay() - P1D` to `startOfDay()` for a rule
+                        run once a day. This needs a time range with a start, on the field of the window.
                         Without one, each run judges every window that has ended.
                         """,
                 "window ${1:time_field} by ${2:size}\n$0");

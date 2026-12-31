@@ -63,7 +63,7 @@ public class TestSearchRequestFactory2 {
         final String input = """
                 from test
                 where field1="blah" and field2="blah"
-                eval EventTime=floorMinute(EventTime)
+                eval EventTime=floor(EventTime, 1m)
                 select EventTime, Field1, Field2
                 """;
         final SearchRequestFactory searchRequestFactory = new SearchRequestFactory(
@@ -74,7 +74,7 @@ public class TestSearchRequestFactory2 {
         for (int i = 0; i < 2; i++) {
             searchRequest = searchRequestFactory.create(input, searchRequest, expressionContext);
             final String out = JsonUtil.writeValueAsString(searchRequest);
-            assertThat(out).contains("\"floorMinute(${EventTime})\"");
+            assertThat(out).contains("\"floor(${EventTime}, 1m)\"");
             System.out.println(out);
         }
     }
@@ -100,7 +100,7 @@ public class TestSearchRequestFactory2 {
         final String input = """
                 from test
                 where field1="blah" and field2="blah"
-                eval EventTime=floorMinute(EventTime)
+                eval EventTime=floor(EventTime, 1m)
                 select *
                 """;
 
@@ -122,7 +122,7 @@ public class TestSearchRequestFactory2 {
         assertThat(expressionMap).containsKey("EventTime");
         assertThat(expressionMap).containsKey("Field1");
         assertThat(expressionMap).containsKey("Field2");
-        assertThat(expressionMap.get("EventTime")).isEqualTo("floorMinute(${EventTime})");
+        assertThat(expressionMap.get("EventTime")).isEqualTo("floor(${EventTime}, 1m)");
         assertThat(expressionMap.get("Field1")).isEqualTo("${Field1}");
         assertThat(expressionMap.get("Field2")).isEqualTo("${Field2}");
     }

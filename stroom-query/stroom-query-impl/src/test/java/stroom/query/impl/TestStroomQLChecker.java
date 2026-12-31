@@ -181,7 +181,7 @@ class TestStroomQLChecker {
     /// A date term that doesn't read gives an error, and one that does gives nothing.
     @Test
     void testDateTerms() {
-        assertThat(check(tree(term("EventTime", Condition.GREATER_THAN, "day() - 1d")))).isEmpty();
+        assertThat(check(tree(term("EventTime", Condition.GREATER_THAN, "startOfDay() - 1d")))).isEmpty();
         assertThat(check(tree(term("EventTime", Condition.GREATER_THAN, "2024-01-01T00:00:00Z")))).isEmpty();
 
         final List<Finding> findings = check(tree(term("EventTime", Condition.GREATER_THAN, "yesterday")));
@@ -197,16 +197,16 @@ class TestStroomQLChecker {
         assertThat(check(tree(term("EventTime", Condition.EQUALS, "'2024-01-01T00:00:00Z'")))).isEmpty();
         assertThat(check(tree(term("EventTime", Condition.EQUALS, "'2024-01-01'")))).isEmpty();
 
-        final List<Finding> findings = check(tree(term("EventTime", Condition.EQUALS, "'day() - P1D'")));
+        final List<Finding> findings = check(tree(term("EventTime", Condition.EQUALS, "'startOfDay() - P1D'")));
         assertThat(findings).extracting(Finding::severity).containsExactly(Severity.ERROR);
-        assertThat(findings.getFirst().message()).contains("take the quotes off, as day() - P1D");
+        assertThat(findings.getFirst().message()).contains("take the quotes off, as startOfDay() - P1D");
 
         // Double quotes too, in a time range.
-        assertThat(check(SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "\"day()\"", null))))
+        assertThat(check(SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "\"startOfDay()\"", null))))
                 .extracting(Finding::message)
                 .singleElement()
                 .asString()
-                .contains("take the quotes off, as day()");
+                .contains("take the quotes off, as startOfDay()");
 
         // Quoted text that doesn't read without its quotes either says why it doesn't read.
         assertThat(check(tree(term("EventTime", Condition.EQUALS, "'yesterday'"))))
@@ -219,8 +219,8 @@ class TestStroomQLChecker {
     /// Each value of a between or in term is read on its own.
     @Test
     void testBetweenAndIn() {
-        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "day() - 1d, day()")))).isEmpty();
-        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "day(), never"))))
+        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "startOfDay() - 1d, startOfDay()")))).isEmpty();
+        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "startOfDay(), never"))))
                 .extracting(Finding::message)
                 .singleElement()
                 .asString()
@@ -340,12 +340,12 @@ class TestStroomQLChecker {
     /// A between term needs two dates, the first before the second, as a search refuses it otherwise.
     @Test
     void testBetweenNeedsTwoDatesInOrder() {
-        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "day()"))))
+        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "startOfDay()"))))
                 .extracting(Finding::message)
                 .singleElement()
                 .asString()
                 .contains("needs two dates");
-        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "now(), day() - 1d"))))
+        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "now(), startOfDay() - 1d"))))
                 .extracting(Finding::message)
                 .singleElement()
                 .asString()
@@ -353,7 +353,7 @@ class TestStroomQLChecker {
         assertThat(check(tree(term("EventTime", Condition.BETWEEN, "2024-01-01T00:00:00Z, 2024-01-01T00:00:00Z"))))
                 .hasSize(1);
         // A value that doesn't read is said once, not again as out of order.
-        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "never, day()")))).hasSize(1);
+        assertThat(check(tree(term("EventTime", Condition.BETWEEN, "never, startOfDay()")))).hasSize(1);
         assertThat(check(tree(term("EventTime", Condition.BETWEEN, "${from}, ${to}")))).isEmpty();
     }
 
@@ -426,7 +426,7 @@ class TestStroomQLChecker {
     @Test
     void testTimeRange() {
         assertThat(check(SavedQueryContent.timeRange(DOC, "time range",
-                new TimeRange(null, "day() - 1w", null)))).isEmpty();
+                new TimeRange(null, "startOfDay() - 1w", null)))).isEmpty();
         final List<Finding> findings = check(SavedQueryContent.timeRange(DOC, "time range",
                 new TimeRange(null, "last week", "now()")));
         assertThat(findings).hasSize(1);
@@ -456,7 +456,7 @@ class TestStroomQLChecker {
     @Test
     void testFixChangesNothing() {
         final List<SavedQueryContent> parts = List.of(
-                SavedQueryContent.timeRange(DOC, "range", new TimeRange(null, "'day()'", null)),
+                SavedQueryContent.timeRange(DOC, "range", new TimeRange(null, "'startOfDay()'", null)),
                 SavedQueryContent.query(DOC, "query", "from Events where UserId = 'a' and UserId = 'b' "
                                                       + "or UserId = 'c' "
                                                       + "eval Hour = floorTime(EventTime, 'PT1H') select Hour"),
@@ -493,7 +493,7 @@ class TestStroomQLChecker {
         final SavedQueryContent content = tree(term("EventTime", Condition.EQUALS, "${from}"));
         assertThat(checker.fixed(content, new HashMap<>(), fixes)).isSameAs(content);
         final SavedQueryContent noFields = SavedQueryContent.tree(DOC, null, ExpressionOperator.builder()
-                .addTerm(term("EventTime", Condition.EQUALS, "'day()'"))
+                .addTerm(term("EventTime", Condition.EQUALS, "'startOfDay()'"))
                 .build(), (DocRef) null);
         assertThat(checker.fixed(noFields, new HashMap<>(), fixes)).isSameAs(noFields);
         final SavedQueryContent query = SavedQueryContent.query(DOC, null, "from Events select UserId");
@@ -505,7 +505,8 @@ class TestStroomQLChecker {
     /// a provider failed, or the fields of a tree's data source couldn't be read.
     @Test
     void testFixComplete() {
-        final SavedQueryContent quoted = SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "'day()'", null));
+        final SavedQueryContent quoted =
+                SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "'startOfDay()'", null));
         assertThat(checker(Set.of(rewriter -> rewriter.apply(quoted)), criteria -> ResultPage.empty()).fix(true)
                 .complete()).isTrue();
 
@@ -517,7 +518,7 @@ class TestStroomQLChecker {
         }), criteria -> ResultPage.empty()).fix(true).complete()).isFalse();
 
         final SavedQueryContent treeOfUnreadableSource = SavedQueryContent.tree(DOC, null,
-                ExpressionOperator.builder().addTerm(term("EventTime", Condition.EQUALS, "'day()'")).build(),
+                ExpressionOperator.builder().addTerm(term("EventTime", Condition.EQUALS, "'startOfDay()'")).build(),
                 DATA_SOURCE);
         assertThat(checker(Set.of(rewriter -> rewriter.apply(treeOfUnreadableSource)), criteria -> {
             throw new IllegalStateException("Elasticsearch can't be reached");
@@ -551,7 +552,7 @@ class TestStroomQLChecker {
     @Test
     void testFixStopped() {
         final SavedQueryContentProvider provider = rewriter ->
-                rewriter.apply(SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "'day()'", null)));
+                rewriter.apply(SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "'startOfDay()'", null)));
         final StroomQLChecker checker = checker(Set.of(provider), criteria -> ResultPage.empty());
 
         assertThatThrownBy(() -> checker.fix(true, docRef -> true, info -> {

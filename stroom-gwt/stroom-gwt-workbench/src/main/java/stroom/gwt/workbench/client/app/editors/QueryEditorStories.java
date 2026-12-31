@@ -428,7 +428,7 @@ public final class QueryEditorStories {
                     play.click(screen.findByRole("button", "Time range: All time"));
                     final Play dialog = screen.within(screen.findByRole("dialog", "Time Range"));
                     play.click(dialog.within(dialog.getByRole("group", "Present")).getByRole("button", "Today"));
-                    play.expect(dialog.getByRole("textbox", "After Time (inclusive)")).toHaveValue("day()");
+                    play.expect(dialog.getByRole("textbox", "After Time (inclusive)")).toHaveValue("startOfDay()");
                     play.click(dialog.getByRole("button", StroomDom.button("OK")));
                     play.waitFor(() -> play.expect(screen.queryByRole("dialog", "Time Range")).toBeNull());
                     play.expect(screen.getByRole("button", "Time range: Today")).toBeInTheDocument();

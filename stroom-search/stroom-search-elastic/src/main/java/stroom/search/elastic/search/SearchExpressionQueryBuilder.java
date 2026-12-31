@@ -2007,7 +2007,7 @@ public class SearchExpressionQueryBuilder {
     }
 
     // The values of a list, where a date term is not split at the commas of a function, as in
-    // `floorTime(now(), 1d), now()`.
+    // `floor(now(), 1d), now()`.
     private Stream<String> scalarValues(final ElasticIndexField indexField, final String rawValue) {
         if (FieldType.DATE.equals(indexField.getFldType()) && rawValue != null) {
             return Arrays.stream(DateExpressionParser.splitValues(rawValue))

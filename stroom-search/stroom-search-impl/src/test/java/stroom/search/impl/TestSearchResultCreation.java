@@ -836,7 +836,7 @@ class TestSearchResultCreation {
                 .addColumns(Column.builder()
                         .id("table-78LF4|7JU9H")
                         .name("EventTime")
-                        .expression("roundMinute(${EventTime})")
+                        .expression("round(${EventTime}, 1m)")
                         .format(Format.DATE_TIME)
                         .sort(new Sort(0, SortDirection.ASCENDING))
                         .group(0)

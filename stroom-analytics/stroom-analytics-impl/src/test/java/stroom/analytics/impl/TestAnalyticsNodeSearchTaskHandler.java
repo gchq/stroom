@@ -199,7 +199,8 @@ class TestAnalyticsNodeSearchTaskHandler {
                 .referenceTime(Instant.parse("2024-07-01T02:00:00Z").toEpochMilli())
                 .timeZone(UserTimeZone.builder().use(Use.ID).id("America/New_York").build())
                 .build();
-        final ExpressionOperator expression = operator(Op.AND, time(Condition.GREATER_THAN_OR_EQUAL_TO, "day()"));
+        final ExpressionOperator expression =
+                operator(Op.AND, time(Condition.GREATER_THAN_OR_EQUAL_TO, "startOfDay()"));
         assertThat(AnalyticsNodeSearchTaskHandler.createExpression(expression, settings))
                 .isEqualTo(operator(Op.AND, time(Condition.GREATER_THAN_OR_EQUAL_TO, "2024-06-30T04:00:00.000Z")));
         assertThat(AnalyticsNodeSearchTaskHandler.createExpression(expression, null)).isEqualTo(expression);
@@ -209,7 +210,7 @@ class TestAnalyticsNodeSearchTaskHandler {
                 .hasMessageContaining("'Mars/Base' is not a time zone that is known");
         // A name is not a date.
         final ExpressionOperator name = ExpressionOperator.builder()
-                .addTerm(AnalyticFields.NAME, Condition.EQUALS, "day()")
+                .addTerm(AnalyticFields.NAME, Condition.EQUALS, "startOfDay()")
                 .build();
         assertThat(AnalyticsNodeSearchTaskHandler.createExpression(name, settings)).isEqualTo(name);
     }

@@ -27,8 +27,9 @@ import java.math.BigDecimal;
         commonReturnDescription = "The value of arg1 divided by arg2.",
         commonDescription = "The value of arg1 divided by arg2. If more than two arguments are supplied then " +
                 "it will divide by each argument in turn, e.g. divide(1000, 10, 5, 2) returns 10. " +
-                "Can be expressed as '${field1}/${field2}'. A duration divided by a number is a duration and a " +
-                "duration divided by a duration is a number, e.g. '${elapsed}/1h' is a number of hours." +
+                "Can be expressed as '${field1}/${field2}'. A duration divided by a number is a duration, rounded " +
+                "to the nanosecond, and a duration divided by a duration is a number, e.g. '${elapsed}/1h' is a " +
+                "number of hours. A period is not divided, and nothing is divided by one." +
                 " Longs give a double, so 5 / 2 is 2.5: use div() for whole division. A decimal with a decimal " +
                 "or a whole number gives a decimal, to 38 digits.",
         signatures = @FunctionSignature(

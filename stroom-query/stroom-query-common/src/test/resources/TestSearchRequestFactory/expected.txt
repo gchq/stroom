@@ -577,7 +577,7 @@ select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time"
 }
 -----
 from 'Test Index'
-where EventTime <= day()-P1D-1h
+where EventTime <= startOfDay()-P1D-1h
 eval UserId = upperCase(UserId)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id"
 =====
@@ -597,7 +597,7 @@ select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time"
         "type" : "term",
         "field" : "EventTime",
         "condition" : "LESS_THAN_OR_EQUAL_TO",
-        "literal" : "day()-P1D-1h"
+        "literal" : "startOfDay()-P1D-1h"
       } ]
     }
   },
@@ -1157,7 +1157,7 @@ select UserId
 TokenException{tokenType=UNKNOWN, start=63, end=67, text=uCase, message=Unknown function 'uCase'}
 -----
 from 'Test Index'
-eval comp = max(toFloat(day()-P10D))
+eval comp = max(toFloat(startOfDay()-P10D))
 select comp
 =====
 {
@@ -1180,7 +1180,7 @@ select comp
       "fields" : [ {
         "id" : "comp-1",
         "name" : "comp",
-        "expression" : "max(toFloat(day()-P10D))",
+        "expression" : "max(toFloat(startOfDay()-P10D))",
         "width" : 200,
         "visible" : true,
         "special" : false

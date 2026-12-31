@@ -69,7 +69,7 @@ class TestFieldParamLiterals {
             // A datetime with no offset is in the time zone of the search.
             "EventTime | 2024-07-01T09:00       | datetime('2024-07-01T08:00:00Z')",
             // And one can be relative, as a date term is.
-            "EventTime | day() - P1D            | datetime('2024-07-01T23:00:00Z')",
+            "EventTime | startOfDay() - P1D            | datetime('2024-07-01T23:00:00Z')",
             "EventTime | now() - 1d             | datetime('2024-07-02T10:00:00Z')",
             "Day       | 2024-07-01             | date('2024-07-01')",
             "Elapsed   | 90m                    | 1h30m",
@@ -108,7 +108,7 @@ class TestFieldParamLiterals {
     @Test
     void parameterOfInForADatetimeKeepsAFunctionWhole() {
         assertThat(replaced(term("EventTime", Condition.IN, "(${p})"),
-                "floorTime(now(), P1D), 2024-01-01T00:00:00Z").getLiteral())
+                "floor(now(), P1D), 2024-01-01T00:00:00Z").getLiteral())
                 .isEqualTo("(datetime('2024-07-02T23:00:00Z'), datetime('2024-01-01T00:00:00Z'))");
     }
 

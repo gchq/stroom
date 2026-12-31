@@ -28,7 +28,7 @@ eval UserId = upperCase(UserId)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id"
 -----
 from 'Test Index'
-where EventTime <= day()-P1D-1h
+where EventTime <= startOfDay()-P1D-1h
 eval UserId = upperCase(UserId)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id"
 -----
@@ -83,7 +83,7 @@ eval UserId = uCase(UserId)
 select UserId
 -----
 from 'Test Index'
-eval comp = max(toFloat(day()-P10D))
+eval comp = max(toFloat(startOfDay()-P10D))
 select comp
 -----
 from 'Test Index'

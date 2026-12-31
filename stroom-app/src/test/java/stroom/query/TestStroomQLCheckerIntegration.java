@@ -58,7 +58,7 @@ class TestStroomQLCheckerIntegration extends AbstractCoreIntegrationTest {
         final DocRef queryRef = queryStore.createDocument("Logons");
         queryStore.writeDocument(queryStore.readDocument(queryRef).copy()
                 .query("from Logons select UserId")
-                .timeRange(new TimeRange("Range", "'day() - 1d'", "now()"))
+                .timeRange(new TimeRange("Range", "'startOfDay() - 1d'", "now()"))
                 .build());
         final DocRef dashboardRef = dashboardStore.createDocument("Logons");
         dashboardStore.writeDocument(dashboardStore.readDocument(dashboardRef).copy()
@@ -72,7 +72,7 @@ class TestStroomQLCheckerIntegration extends AbstractCoreIntegrationTest {
 
             assertThat(fixesOf(report, queryRef, dashboardRef)).isEmpty();
             final QueryDoc query = queryStore.readDocument(queryRef);
-            assertThat(query.getTimeRange()).isEqualTo(new TimeRange("Range", "'day() - 1d'", "now()"));
+            assertThat(query.getTimeRange()).isEqualTo(new TimeRange("Range", "'startOfDay() - 1d'", "now()"));
             assertThat(query.getQuery()).isEqualTo("from Logons select UserId");
             final DashboardDoc dashboard = dashboardStore.readDocument(dashboardRef);
             assertThat(dashboard.getDashboardConfig().getTimeRange())

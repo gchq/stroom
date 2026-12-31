@@ -30,8 +30,9 @@ import java.math.BigDecimal;
                 description = "Calculates the modulus after dividing the dividend by the divisor. If more than one " +
                         "divisor is provided then the each subsequent divisor will be used to calculate the modulus " +
                         "using the previous result as the dividend, e.g. " + Modulo.ALIAS2 + "(100, 30, 4) " +
-                        "returns 2, i.e. (100 % 30) % 4. The remainder of a duration is a duration, e.g. " +
-                        "100m % 1h is 40m.",
+                        "returns 2, i.e. (100 % 30) % 4. The remainder of a duration divided by a duration is a " +
+                        "duration, with the sign of the first, e.g. 100m % 1h is 40m. A duration with a number " +
+                        "is refused: give the number a unit, as in Elapsed % (n * 1ms).",
                 returnDescription = "The remainder (modulus) after dividing the dividend by the divisor." +
                         " The result has the sign of the number before it, so a = div(a, b) * b + a % b. " +
                         NumericFunction.TYPES_HELP,

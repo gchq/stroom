@@ -43,7 +43,7 @@ import java.util.Map;
 
 /// Writes the value of a parameter into a typed term as a literal of the type of the term's field, as a value of
 /// that type is written in a `where` of StroomQL: read by the type's one reader, and a datetime as a date term is,
-/// in the time zone of the search and with `now()` as its reference time, so `day() - P1W` can be given. A value
+/// in the time zone of the search and with `now()` as its reference time, so `startOfDay() - P1W` can be given. A value
 /// that can't be read is refused with the reason. A field whose type isn't known, as one the data source doesn't
 /// declare, is text, as a parameter that declares no type is.
 public class FieldParamLiterals implements ParamLiterals {
@@ -97,7 +97,7 @@ public class FieldParamLiterals implements ParamLiterals {
     }
 
     /// Splits the value of a parameter of `in`: a datetime's at the commas that aren't in brackets or quotes, as
-    /// a date term's are, so that `floorTime(now(), 1d)` is one value, and any other at each comma.
+    /// a date term's are, so that `floor(now(), 1d)` is one value, and any other at each comma.
     @Override
     public List<String> split(final String field, final String text) {
         return type(field) == FieldType.DATE
@@ -169,7 +169,7 @@ public class FieldParamLiterals implements ParamLiterals {
         return sb.toString();
     }
 
-    // A datetime, as a date term is read, which can be relative, as `day() - P1W`, written as an instant in UTC.
+    // A datetime, as a date term is read, which can be relative, as `startOfDay() - P1W`, written as an instant in UTC.
     private String dateTime(final String text) {
         if (text.isEmpty()) {
             return null;

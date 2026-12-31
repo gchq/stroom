@@ -121,7 +121,8 @@ public class ExpressionParser {
     }
 
     /// Reads a date term, or an end of a time range: an expression of no fields that is worked out once to a
-    /// datetime, such as `day() - P1W`, `datetime('2024-07-01T00:00:00Z')` or the text `'2024-07-01T00:00:00Z'`. A
+    /// datetime, such as `startOfDay() - P1W`, `datetime('2024-07-01T00:00:00Z')` or the text
+    /// `'2024-07-01T00:00:00Z'`. A
     /// date is its midnight in the time zone of the query, as a datetime written with no offset is in it.
     ///
     /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
@@ -180,7 +181,7 @@ public class ExpressionParser {
     }
 
     /// Works out a constant that is a part of a query that has been read, such as the value of a condition in where:
-    /// an expression of no fields or aggregates, such as `'a'`, `-5` or `day() - P1W`.
+    /// an expression of no fields or aggregates, such as `'a'`, `-5` or `startOfDay() - P1W`.
     ///
     /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
     /// @param source            The text of the query.
@@ -243,7 +244,8 @@ public class ExpressionParser {
                                                                                   + "time. Add it to one, as in "
                                                                                   + "now() - 1h");
             case final ValPeriod ignored -> throw source.refuse(tree.getStart(), "A period is not a date and time. "
-                                                                                + "Add it to one, as in day() - P1W");
+                                                                                + "Add it to one, as in "
+                                                                                + "startOfDay() - P1W");
             default -> {
                 final Val cast = Casts.toDateTime(value, new QueryZone(expressionContext),
                         new QueryZone(expressionContext));

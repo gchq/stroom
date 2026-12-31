@@ -33,7 +33,7 @@ class TestSavedQueryProblemRows {
     private static final DocRef DASHBOARD = new DocRef("Dashboard", "dash-1", "Login failures");
     private static final DocRef QUERY = new DocRef("Query", "query-1", "Hourly counts");
     private static final SavedQueryProblem FIX = new SavedQueryProblem(Kind.FIX, DASHBOARD, "component 'Query'",
-            "'day()' becomes day()");
+            "'startOfDay()' becomes startOfDay()");
     private static final SavedQueryProblem ERROR = new SavedQueryProblem(Kind.ERROR, QUERY, null,
             "'1M' is a period of months");
     private static final SavedQueryProblem WARNING = new SavedQueryProblem(Kind.WARNING, DASHBOARD,
@@ -148,7 +148,7 @@ class TestSavedQueryProblemRows {
     @Test
     void testKey() {
         final SavedQueryProblem again = new SavedQueryProblem(Kind.FIX, DASHBOARD, "component 'Query'",
-                "'day()' becomes day()");
+                "'startOfDay()' becomes startOfDay()");
 
         assertThat(SavedQueryProblemRows.key(again)).isEqualTo(SavedQueryProblemRows.key(FIX));
         assertThat(SavedQueryProblemRows.key(WARNING)).isNotEqualTo(SavedQueryProblemRows.key(FIX));

@@ -69,7 +69,7 @@ class TestRepeatedTableBuilderAnalytics extends AbstractAnalyticsTest {
                 from index_view
                 where UserId = 'user5'
                 eval count = count()
-                eval EventTime = floorYear(EventTime)
+                eval EventTime = floor(EventTime, P1Y)
                 group by EventTime, UserId
                 having count > 3
                 select EventTime, UserId, count""";

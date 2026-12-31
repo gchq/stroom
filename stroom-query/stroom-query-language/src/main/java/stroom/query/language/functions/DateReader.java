@@ -47,10 +47,6 @@ final class DateReader {
     static final String DAY_HELP = "A date is its midnight in the time zone that the function counts in. Cast "
                                    + "text first, as in toDateTime(x), and give a number of milliseconds its unit, "
                                    + "as in fromEpoch(x, 'ms').";
-    /// What the help of floor, ceiling and round says of an origin.
-    static final String ORIGIN_HELP = "An origin is a date or a datetime. A date is a local midnight in the time "
-                                      + "zone that multiples are counted in, as a fiscal year starts on 1 April "
-                                      + "wherever it is, so the origin of one is toDate('2024-04-01').";
 
     private DateReader() {
         // Static methods only.

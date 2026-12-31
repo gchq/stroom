@@ -49,7 +49,7 @@ import java.util.function.Function;
 /// screen readers, as the keys open the same dialog.
 ///
 /// A box that allows expressions ([#setExpressionsAllowed(boolean)]) takes any text as well, e.g.
-/// `now()-1d` or `day()` in a query's time range, for the server to work out: such text is never
+/// `now()-1d` or `startOfDay()` in a query's time range, for the server to work out: such text is never
 /// marked invalid, and the dialog, which only edits a plain time, opens on now and replaces it. In
 /// such a box, which is typed in first, Enter is the screen's (e.g. to run a query), and only Alt+Down
 /// or the icon opens the dialog.

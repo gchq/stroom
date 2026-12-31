@@ -17,12 +17,10 @@
 package stroom.query.language.functions;
 
 import stroom.query.language.token.TimeLiteral;
+import stroom.query.language.types.ClockReading;
 import stroom.query.language.types.TextReader;
-import stroom.util.shared.time.SimpleDuration;
 
-import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.math.RoundingMode;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,149 +28,85 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Period;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.time.zone.ZoneOffsetTransition;
-import java.time.zone.ZoneRules;
-import java.util.Locale;
-import java.util.function.Supplier;
+import java.util.function.LongFunction;
 import java.util.regex.Pattern;
 
-/// Moves times onto multiples of a duration or period.
+/// The one engine that counts the multiples of a size, to the nanosecond, as "Rounding" in
+/// `stroom-query-language/docs/types-and-comparisons.md` has it.
 ///
-/// The multiples of a date are counted on the local line of a time zone, from an origin, so a day starts at
-/// local midnight. When clocks go forward, a multiple in the time that is skipped is the moment of the change.
-/// When they go back, a multiple in the time that happens twice is a multiple both times if the duration is short
-/// enough to have one in each pass, such as 15 minutes, and otherwise only the first time, so that a day that has
-/// two midnights is still one day.
+/// A size that is a duration knows no calendar and no time zone, so its multiples are counted on the timeline, from
+/// Monday 1970-01-05T00:00Z. A size that is a period follows the calendar, so its multiples are counted on the
+/// local calendar of a time zone: days and weeks from Monday 5 January 1970, and months and years from January
+/// 1970. An origin is the value that multiples are counted from instead.
 ///
-/// The multiples of a duration are counted from zero.
+/// On the local calendar each multiple is one instant, which [ClockReading#multiple] decides: one that the clocks
+/// skip is the moment of the change, and one that happens twice is the earlier.
 final class TimeRounder {
 
-    private static final LocalDateTime EPOCH = LocalDate.EPOCH.atStartOfDay();
-    // The first Monday after the epoch, which is where the weeks of a window clause are counted from too.
-    private static final LocalDateTime FIRST_MONDAY = LocalDate.of(1970, 1, 5).atStartOfDay();
+    /// The Monday that the multiples of a duration are counted from on the timeline.
+    static final Instant MONDAY = Instant.parse("1970-01-05T00:00:00Z");
+
+    // The Monday that days and weeks of the calendar are counted from.
+    private static final LocalDate FIRST_MONDAY = LocalDate.of(1970, 1, 5);
     private static final Pattern NUMBER_PATTERN =
             Pattern.compile("[+-]?(?:\\d++(?:\\.\\d*+)?|\\.\\d++)(?:[eE][+-]?\\d{1,3})?");
-    private static final Pattern SPACED_LITERAL_PATTERN =
-            Pattern.compile("\\s*+(?:\\d++(?:\\.\\d++)?\\s*+[A-Za-z]++\\s*+)++");
-    private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s++");
-    private static final int DAYS_PER_WEEK = 7;
-    private static final long MILLIS_PER_DAY = Duration.ofDays(1).toMillis();
-    private static final int NANOS_PER_MILLI = 1_000_000;
-    private static final long NANOS_PER_SECOND = 1_000_000_000L;
+    private static final BigInteger NANOS_PER_SECOND = BigInteger.valueOf(1_000_000_000L);
+    private static final long NANOS_PER_DAY = Duration.ofDays(1).toNanos();
+    private static final BigInteger TWO = BigInteger.valueOf(2);
 
-    private final Mode mode;
-    // The duration in milliseconds, or zero if this rounds to a period.
-    private final long durationMillis;
-    // The period in months or in days. Only one of these and the duration is not zero.
-    private final long months;
-    private final long days;
-    // Null to count from the default origin.
-    private final Origin origin;
-
-    private TimeRounder(final Mode mode,
-                        final long durationMillis,
-                        final long months,
-                        final long days,
-                        final Origin origin) {
-        this.mode = mode;
-        this.durationMillis = durationMillis;
-        this.months = months;
-        this.days = days;
-        this.origin = origin;
+    private TimeRounder() {
+        // Static methods only.
     }
 
-    /// Creates a rounder that rounds to multiples of a duration.
+    /// Checks a size that is a duration, which is more than zero. There is no smallest size.
     ///
-    /// @param mode     Which multiple to round to.
-    /// @param duration The duration, which is a whole number of milliseconds.
-    /// @param origin   The time to count multiples from, or `null` for local midnight on 1 January 1970.
-    /// @return The rounder.
-    /// @throws IllegalArgumentException If the duration is not at least a millisecond, has a part of one, or is
-    ///                                  more milliseconds than 64 bits hold.
-    static TimeRounder ofDuration(final Mode mode, final Duration duration, final Origin origin) {
-        if (duration.compareTo(Duration.ofMillis(1)) < 0) {
-            throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatCompound(duration)
-                                               + " - it must be at least one millisecond");
-        } else if (duration.getNano() % NANOS_PER_MILLI != 0) {
-            throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatCompound(duration)
-                                               + " - it must be a whole number of milliseconds");
+    /// @param size The size.
+    /// @throws IllegalArgumentException If it is zero or negative. The message is fit to show the query's author.
+    static void checkSize(final Duration size) {
+        if (size.isZero() || size.isNegative()) {
+            throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatCompound(size)
+                                               + " - a size must be more than zero");
         }
-        final Long millis = DurationBytes.wholeMillis(duration);
-        if (millis == null) {
-            throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatCompound(duration)
-                                               + " - it is too long");
-        }
-        return new TimeRounder(mode, millis, 0, 0, origin);
     }
 
-    /// Creates a rounder that rounds to multiples of a period.
+    /// Checks a size that is a period, which has exactly one of its months and its days not zero, and positive.
     ///
-    /// @param mode   Which multiple to round to.
-    /// @param period The period, which can have months, with a year as 12 of them, or days, but not both.
-    /// @param origin The time to count multiples from. If it is `null` then months and years are counted from
-    ///               January 1970, whole weeks from Monday 5 January 1970 and other days from 1 January 1970.
-    /// @return The rounder.
-    /// @throws IllegalArgumentException If the period is not more than zero of one unit.
-    static TimeRounder ofPeriod(final Mode mode, final Period period, final Origin origin) {
-        final long months = period.toTotalMonths();
-        final int days = period.getDays();
+    /// @param size The size.
+    /// @throws IllegalArgumentException If it is not such a period. The message is fit to show the query's author.
+    static void checkSize(final Period size) {
+        final long months = size.toTotalMonths();
+        final int days = size.getDays();
         if (months < 0 || days < 0 || (months == 0 && days == 0)) {
-            throw new IllegalArgumentException("Can't round to " + period + " - it must be more than zero");
+            throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatPeriod(size)
+                                               + " - a size must be more than zero");
         } else if (months > 0 && days > 0) {
-            throw new IllegalArgumentException("Can't round to " + period
-                                               + " - it can't have both months and days");
-        }
-        return new TimeRounder(mode, 0, months, days, origin);
-    }
-
-    /// Removes the spaces around the numbers and units of text such as `1 d` or `1h 30m`. Text that isn't like that is
-    /// only trimmed, so that `1 5m` is not read as `15m`.
-    ///
-    /// @param text The text.
-    /// @return The text without the spaces.
-    static String removeSpaces(final String text) {
-        return SPACED_LITERAL_PATTERN.matcher(text).matches()
-                ? WHITESPACE_PATTERN.matcher(text).replaceAll("")
-                : text.trim();
-    }
-
-    /// Rounds a value with a time zone that was given to the function, so text with no offset is read in it.
-    ///
-    /// @param val  A duration, or a date or any value that can be used as one.
-    /// @param zone The time zone to count the multiples of a date in.
-    /// @return The rounded value, a null if it is blank text, or an error.
-    Val round(final Val val, final ZoneId zone) {
-        return round(val, () -> zone, zone);
-    }
-
-    /// Rounds a value.
-    ///
-    /// @param val      A duration, or a date or any value that can be used as one.
-    /// @param textZone Gets the time zone that the function counts in, which text is read in as
-    ///                 [DateReader#textZone(Supplier)] says.
-    /// @param zone     The time zone to count the multiples of a date in.
-    /// @return The rounded value, a null if it is blank text, or an error.
-    Val round(final Val val, final Supplier<ZoneId> textZone, final ZoneId zone) {
-        try {
-            return switch (val) {
-                case final ValPeriod ignored -> ValErr.create("Can't round a period");
-                case final ValDuration duration -> ValDuration.create(roundDuration(duration.toDuration()));
-                case final ValString ignored -> ValErr.create("Text is not a date or a duration. Cast it, as in "
-                                                              + "toDateTime(x) or toDuration(x)");
-                case final ValDateTime dateTime -> roundDate(dateTime.toInstant(), zone);
-                default -> roundDate(DateReader.readInstant(val, textZone), zone);
-            };
-        } catch (final RuntimeException e) {
-            return ValErr.create(e.getMessage());
+            throw new IllegalArgumentException("Can't round to " + TimeLiteral.formatPeriod(size)
+                                               + " - a size that is a period has months or days, and not both, "
+                                               + "as P1M or P1D");
         }
     }
 
-    private Val roundDate(final Instant instant, final ZoneId zone) {
-        return ValDateTime.create(round(instant.atZone(zone)).toInstant());
+    /// Checks the size and the start of buckets on the local clock.
+    ///
+    /// @param name  The name of the function, for the message.
+    /// @param size  The size, which is a positive duration that divides 24 hours.
+    /// @param start The start, which is from `0s` up to, and not including, `24h`.
+    /// @throws IllegalArgumentException If either is outside its limits. The message is fit to show the query's
+    ///                                  author.
+    static void checkClock(final String name, final Duration size, final Duration start) {
+        if (size.isZero() || size.isNegative() || size.compareTo(Duration.ofDays(1)) > 0
+            || NANOS_PER_DAY % size.toNanos() != 0) {
+            throw new IllegalArgumentException("The size of '" + name + "' is a positive duration that divides 24 "
+                                               + "hours, as 15m, 90m or 8h, which "
+                                               + TimeLiteral.formatCompound(size) + " is not. Real time is counted "
+                                               + "by floor(x, size)");
+        } else if (start.isNegative() || start.compareTo(Duration.ofDays(1)) >= 0) {
+            throw new IllegalArgumentException("The start of '" + name + "' is a duration from 0s up to, and not "
+                                               + "including, 24h, which " + TimeLiteral.formatCompound(start)
+                                               + " is not");
+        }
     }
 
     /// Tells whether text is a plain number, with no unit.
@@ -183,38 +117,46 @@ final class TimeRounder {
         return NUMBER_PATTERN.matcher(text).matches();
     }
 
-    /// Reads a number of milliseconds from text that is a plain number. Any part of a millisecond is dropped.
+    /// Moves a datetime onto a multiple of a duration, counted on the timeline.
     ///
-    /// @param text The text.
-    /// @return The milliseconds.
-    /// @throws ArithmeticException If the number is too large.
-    static long parseMillis(final String text) {
-        return new BigDecimal(text).setScale(0, RoundingMode.DOWN).longValueExact();
+    /// @param mode   Which multiple to move it to.
+    /// @param value  The datetime.
+    /// @param size   The size, which is more than zero.
+    /// @param origin The instant that multiples are counted from, or `null` for [#MONDAY].
+    /// @return The multiple.
+    /// @throws IllegalArgumentException If the size is not more than zero.
+    /// @throws ArithmeticException      If the multiple is beyond any instant.
+    static Instant onTimeline(final Mode mode, final Instant value, final Duration size, final Instant origin) {
+        checkSize(size);
+        final Instant start = origin == null
+                ? MONDAY
+                : origin;
+        final BigInteger rounded = round(mode, toNanos(Duration.between(start, value)), toNanos(size));
+        final BigInteger[] secondsAndNanos = rounded.divideAndRemainder(NANOS_PER_SECOND);
+        try {
+            return start.plusSeconds(secondsAndNanos[0].longValueExact()).plusNanos(secondsAndNanos[1].longValue());
+        } catch (final DateTimeException | ArithmeticException e) {
+            // The multiple of a huge size is beyond any instant, which is said as it is for arithmetic.
+            throw new ArithmeticException(DateArithmetic.DATETIME_OUT_OF_RANGE);
+        }
     }
 
-    private Duration roundDuration(final Duration duration) {
-        if (origin != null) {
-            throw new IllegalArgumentException("An origin can only be used to round a date");
-        }
-        final Duration multiple;
-        if (durationMillis > 0) {
-            multiple = Duration.ofMillis(durationMillis);
-        } else if (months == 0) {
-            multiple = Duration.ofDays(days);
-        } else {
-            throw new IllegalArgumentException("Can't round a duration by a period of months or years");
-        }
-        // In nanoseconds, so that a part of a millisecond counts. The remainder is never negative.
-        final BigInteger nanos = toNanos(duration);
-        final BigInteger multipleNanos = toNanos(multiple);
-        final BigInteger remainder = nanos.mod(multipleNanos);
-        final BigInteger floor = nanos.subtract(remainder);
-        final boolean nearerFloor = remainder.compareTo(multipleNanos.subtract(remainder)) < 0;
-        final BigInteger rounded = remainder.signum() == 0 || Mode.FLOOR.equals(mode)
-                                   || (Mode.ROUND.equals(mode) && nearerFloor)
-                ? floor
-                : floor.add(multipleNanos);
-        final BigInteger[] secondsAndNanos = rounded.divideAndRemainder(BigInteger.valueOf(NANOS_PER_SECOND));
+    /// Moves a duration onto a multiple of a duration.
+    ///
+    /// @param mode   Which multiple to move it to: the floor is towards minus infinity.
+    /// @param value  The duration.
+    /// @param size   The size, which is more than zero.
+    /// @param origin The duration that multiples are counted from, or `null` for zero.
+    /// @return The multiple.
+    /// @throws IllegalArgumentException If the size is not more than zero.
+    /// @throws ArithmeticException      If the multiple is out of the range of a duration.
+    static Duration ofDuration(final Mode mode, final Duration value, final Duration size, final Duration origin) {
+        checkSize(size);
+        final BigInteger start = origin == null
+                ? BigInteger.ZERO
+                : toNanos(origin);
+        final BigInteger rounded = round(mode, toNanos(value).subtract(start), toNanos(size)).add(start);
+        final BigInteger[] secondsAndNanos = rounded.divideAndRemainder(NANOS_PER_SECOND);
         if (secondsAndNanos[0].bitLength() > Long.SIZE - 1) {
             throw new ArithmeticException(ValDuration.OUT_OF_RANGE);
         }
@@ -225,252 +167,190 @@ final class TimeRounder {
         return result;
     }
 
-    private static BigInteger toNanos(final Duration duration) {
-        return BigInteger.valueOf(duration.getSeconds()).multiply(BigInteger.valueOf(NANOS_PER_SECOND))
-                .add(BigInteger.valueOf(duration.getNano()));
-    }
-
-    /// Rounds a time, counting multiples in its own time zone.
+    /// Moves a datetime onto a multiple of a period, counted on the local calendar of a time zone. Each multiple is
+    /// the origin with a whole number of the size added, clamped on its own, and is one instant.
     ///
-    /// @param time The time.
-    /// @return The rounded time.
-    ZonedDateTime round(final ZonedDateTime time) {
-        final ZoneId zone = time.getZone();
-        final Instant instant = time.toInstant();
-        final Multiples multiples = durationMillis > 0 && durationMillis < MILLIS_PER_DAY
-                ? new ShortMultiples(zone, toLocalMillis(getOrigin(zone)), durationMillis)
-                : new LongMultiples(zone, getOrigin(zone));
-        final Instant floor = multiples.floor(instant);
-        if (floor.equals(instant) || Mode.FLOOR.equals(mode)) {
-            return floor.atZone(zone);
+    /// @param mode   Which multiple to move it to. The nearest is by real time.
+    /// @param value  The datetime.
+    /// @param size   The size, which has months or days, and not both.
+    /// @param origin The reading of the local clock that multiples are counted from, or `null` for midnight on
+    ///               Monday 5 January 1970 for days, and on 1 January 1970 for months.
+    /// @param zone   The time zone of the calendar.
+    /// @return The multiple.
+    /// @throws IllegalArgumentException If the size is not one.
+    static Instant onCalendar(final Mode mode,
+                              final Instant value,
+                              final Period size,
+                              final LocalDateTime origin,
+                              final ZoneId zone) {
+        checkSize(size);
+        final long months = size.toTotalMonths();
+        final int days = size.getDays();
+        final LocalDateTime start = origin != null
+                ? origin
+                : defaultOrigin(months).atStartOfDay();
+        final LongFunction<Instant> multiples = months > 0
+                ? units -> ClockReading.multiple(start.plusMonths(Math.multiplyExact(units, months)), zone)
+                : units -> ClockReading.multiple(start.plusDays(Math.multiplyExact(units, (long) days)), zone);
+        final LocalDateTime local = LocalDateTime.ofInstant(value, zone);
+        long units = months > 0
+                ? Math.floorDiv(ChronoUnit.MONTHS.between(start, local), months)
+                : Math.floorDiv(ChronoUnit.DAYS.between(start, local), (long) days);
+        // The count can be a unit out before the origin, where a month is too short for the day of the origin, and
+        // where the clocks change.
+        while (multiples.apply(units).isAfter(value)) {
+            units--;
         }
-        final ZonedDateTime ceiling = multiples.next(instant).atZone(zone);
-        return Mode.CEILING.equals(mode)
-                ? ceiling
-                : nearest(time, floor.atZone(zone), ceiling);
-    }
-
-    /// Gets the nearer of the times either side of a time, by the exact time between them. The later is used if
-    /// they are as near as each other.
-    ///
-    /// @param time    The time.
-    /// @param floor   The time at or before it.
-    /// @param ceiling The time after it.
-    /// @return The nearer time.
-    static ZonedDateTime nearest(final ZonedDateTime time,
-                                 final ZonedDateTime floor,
-                                 final ZonedDateTime ceiling) {
-        return Duration.between(floor, time).compareTo(Duration.between(time, ceiling)) < 0
+        // Two multiples are one instant where the clocks skip all of the time between them.
+        while (!multiples.apply(units + 1).isAfter(value)) {
+            units++;
+        }
+        final Instant floor = multiples.apply(units);
+        if (mode == Mode.FLOOR || floor.equals(value)) {
+            return floor;
+        }
+        final Instant ceiling = multiples.apply(units + 1);
+        if (mode == Mode.CEILING) {
+            return ceiling;
+        }
+        // The nearer by real time, and up at a tie.
+        return Duration.between(floor, value).compareTo(Duration.between(value, ceiling)) < 0
                 ? floor
                 : ceiling;
     }
 
-    private LocalDateTime getOrigin(final ZoneId zone) {
-        if (origin != null) {
-            return origin.toLocal(zone);
+    /// Moves a date onto a multiple of a period, counted on its own days, with no time zone.
+    ///
+    /// @param mode   Which multiple to move it to. The nearest is by days.
+    /// @param value  The date.
+    /// @param size   The size, which has months or days, and not both.
+    /// @param origin The date that multiples are counted from, or `null` for Monday 5 January 1970 for days, and
+    ///               1 January 1970 for months.
+    /// @return The multiple.
+    /// @throws IllegalArgumentException If the size is not one.
+    static LocalDate onCalendar(final Mode mode, final LocalDate value, final Period size, final LocalDate origin) {
+        checkSize(size);
+        final long months = size.toTotalMonths();
+        final int days = size.getDays();
+        final LocalDate start = origin != null
+                ? origin
+                : defaultOrigin(months);
+        final LongFunction<LocalDate> multiples = months > 0
+                ? units -> start.plusMonths(Math.multiplyExact(units, months))
+                : units -> start.plusDays(Math.multiplyExact(units, (long) days));
+        long units = months > 0
+                ? Math.floorDiv(ChronoUnit.MONTHS.between(start, value), months)
+                : Math.floorDiv(ChronoUnit.DAYS.between(start, value), (long) days);
+        while (multiples.apply(units).isAfter(value)) {
+            units--;
         }
-        return days > 0 && days % DAYS_PER_WEEK == 0
-                ? FIRST_MONDAY
-                : EPOCH;
+        while (!multiples.apply(units + 1).isAfter(value)) {
+            units++;
+        }
+        final LocalDate floor = multiples.apply(units);
+        if (mode == Mode.FLOOR || floor.equals(value)) {
+            return floor;
+        }
+        final LocalDate ceiling = multiples.apply(units + 1);
+        if (mode == Mode.CEILING) {
+            return ceiling;
+        }
+        return ChronoUnit.DAYS.between(floor, value) < ChronoUnit.DAYS.between(value, ceiling)
+                ? floor
+                : ceiling;
     }
 
-    // Local times are measured as if the zone were UTC, so that multiples of an hour fall on the local hour.
-    private static long toLocalMillis(final LocalDateTime local) {
-        return local.toInstant(ZoneOffset.UTC).toEpochMilli();
+    /// Moves a datetime onto a boundary that is counted by readings of the local clock: the start and every reading
+    /// that is a whole number of the size from it, the same on every day. Each boundary is one instant.
+    ///
+    /// @param mode  [Mode#FLOOR] for the last boundary at or before the datetime, or [Mode#CEILING] for the first
+    ///              at or after it.
+    /// @param name  The name of the function, for a message.
+    /// @param value The datetime.
+    /// @param size  The size, which is a positive duration that divides 24 hours.
+    /// @param start The first boundary of a day, from `0s` up to, and not including, `24h`.
+    /// @param zone  The time zone of the clock.
+    /// @return The boundary.
+    /// @throws IllegalArgumentException If the size or the start is outside its limits.
+    static Instant onClock(final Mode mode,
+                           final String name,
+                           final Instant value,
+                           final Duration size,
+                           final Duration start,
+                           final ZoneId zone) {
+        checkClock(name, size, start);
+        final long sizeNanos = size.toNanos();
+        final long startNanos = start.toNanos();
+        final LocalDateTime local = LocalDateTime.ofInstant(value, zone);
+        // In the second pass of readings that happen twice, every boundary among them was in the first pass, so the
+        // last boundary at or before the value is the last of those, and the first at or after it is the first
+        // after the readings that repeat.
+        final ZoneOffsetTransition previous = zone.getRules().previousTransition(value.plusNanos(1));
+        final boolean secondPass = previous != null
+                                   && previous.isOverlap()
+                                   && local.isBefore(previous.getDateTimeBefore());
+        final LocalDateTime floorFrom = secondPass
+                ? previous.getDateTimeBefore().minusNanos(1)
+                : local;
+        final Instant floor = ClockReading.multiple(clockFloor(floorFrom, sizeNanos, startNanos), zone);
+        // A boundary that the clocks skip is the moment of the change, so a value can be on a boundary when its
+        // own reading is not one.
+        if (mode == Mode.FLOOR || floor.equals(value)) {
+            return floor;
+        }
+        final LocalDateTime from = secondPass
+                ? previous.getDateTimeBefore()
+                : local;
+        final LocalDateTime localFloor = clockFloor(from, sizeNanos, startNanos);
+        return ClockReading.multiple(localFloor.equals(from)
+                ? localFloor
+                : localFloor.plusNanos(sizeNanos), zone);
+    }
+
+    // The last boundary of the local clock at or before a reading of it.
+    private static LocalDateTime clockFloor(final LocalDateTime local, final long sizeNanos, final long startNanos) {
+        final long sinceStart = local.toLocalTime().toNanoOfDay() - startNanos;
+        // Before the start of its day, a reading is past a boundary of the day before, as the size divides a day.
+        return local.minusNanos(Math.floorMod(sinceStart, sizeNanos));
+    }
+
+    private static LocalDate defaultOrigin(final long months) {
+        return months > 0
+                ? LocalDate.EPOCH
+                : FIRST_MONDAY;
+    }
+
+    // The multiple of a size that a count of nanoseconds is moved to. A tie goes up, towards plus infinity.
+    private static BigInteger round(final Mode mode, final BigInteger nanos, final BigInteger size) {
+        // The remainder is never negative.
+        final BigInteger remainder = nanos.mod(size);
+        final BigInteger floor = nanos.subtract(remainder);
+        if (remainder.signum() == 0 || mode == Mode.FLOOR) {
+            return floor;
+        } else if (mode == Mode.CEILING) {
+            return floor.add(size);
+        }
+        return remainder.multiply(TWO).compareTo(size) < 0
+                ? floor
+                : floor.add(size);
+    }
+
+    private static BigInteger toNanos(final Duration duration) {
+        return BigInteger.valueOf(duration.getSeconds()).multiply(NANOS_PER_SECOND)
+                .add(BigInteger.valueOf(duration.getNano()));
     }
 
 
     // --------------------------------------------------------------------------------
 
 
-    /// Which multiple a time is rounded to.
+    /// Which multiple a value is moved to.
     enum Mode {
-        /// The multiple at or before the time.
+        /// The multiple at or before the value.
         FLOOR,
-        /// The multiple at or after the time.
+        /// The multiple at or after the value.
         CEILING,
         /// The nearest multiple, or the later if two are as near as each other.
         ROUND
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    /// The local time that multiples are counted from.
-    interface Origin {
-
-        /// Gets the origin in a time zone.
-        ///
-        /// @param zone The time zone.
-        /// @return The local time.
-        LocalDateTime toLocal(ZoneId zone);
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private interface Multiples {
-
-        // The last multiple at or before a time.
-        Instant floor(Instant time);
-
-        // The first multiple after a time.
-        Instant next(Instant time);
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    // Multiples of a period, or of a duration of at least a day. These are longer than any change of the clocks.
-    private final class LongMultiples implements Multiples {
-
-        private final ZoneId zone;
-        private final LocalDateTime start;
-
-        LongMultiples(final ZoneId zone, final LocalDateTime start) {
-            this.zone = zone;
-            this.start = start;
-        }
-
-        @Override
-        public Instant floor(final Instant time) {
-            return toInstant(floorUnits(time));
-        }
-
-        @Override
-        public Instant next(final Instant time) {
-            long units = floorUnits(time) + 1;
-            // Two multiples are at the same time if a change of the clocks skips all of the time between them.
-            while (!toInstant(units).isAfter(time)) {
-                units++;
-            }
-            return toInstant(units);
-        }
-
-        // The number of whole units from the origin to the last multiple that isn't after a time.
-        private long floorUnits(final Instant time) {
-            final LocalDateTime local = time.atZone(zone).toLocalDateTime();
-            long units;
-            if (months > 0) {
-                units = Math.floorDiv(ChronoUnit.MONTHS.between(start, local), months);
-            } else if (days > 0) {
-                units = Math.floorDiv(ChronoUnit.DAYS.between(start, local), days);
-            } else {
-                units = Math.floorDiv(ChronoUnit.MILLIS.between(start, local), durationMillis);
-            }
-            // This can be a unit out for a time before the origin, as whole units are counted towards the origin,
-            // when a month is too short for the day of the month that the origin is on, or if the clocks change.
-            while (toInstant(units).isAfter(time)) {
-                units--;
-            }
-            while (!toInstant(units + 1).isAfter(time)) {
-                units++;
-            }
-            return units;
-        }
-
-        // Counted from the origin so that months which start on the 31st go back to it after a shorter month.
-        private Instant toInstant(final long units) {
-            final LocalDateTime local;
-            if (months > 0) {
-                local = start.plusMonths(Math.multiplyExact(units, months));
-            } else if (days > 0) {
-                local = start.plusDays(Math.multiplyExact(units, days));
-            } else {
-                local = start.plus(Math.multiplyExact(units, durationMillis), ChronoUnit.MILLIS);
-            }
-            final ZoneOffsetTransition transition = zone.getRules().getTransition(local);
-            return transition != null && transition.isGap()
-                    ? transition.getInstant()
-                    // The first of the two times if it happens twice.
-                    : local.atZone(zone).toInstant();
-        }
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    // Multiples of a duration of less than a day, worked out between one change of the clocks and the next.
-    private static final class ShortMultiples implements Multiples {
-
-        private final ZoneId zone;
-        private final ZoneRules rules;
-        private final long originMillis;
-        private final long durationMillis;
-
-        ShortMultiples(final ZoneId zone, final long originMillis, final long durationMillis) {
-            this.zone = zone;
-            this.rules = zone.getRules();
-            this.originMillis = originMillis;
-            this.durationMillis = durationMillis;
-        }
-
-        // Every multiple is a whole millisecond, so a time is in the same place among them as its millisecond is.
-        @Override
-        public Instant floor(final Instant time) {
-            return floorOfMillis(time.truncatedTo(ChronoUnit.MILLIS));
-        }
-
-        private Instant floorOfMillis(final Instant time) {
-            final Instant floor = time.minusMillis(remainder(time));
-            // The last change of the clocks at or before the time.
-            final ZoneOffsetTransition transition = rules.previousTransition(time.plusNanos(1));
-            if (transition == null || (!floor.isBefore(transition.getInstant()) && !isRepeat(floor, transition))) {
-                return floor;
-            }
-            if (hasMultipleInGap(transition)) {
-                return transition.getInstant();
-            }
-            return floor(transition.getInstant().minusMillis(1));
-        }
-
-        @Override
-        public Instant next(final Instant time) {
-            return nextOfMillis(time.truncatedTo(ChronoUnit.MILLIS));
-        }
-
-        private Instant nextOfMillis(final Instant time) {
-            Instant next = time.plusMillis(durationMillis - remainder(time));
-            final ZoneOffsetTransition previous = rules.previousTransition(time.plusNanos(1));
-            if (previous != null && isRepeat(next, previous)) {
-                next = next.plusMillis(durationMillis);
-            }
-            final ZoneOffsetTransition transition = rules.nextTransition(time);
-            if (transition == null || next.isBefore(transition.getInstant())) {
-                return next;
-            }
-            return floor(transition.getInstant()).equals(transition.getInstant())
-                    ? transition.getInstant()
-                    : next(transition.getInstant());
-        }
-
-        // How far a time is past the local multiple before it.
-        private long remainder(final Instant time) {
-            // Java's % would give a negative remainder for a time before the origin, which moves it the wrong way.
-            return Math.floorMod(toLocalMillis(time.atZone(zone).toLocalDateTime()) - originMillis, durationMillis);
-        }
-
-        // Whether a time is in the second pass of time that happens twice, and the duration is too long to have a
-        // multiple in each pass.
-        private boolean isRepeat(final Instant time, final ZoneOffsetTransition transition) {
-            return transition.isOverlap()
-                   && durationMillis > transition.getDuration().abs().toMillis()
-                   && time.atOffset(transition.getOffsetAfter())
-                           .toLocalDateTime()
-                           .isBefore(transition.getDateTimeBefore());
-        }
-
-        private boolean hasMultipleInGap(final ZoneOffsetTransition transition) {
-            if (!transition.isGap()) {
-                return false;
-            }
-            final long before = toLocalMillis(transition.getDateTimeBefore());
-            final long after = toLocalMillis(transition.getDateTimeAfter());
-            return before + Math.floorMod(originMillis - before, durationMillis) < after;
-        }
     }
 }

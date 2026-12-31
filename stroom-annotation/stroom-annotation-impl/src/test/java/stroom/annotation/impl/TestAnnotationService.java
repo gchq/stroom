@@ -88,8 +88,8 @@ class TestAnnotationService {
         Mockito.when(mockSecurityContext.isAdmin()).thenReturn(true);
         Mockito.when(mockSecurityContext.getUserRef()).thenReturn(UserRef.builder().uuid("uuid").build());
         final ExpressionCriteria criteria = new ExpressionCriteria(ExpressionOperator.builder()
-                .addTerm(AnnotationFields.CREATED_ON, Condition.GREATER_THAN, "day()")
-                .addTerm(AnnotationDecorationFields.ANNOTATION_UPDATED_ON, Condition.LESS_THAN, "day()")
+                .addTerm(AnnotationFields.CREATED_ON, Condition.GREATER_THAN, "startOfDay()")
+                .addTerm(AnnotationDecorationFields.ANNOTATION_UPDATED_ON, Condition.LESS_THAN, "startOfDay()")
                 .build());
         final DateTimeSettings dateTimeSettings = DateTimeSettings.builder()
                 .referenceTime(Instant.parse("2024-07-01T09:00:00Z").toEpochMilli())

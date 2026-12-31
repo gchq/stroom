@@ -41,22 +41,23 @@ class TestArgTypes {
             + "toDateTime(x)",
             "if('true', 1, 2)|if() takes a boolean as its 1st argument, but is given a string. Cast it, as in "
             + "toBoolean(x)",
-            "ago('1h')|ago() takes a duration or a period, but is given a string. Cast it, as in toDuration(x)",
+            "floorClock(now(), '1h')|floorClock() takes a duration as its 2nd argument, but is given a string. Cast "
+            + "it, as in toDuration(x)",
             "substring('abc', '1', 2)|substring() takes a long as its 2nd argument, but is given a string. Cast it, "
             + "as in toLong(x)",
             "'5' * 2|'*' takes a number, a duration or a period as its 1st argument, but is given a string",
             // A number is made a datetime or a duration with its unit.
             "getYear(5)|getYear() takes a date or a datetime, but is given a long. Make a number a datetime with its "
             + "unit, as in fromEpoch(x, 'ms')",
-            "ago(5)|ago() takes a duration or a period, but is given a long. Make a number a duration with its unit, "
-            + "as in x * 1ms",
+            "floorClock(now(), 5)|floorClock() takes a duration as its 2nd argument, but is given a long. Make a "
+            + "number a duration with its unit, as in x * 1ms",
             // A whole number is a long, so a fraction isn't one.
             "substring('abc', 1.5, 2)|substring() takes a long as its 2nd argument, but is given a double",
             // What any of the signatures that have as many arguments take.
-            "floor(1.5, 'x')|floor() takes a long, a duration or a period as its 2nd argument, but is given a string",
-            // Text where a whole number or a duration is taken is far more often a duration.
-            "floor(x, 'PT15M')|floor() takes a long, a duration or a period as its 2nd argument, but is given a "
-            + "string. Cast it, as in toDuration(x)",
+            "stDev(1, 'x')|stDev() takes a number, a duration or a period as its 2nd argument, but is given a string",
+            // Text is never a size to round by, and what reads it is named.
+            "floor(x, '15m')|The second argument of 'floor' is text, which is not a number of decimal places, a "
+            + "duration or a period. Read it, as in floor(x, parseDuration(param('by')))",
             // Each of the booleans of and() and or() is checked, however many there are.
             "and(true(), true(), 'x')|and() takes a boolean as its 3rd argument, but is given a string",
             "or(true(), false(), true(), 'x')|or() takes a boolean as its 4th argument, but is given a string",
@@ -67,10 +68,8 @@ class TestArgTypes {
             "variance(1, datetime('2024-07-01T00:00:00Z'))|variance() takes a number, a duration or a period as its "
                 + "2nd "
             + "argument, but is given a datetime",
-            "floor(datetime('2024-07-01T00:00:00Z'), 1d, 5m)|floor() takes a date, a datetime or a string as its 3rd "
-            + "argument, "
-                + "but is given "
-            + "a duration",
+            "floor(datetime('2024-07-01T00:00:00Z'), 1d, 5m)|The origin of 'floor' is a datetime here, and not a "
+            + "duration",
             // Text is joined only to text.
             "'a' + 1|'+' joins text only to text. Use concat(), which joins values of any type, or cast the text, as "
             + "in toLong(x)"})

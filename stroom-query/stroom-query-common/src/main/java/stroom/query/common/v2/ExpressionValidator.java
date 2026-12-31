@@ -196,7 +196,7 @@ public class ExpressionValidator {
                                                     term.getField() +
                                                     "'");
         }
-        // Not split at the commas of a function, as in `floorTime(now(), 1d), now()`.
+        // Not split at the commas of a function, as in `floor(now(), 1d), now()`.
         final String[] parts = DateExpressionParser.splitValues(value);
         if (parts.length < min || parts.length > max) {
             throw new ExpressionValidationException("" +

@@ -37,7 +37,7 @@
       "fields" : [ {
         "id" : "table-BKJT6|GEJY0",
         "name" : "EventTime",
-        "expression" : "floorMinute(${EventTime})",
+        "expression" : "floor(${EventTime}, 1m)",
         "sort" : {
           "order" : 0,
           "direction" : "ASCENDING"

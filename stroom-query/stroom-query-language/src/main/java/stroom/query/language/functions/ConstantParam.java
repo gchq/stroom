@@ -16,14 +16,6 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.language.functions.TimeRounder.Origin;
-
-import java.time.DateTimeException;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZonedDateTime;
-import java.time.temporal.TemporalAccessor;
 import java.util.Arrays;
 
 /// Reads parameters that must be constant.
@@ -74,33 +66,6 @@ final class ConstantParam {
                     : "no value was supplied for it";
         }
         return "it must be a literal or a query parameter, not something computed per row";
-    }
-
-    /// Gets an optional origin parameter.
-    ///
-    /// @param param The parameter, or `null`.
-    /// @return The origin, or `null` if there is none. A date is midnight in whichever time zone it is used in.
-    /// @throws IllegalArgumentException If the origin is not a constant date or datetime.
-    static Origin getOrigin(final Param param) {
-        if (param == null || param instanceof ValNull || param instanceof Null) {
-            return null;
-        }
-        final Val val = getValue(param);
-        if (val == null) {
-            throw new IllegalArgumentException("Invalid origin: " + param + " - " + whyNotConstant(param));
-        }
-        if (val instanceof final ValDateTime dateTime) {
-            final Instant instant = dateTime.toInstant();
-            return zone -> instant.atZone(zone).toLocalDateTime();
-        } else if (val instanceof final ValDate date) {
-            // A date is a local midnight, as a fiscal year starts on 1 April wherever it is.
-            final LocalDateTime local = date.getDate().atStartOfDay();
-            return zone -> local;
-        }
-        throw new IllegalArgumentException("Invalid origin: " + val + " - it must be a date or a datetime"
-                                           + (val instanceof ValString
-                ? ". Cast text, as in toDateTime(x)"
-                : ""));
     }
 
     /// Tells whether a parameter is computed per row, as it uses a field or an aggregate. A query parameter is not,

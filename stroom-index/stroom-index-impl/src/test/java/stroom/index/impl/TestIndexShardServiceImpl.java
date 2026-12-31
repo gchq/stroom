@@ -50,7 +50,7 @@ class TestIndexShardServiceImpl {
     @Test
     void searchUsesTheTimeZoneOfTheQuery() {
         final ExpressionCriteria criteria = new ExpressionCriteria(ExpressionOperator.builder()
-                .addTerm(IndexShardFields.FIELD_LAST_COMMIT.getFldName(), Condition.GREATER_THAN, "day()")
+                .addTerm(IndexShardFields.FIELD_LAST_COMMIT.getFldName(), Condition.GREATER_THAN, "startOfDay()")
                 .build());
         final DateTimeSettings dateTimeSettings = DateTimeSettings.builder()
                 .referenceTime(Instant.parse("2024-07-01T09:00:00Z").toEpochMilli())

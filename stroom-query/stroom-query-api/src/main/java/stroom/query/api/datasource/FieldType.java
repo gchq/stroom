@@ -80,13 +80,13 @@ public enum FieldType implements HasDisplayValue, HasPrimitiveValue {
             "Datetime field type\n" +
             "\n" +
             "Accepts a text-based date, in ISO8601 date/time format: yyyy-MM-ddTHH:mm:ss[.SSS][Z].\n" +
-            "Relative values are supported, including: now(), year(), month(), day().\n" +
+            "Relative values are supported, including: now(), startOfYear(), startOfMonth(), startOfDay().\n" +
             "Dates with no offset, and relative values, are in the time zone of the query if it has one, or UTC.\n" +
             "A duration is whole numbers with the units w, d, h, m (minutes), s, ms, us and ns, where a day is 24 " +
             "hours. A step of the calendar is a period: P1D, P1W, P1M or P1Y.\n" +
             "\n" +
             "Examples (omit quotes):\n" +
-            " * Midnight a month ago: 'day() - P1M'\n" +
+            " * Midnight a month ago: 'startOfDay() - P1M'\n" +
             " * Current time plus 2 days: 'now() + 2d'\n" +
             " * Current time minus 1 hour: 'now() - 1h'\n" +
             " * Current time plus 2 weeks, minus 1 day 10 hours: 'now() + 2w - 1d10h'",

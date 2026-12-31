@@ -68,7 +68,7 @@ public class AnalyticSettings extends Component {
         status.addValueChangeHandler(event -> onChange.run());
         includeRuleDocumentation.addValueChangeHandler(event -> onChange.run());
         timeZone.leaveLocalOut("Time Zone",
-                "Time zone that this rule runs in. Its query's dates, day() and periods are read in it, "
+                "Time zone that this rule runs in. Its query's dates, startOfDay() and periods are read in it, "
                 + "its schedule is read in it, and the dates in its detections' values are written in it "
                 + "(the time of a detection stays UTC). "
                 + "With none set the rule runs in UTC. It never runs in the time zone of a user's "

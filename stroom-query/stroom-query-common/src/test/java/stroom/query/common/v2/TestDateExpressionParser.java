@@ -76,10 +76,10 @@ class TestDateExpressionParser {
             "now() - 1M|'1M' is refused, as M is the month of a period, which is written P1M",
             "soon|A date is worked out once, so can't name a field, as 'soon' does",
             "1719820800000|A long is not a datetime. Use fromEpoch(x, 'ms')",
-            "day() + 5000|Can't add",
+            "startOfDay() + 5000|Can't add",
             "'tomorrow'|tomorrow",
-            "P1W|A period is not a date and time. Add it to one, as in day() - P1W",
-            "max(day()) + P1D|can't have an aggregate"})
+            "P1W|A period is not a date and time. Add it to one, as in startOfDay() - P1W",
+            "max(startOfDay()) + P1D|can't have an aggregate"})
     void theErrorSaysWhatIsWrong(final String text, final String message) {
         assertThatThrownBy(() -> DateExpressionParser.parse(text, nowEpochMilli))
                 .isInstanceOf(DateTimeException.class)
@@ -149,90 +149,90 @@ class TestDateExpressionParser {
 
     @Test
     void testSecond() {
-        assertThat(DateExpressionParser.parse("second()", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:33.000Z"));
     }
 
     @Test
     void testMinute() {
-        assertThat(DateExpressionParser.parse("minute()", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("floor(now(), 1m)", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:00.000Z"));
     }
 
     @Test
     void testHour() {
-        assertThat(DateExpressionParser.parse("hour()", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("startOfHour()", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:00:00.000Z"));
     }
 
     @Test
     void testDay() {
-        assertThat(DateExpressionParser.parse("day()", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("startOfDay()", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T00:00:00.000Z"));
     }
 
     @Test
     void testWeek() {
-        assertThat(DateExpressionParser.parse("week()", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("startOfWeek()", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-02T00:00:00.000Z"));
     }
 
     @Test
     void testMonth() {
-        assertThat(DateExpressionParser.parse("month()", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("startOfMonth()", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-01T00:00:00.000Z"));
     }
 
     @Test
     void testYear() {
-        assertThat(DateExpressionParser.parse("year()", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("startOfYear()", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-01-01T00:00:00.000Z"));
     }
 
     @Test
     void testSecondPlus() {
-        assertThat(DateExpressionParser.parse("second()+P4D", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)+P4D", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-07T01:22:33.000Z"));
     }
 
     @Test
     void testHourMinus() {
-        assertThat(DateExpressionParser.parse("hour()+5h-1h", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("startOfHour()+5h-1h", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T05:00:00.000Z"));
     }
 
     @Test
     void testWeekPlus() {
-        assertThat(DateExpressionParser.parse("week()+P1W", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("startOfWeek()+P1W", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-09T00:00:00.000Z"));
     }
 
     @Test
     void testMilliseconds() {
-        assertThat(DateExpressionParser.parse("second()+5ms", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)+5ms", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:33.005Z"));
-        assertThat(DateExpressionParser.parse("second()-5ms", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)-5ms", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:32.995Z"));
-        assertThat(DateExpressionParser.parse("second()+1m5ms", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)+1m5ms", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:23:33.005Z"));
-        assertThat(DateExpressionParser.parse("second()+1000000ns", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)+1000000ns", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:33.001Z"));
     }
 
     @Test
     void testUnitsAreCaseSensitive() {
-        assertThat(DateExpressionParser.parse("second()+1m", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)+1m", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:23:33.000Z"));
-        assertThat(DateExpressionParser.parse("second()+P1M", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)+P1M", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2015-03-03T01:22:33.000Z"));
     }
 
     @Test
     void testFinerThanMillisecond() {
         final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(nowEpochMilli).build();
-        assertThat(DateExpressionParser.parse(tokens("second()+1500us"), dateTimeSettings).orElseThrow())
+        assertThat(DateExpressionParser.parse(tokens("floor(now(), 1s)+1500us"), dateTimeSettings).orElseThrow())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:33.001500Z"));
-        assertThat(DateExpressionParser.parse(tokens("second()-1ns"), dateTimeSettings).orElseThrow())
+        assertThat(DateExpressionParser.parse(tokens("floor(now(), 1s)-1ns"), dateTimeSettings).orElseThrow())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:32.999999999Z"));
         // A time of milliseconds is cut to the millisecond that it is in.
         assertThat(DateExpressionParser.getMs("EventTime", "datetime('2024-07-01T00:00:00Z')-1ns"))
@@ -242,9 +242,9 @@ class TestDateExpressionParser {
     @Test
     void testTokens() {
         final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(nowEpochMilli).build();
-        assertThat(DateExpressionParser.parse(tokens("second()+5ms"), dateTimeSettings).orElseThrow())
+        assertThat(DateExpressionParser.parse(tokens("floor(now(), 1s)+5ms"), dateTimeSettings).orElseThrow())
                 .isEqualTo(ZonedDateTime.parse("2015-02-03T01:22:33.005Z"));
-        assertThat(DateExpressionParser.parse(tokens("second()+P1M"), dateTimeSettings).orElseThrow())
+        assertThat(DateExpressionParser.parse(tokens("floor(now(), 1s)+P1M"), dateTimeSettings).orElseThrow())
                 .isEqualTo(ZonedDateTime.parse("2015-03-03T01:22:33.000Z"));
     }
 
@@ -256,7 +256,7 @@ class TestDateExpressionParser {
         assertBadDurationToken("P9223372036854775807W", "");
         // The longest duration can be read, but takes the time out of range.
         final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(nowEpochMilli).build();
-        assertThatThrownBy(() -> DateExpressionParser.parse(tokens("second()+9223372036854775807s"),
+        assertThatThrownBy(() -> DateExpressionParser.parse(tokens("floor(now(), 1s)+9223372036854775807s"),
                 dateTimeSettings))
                 .isInstanceOf(TokenException.class);
     }
@@ -264,9 +264,9 @@ class TestDateExpressionParser {
     // A number with the unit d or w is a duration, of 24 hours a day, and a period is written apart.
     @Test
     void testDaysAndWeeksAreDurations() {
-        assertThat(DateExpressionParser.parse("second()-1d2h3ms", nowEpochMilli).orElseThrow())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)-1d2h3ms", nowEpochMilli).orElseThrow())
                 .isEqualTo(ZonedDateTime.parse("2015-02-01T23:22:32.997Z"));
-        assertThat(DateExpressionParser.parse("second()+1w", nowEpochMilli).orElseThrow())
+        assertThat(DateExpressionParser.parse("floor(now(), 1s)+1w", nowEpochMilli).orElseThrow())
                 .isEqualTo(ZonedDateTime.parse("2015-02-10T01:22:33.000Z"));
         // The clocks go forward on 31 March 2024 in London, so a duration of a day and a period of one differ.
         final DateTimeSettings london = DateTimeSettings.builder()
@@ -275,20 +275,20 @@ class TestDateExpressionParser {
                 .build();
         assertInstant("datetime('2024-03-30T12:00:00Z') + 1d", london, "2024-03-31T12:00:00Z");
         assertInstant("datetime('2024-03-30T12:00:00Z') + P1D", london, "2024-03-31T11:00:00Z");
-        assertReason("second()-P1DT2H", "'P1DT2H'");
+        assertReason("floor(now(), 1s)-P1DT2H", "'P1DT2H'");
     }
 
     // The old literals of months and years are refused, with what to write.
     @Test
     void testOldPeriodLiteralsAreRefused() {
-        assertReason("second()+1M", "'1M' is refused, as M is the month of a period, which is written P1M");
-        assertReason("second()+1y", "'1y' is refused");
-        assertReason("second()+3mon", "'3mon' is refused");
+        assertReason("floor(now(), 1s)+1M", "'1M' is refused, as M is the month of a period, which is written P1M");
+        assertReason("floor(now(), 1s)+1y", "'1y' is refused");
+        assertReason("floor(now(), 1s)+3mon", "'3mon' is refused");
     }
 
     private void assertBadDurationToken(final String duration, final String message) {
         final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(nowEpochMilli).build();
-        assertThatThrownBy(() -> DateExpressionParser.parse(tokens("second()+" + duration), dateTimeSettings))
+        assertThatThrownBy(() -> DateExpressionParser.parse(tokens("floor(now(), 1s)+" + duration), dateTimeSettings))
                 .isInstanceOfSatisfying(TokenException.class, e ->
                         assertThat(e.getToken().getText()).isEqualTo(duration))
                 .hasMessageContaining(message);
@@ -315,12 +315,12 @@ class TestDateExpressionParser {
                 .timeZone(UserTimeZone.builder().use(Use.ID).id("Europe/London").build())
                 .build();
         assertInstant("now()", london, "2024-06-30T23:30:00Z");
-        assertInstant("day()", london, "2024-06-30T23:00:00Z");
-        assertInstant("week()", london, "2024-06-30T23:00:00Z");
-        assertInstant("month()", london, "2024-06-30T23:00:00Z");
-        assertInstant("year()", london, "2024-01-01T00:00:00Z");
+        assertInstant("startOfDay()", london, "2024-06-30T23:00:00Z");
+        assertInstant("startOfWeek()", london, "2024-06-30T23:00:00Z");
+        assertInstant("startOfMonth()", london, "2024-06-30T23:00:00Z");
+        assertInstant("startOfYear()", london, "2024-01-01T00:00:00Z");
         // The clocks go back on 27 October.
-        assertInstant("day()+P5M", london, "2024-12-01T00:00:00Z");
+        assertInstant("startOfDay()+P5M", london, "2024-12-01T00:00:00Z");
         // A period follows the calendar in the time zone of the query, so a datetime with an offset is 00:30 on
         // 1 July in London, and 5 months later is 00:30 on 1 December, which is in GMT.
         assertInstant("datetime('2024-06-30T23:30:00.000Z')+P5M", london, "2024-12-01T00:30:00Z");
@@ -330,14 +330,14 @@ class TestDateExpressionParser {
     // zone of the query. Text is first read as a datetime, by the one reader of them.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "floorTime(now(), 1h)|2024-06-30T23:00:00Z",
-            "day() - P1W + 2h|2024-06-24T01:00:00Z",
+            "floor(now(), 1h)|2024-06-30T23:00:00Z",
+            "startOfDay() - P1W + 2h|2024-06-24T01:00:00Z",
             "date('2024-07-01')|2024-06-30T23:00:00Z",
             "date(2024, 7, 1)|2024-06-30T23:00:00Z",
             "datetime('2024-07-01T09:30')|2024-07-01T08:30:00Z",
             "date('2024-07-01') + P1D|2024-07-01T23:00:00Z",
             "fromEpoch(1719820800000, 'ms')|2024-07-01T08:00:00Z",
-            "if(true, day(), now())|2024-06-30T23:00:00Z",
+            "if(true, startOfDay(), now())|2024-06-30T23:00:00Z",
             "(now())|2024-06-30T23:30:00Z"})
     void testExpressions(final String expression, final String expected) {
         final DateTimeSettings london = DateTimeSettings.builder()
@@ -382,7 +382,7 @@ class TestDateExpressionParser {
                 .referenceTime(Instant.parse("2024-06-30T23:45:00Z").toEpochMilli())
                 .timeZone(UserTimeZone.builder().use(Use.ID).id("Asia/Kolkata").build())
                 .build();
-        assertInstant("hour()", kolkata, "2024-06-30T23:30:00Z");
+        assertInstant("startOfHour()", kolkata, "2024-06-30T23:30:00Z");
     }
 
     @Test
@@ -390,7 +390,7 @@ class TestDateExpressionParser {
         final DateTimeSettings noZone = DateTimeSettings.builder()
                 .referenceTime(Instant.parse("2024-06-30T23:30:00Z").toEpochMilli())
                 .build();
-        assertInstant("day()", noZone, "2024-06-30T00:00:00Z");
+        assertInstant("startOfDay()", noZone, "2024-06-30T00:00:00Z");
     }
 
     @Test
@@ -407,7 +407,7 @@ class TestDateExpressionParser {
     @Test
     void testCompound() {
         final DateTimeSettings noZone = DateTimeSettings.builder().referenceTime(nowEpochMilli).build();
-        assertInstant("second() - P1D - 2h3ms", noZone, "2015-02-01T23:22:32.997Z");
+        assertInstant("floor(now(), 1s) - P1D - 2h3ms", noZone, "2015-02-01T23:22:32.997Z");
     }
 
     @Test
@@ -479,9 +479,9 @@ class TestDateExpressionParser {
     // The values of between and in are split at commas, but not at those of a function.
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
-            "day()|day()",
-            "day() - P1W, day()|day() - P1W;day()",
-            "floorTime(now(), P1D), now()|floorTime(now(), P1D);now()",
+            "startOfDay()|startOfDay()",
+            "startOfDay() - P1W, startOfDay()|startOfDay() - P1W;startOfDay()",
+            "floor(now(), P1D), now()|floor(now(), P1D);now()",
             "' a, b ', now()|' a, b ';now()",
             "date(2024, 7, 1)|date(2024, 7, 1)",
             // As String.split gives them, with no empty ones at the end.
@@ -532,12 +532,13 @@ class TestDateExpressionParser {
 
     @Test
     public void testMissingTime() {
-        testError("+P1W", "A period is not a date and time. Add it to one, as in day() - P1W");
+        testError("+P1W", "A period is not a date and time. Add it to one, as in startOfDay() - P1W");
     }
 
     @Test
     public void testTwoTimes1() {
-        testError("now()+now()", "Can't add a date to a date");
+        testError("now()+now()", "Can't add a datetime to a datetime. The time between two of them is one less the "
+                                 + "other, as in End - Start");
     }
 
     @Test
@@ -553,7 +554,7 @@ class TestDateExpressionParser {
 
     @Test
     public void testMissingSign2() {
-        testError("P1W", "A period is not a date and time. Add it to one, as in day() - P1W");
+        testError("P1W", "A period is not a date and time. Add it to one, as in startOfDay() - P1W");
     }
 
     private void testError(final String expression, final String expectedMessage) {

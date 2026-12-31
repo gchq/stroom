@@ -38,7 +38,7 @@ class TestTypedTerms {
             "Count      | GREATER_THAN             | 5                 | Count > 5",
             "Count      | GREATER_THAN_OR_EQUAL_TO | 5                 | Count >= 5",
             "Count      | BETWEEN                  | (1, 5)            | Count between 1 and 5",
-            "Time       | BETWEEN                  | (day() - 1w, now()) | Time between day() - 1w and now()",
+            "Time       | BETWEEN                  | (now() - 1w, now()) | Time between now() - 1w and now()",
             "Feed       | IN                       | ('a, b', 'c')     | Feed in ('a, b', 'c')",
             "Event Time | GREATER_THAN             | 2024-01-01        | ${Event Time} > 2024-01-01",
             "group      | EQUALS                   | 1                 | ${group} = 1",

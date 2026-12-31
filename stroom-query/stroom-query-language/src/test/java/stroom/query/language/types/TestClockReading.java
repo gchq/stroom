@@ -97,4 +97,46 @@ class TestClockReading {
         assertThatThrownBy(() -> ClockReading.of(null, ZoneOffset.UTC)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> ClockReading.of(LocalDateTime.MIN, null)).isInstanceOf(NullPointerException.class);
     }
+
+    // A multiple of rounding is one instant: the moment of the change where the clocks skip it, and the earlier
+    // where it happens twice.
+    @ParameterizedTest
+    @CsvSource({
+            "Europe/London,2024-07-01T09:30,2024-07-01T08:30:00Z",
+            // 01:00 to 02:00 is skipped, and the clocks change at 01:00Z.
+            "Europe/London,2024-03-31T01:00,2024-03-31T01:00:00Z",
+            "Europe/London,2024-03-31T01:30,2024-03-31T01:00:00Z",
+            "Europe/London,2024-03-31T01:59:59.999999999,2024-03-31T01:00:00Z",
+            "Europe/London,2024-03-31T02:00,2024-03-31T01:00:00Z",
+            // 01:00 to 02:00 happens twice.
+            "Europe/London,2024-10-27T01:30,2024-10-27T00:30:00Z",
+            // Midnight is skipped in Beirut, and the whole of 30 December 2011 in Samoa.
+            "Asia/Beirut,2024-03-31T00:00,2024-03-30T22:00:00Z",
+            "Pacific/Apia,2011-12-30T00:00,2011-12-30T10:00:00Z",
+            "Pacific/Apia,2011-12-30T14:00,2011-12-30T10:00:00Z",
+            // Midnight happens twice in Havana.
+            "America/Havana,2024-11-03T00:00,2024-11-03T04:00:00Z",
+            "Australia/Lord_Howe,2024-10-06T02:15,2024-10-05T15:30:00Z",
+            "+05:30,2024-03-31T01:30,2024-03-30T20:00:00Z"})
+    void multipleIsOneInstant(final String zone, final LocalDateTime local, final Instant instant) {
+        assertThat(ClockReading.multiple(local, ZoneId.of(zone))).isEqualTo(instant);
+    }
+
+    // The reading that a calendar step has moved a datetime to moves forward by the gap where the clocks skip it,
+    // and keeps the offset that the datetime had where it happens twice, if that is one of the two.
+    @ParameterizedTest
+    @CsvSource({
+            "Europe/London,2024-07-01T09:30,+01:00,2024-07-01T08:30:00Z",
+            "Europe/London,2024-07-01T09:30,+00:00,2024-07-01T08:30:00Z",
+            "Europe/London,2024-03-31T01:30,+00:00,2024-03-31T01:30:00Z",
+            "Europe/London,2024-10-27T01:30,+01:00,2024-10-27T00:30:00Z",
+            "Europe/London,2024-10-27T01:30,+00:00,2024-10-27T01:30:00Z",
+            // An offset that is neither of the two gives the earlier.
+            "Europe/London,2024-10-27T01:30,+05:30,2024-10-27T00:30:00Z"})
+    void steppedReadingKeepsItsOffset(final String zone,
+                                      final LocalDateTime local,
+                                      final ZoneOffset offset,
+                                      final Instant instant) {
+        assertThat(ClockReading.stepped(local, ZoneId.of(zone), offset)).isEqualTo(instant);
+    }
 }

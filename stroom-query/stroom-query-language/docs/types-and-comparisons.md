@@ -1694,7 +1694,8 @@ are counted differently, though both are a day.
 #### Origins and clock changes
 
 - **An origin** is the value that multiples are counted from instead: `floor(Time, P1W, date('2024-01-07'))` starts
-  weeks on a Sunday, and `floor(Day, P1Y, date('2024-04-01'))` gives financial years from 1 April.
+  weeks on a Sunday, and `floor(Day, P1Y, date('2024-04-01'))` gives financial years from 1 April. An origin is
+  a constant, so a third argument that is worked out for each row is read as a time zone.
 - **The type of an origin follows what is rounded.** A duration that is rounded by a duration takes a duration. A
   datetime that is rounded by a period takes a date or a datetime. A date that is rounded by a period takes a date: a
   datetime is refused, with the hint `date(Origin[, zone])`, so a date that is rounded by a period never uses a zone.

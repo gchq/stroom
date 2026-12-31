@@ -87,7 +87,7 @@ class TestWhatStroomWritesStroomReads {
     private static final String TRIPLE_QUOTE = "\"\"\"";
     private static final String STROOM_QL_FENCE = FENCE + "stroomql";
 
-    // An example of the help of a type, as ` * Midnight a month ago: 'day() - P1M'`.
+    // An example of the help of a type, as ` * Midnight a month ago: 'startOfDay() - P1M'`.
     private static final Pattern TOOLTIP_EXAMPLE = Pattern.compile("(?m)^ \\* [^:]+: '([^']+)'$");
 
     // The clauses that a query has once.
@@ -101,7 +101,7 @@ class TestWhatStroomWritesStroomReads {
             "from param('FactStore')\nselect \n  Key, \n  EffectiveTime, \n"
             + "  toEpoch(EffectiveTime, 'ms') as \"Effective Time Ms\"",
             "from param('EventStore')\n"
-            + "eval bucket = floorTime(EffectiveTime, param('bucketWidth'))\n"
+            + "eval bucket = floor(EffectiveTime, parseDuration(param('bucketWidth')))\n"
             + "group by bucket\n"
             + "sort by bucket\n"
             + "select bucket, count()",
@@ -109,18 +109,23 @@ class TestWhatStroomWritesStroomReads {
             + "eval allRows = 1\n"
             + "group by allRows\n"
             + "select allRows, min(EffectiveTime), max(EffectiveTime)");
-    // What the floor map gives its queries: the width of a bucket is ISO 8601 text, as FloorMapHistogramBuckets
-    // makes it.
+    // What the floor map gives its queries: the width of a bucket is the text of a duration in StroomQL's short
+    // form, as FloorMapHistogramBuckets makes it.
     private static final List<Param> FLOOR_MAP_PARAMS = List.of(
             new Param("FactStore", "Facts"),
             new Param("EventStore", "Events"),
-            new Param("bucketWidth", "PT1H"));
+            new Param("bucketWidth", "1h"));
+    // Every width of a bucket that the floor map can send, which TestFloorMapQueryBuilder pins as the whole of
+    // what its ladder makes, with the length of each in milliseconds.
+    private static final Map<String, Long> FLOOR_MAP_BUCKET_WIDTHS = Map.of(
+            "5m", 300_000L,
+            "10m", 600_000L,
+            "1h", 3_600_000L,
+            "1d", 86_400_000L,
+            "30d", 2_592_000_000L);
     // The queries that Stroom writes that don't compile yet: a piece of the text of each, the stage of the plan
-    // that rewrites it, and a part of the message that it is refused with until then. The histogram of the floor
-    // map gives floorTime() the width of a bucket as text, which was refused before the stage that this guard was
-    // written in.
-    private static final List<NotDue> NOT_DUE = List.of(
-            new NotDue("floorTime(EffectiveTime, param('bucketWidth'))", 15, "Cast it, as in toDuration(x)"));
+    // that rewrites it, and a part of the message that it is refused with until then.
+    private static final List<NotDue> NOT_DUE = List.of();
 
     private static final ExpressionContext CONTEXT = ExpressionContext.builder()
             .dateTimeSettings(DateTimeSettings.builder()
@@ -179,7 +184,7 @@ class TestWhatStroomWritesStroomReads {
             "DATE     | 2024-07-01T09:30:00Z",
             "DATE     | 2024-07-01T09:30:00.250+01:00",
             "DATE     | now() - P1D",
-            "DATE     | day() - 1h",
+            "DATE     | startOfDay() - 1h",
             "DAY      | 2024-02-29",
             "DURATION | 1h30m",
             "DURATION | 1d",
@@ -274,6 +279,37 @@ class TestWhatStroomWritesStroomReads {
                                                    && e.getMessage().contains(entry.refusal())));
             }
         }
+    }
+
+    // Each width of a bucket that the floor map can send is read by parseDuration() as the length that the client
+    // lays its bars out by, and its histogram query compiles with it.
+    @Test
+    void everyBucketWidthOfTheFloorMapIsRead() throws ParseException {
+        final String histogram = FLOOR_MAP_QUERIES.stream()
+                .filter(query -> query.contains("param('bucketWidth')"))
+                .findFirst()
+                .orElseThrow();
+        for (final Map.Entry<String, Long> entry : FLOOR_MAP_BUCKET_WIDTHS.entrySet()) {
+            final String width = entry.getKey();
+            final Val read = evaluate("parseDuration('" + width + "')");
+            assertThat(read).as(width).isEqualTo(ValDuration.create(entry.getValue()));
+
+            final List<Param> params = List.of(
+                    new Param("FactStore", "Facts"),
+                    new Param("EventStore", "Events"),
+                    new Param("bucketWidth", width));
+            assertThatCode(() -> compile(histogram, params)).as(width).doesNotThrowAnyException();
+        }
+    }
+
+    // The server counts the buckets of the floor map from Monday 1970-01-05T00:00Z, as the client lays out its
+    // bars, so a bucket of 30 days that the server gives is one that the client has a bar for.
+    @Test
+    void bucketsOfTheFloorMapAreCountedFromTheFirstMondayOf1970() throws ParseException {
+        assertThat(evaluate("floor(datetime('1970-01-20T00:00:00Z'), parseDuration('30d'))").toString())
+                .isEqualTo("1970-01-05T00:00:00.000Z");
+        assertThat(evaluate("floor(datetime('2026-01-01T10:44:30Z'), parseDuration('30d'))").toString())
+                .isEqualTo("2025-12-12T00:00:00.000Z");
     }
 
     // A query that is of a stage that is built is no longer waited for.

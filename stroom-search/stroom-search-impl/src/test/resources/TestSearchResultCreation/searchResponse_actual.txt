@@ -156,7 +156,7 @@
     "fields" : [ {
       "id" : "table-78LF4|7JU9H",
       "name" : "EventTime",
-      "expression" : "roundMinute(${EventTime})",
+      "expression" : "round(${EventTime}, 1m)",
       "sort" : {
         "order" : 0,
         "direction" : "ASCENDING"

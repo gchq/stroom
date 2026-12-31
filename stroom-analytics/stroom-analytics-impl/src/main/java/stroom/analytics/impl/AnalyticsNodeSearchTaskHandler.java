@@ -204,7 +204,8 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
     }
 
     /// Makes the expression that the results of rules are matched with: without terms of annotations, which the
-    /// results don't have, and with date terms such as `day()` resolved with the settings of the query. Not private
+    /// results don't have, and with date terms such as `startOfDay()` resolved with the settings of the query. Not
+    /// private
     /// so that it can be tested.
     ///
     /// @param expression       The expression of the query, or null.

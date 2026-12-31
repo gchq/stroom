@@ -187,7 +187,7 @@ class TestIsWeekend extends AbstractFunctionTest<IsWeekend> {
 
         assertThat(parser.parse(DateFunctionTestUtil.LONDON, fieldIndex, "isWeekend(last(${field}))")
                 .requiresChildData())
-                .isEqualTo(parser.parse(DateFunctionTestUtil.LONDON, fieldIndex, "floorDay(last(${field}))")
+                .isEqualTo(parser.parse(DateFunctionTestUtil.LONDON, fieldIndex, "floor(last(${field}), P1D)")
                         .requiresChildData())
                 .isTrue();
         assertThat(parser.parse(DateFunctionTestUtil.LONDON, fieldIndex, "isWeekend(${field})").requiresChildData())

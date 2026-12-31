@@ -23,6 +23,7 @@ import stroom.query.language.functions.ref.StoredValues;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
 
 import java.text.ParseException;
+import java.time.Instant;
 import java.util.Map;
 
 /// Evaluates expressions in queries with and without a time zone.
@@ -40,6 +41,16 @@ final class DateFunctionTestUtil {
             .build();
     // With no date time settings at all.
     static final ExpressionContext NO_SETTINGS = ExpressionContext.builder().build();
+
+    // The context of a query in a time zone, which started at a time.
+    static ExpressionContext at(final String zone, final String now) {
+        return ExpressionContext.builder()
+                .dateTimeSettings(DateTimeSettings.builder()
+                        .timeZone(UserTimeZone.fromId(zone))
+                        .referenceTime(Instant.parse(now).toEpochMilli())
+                        .build())
+                .build();
+    }
 
     private DateFunctionTestUtil() {
         // Static methods only.

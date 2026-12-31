@@ -75,7 +75,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
                 from index_view
                 where UserId = 'user5'
                 eval count = count()
-                eval EventTime = floorYear(EventTime)
+                eval EventTime = floor(EventTime, P1Y)
                 group by EventTime, UserId
                 having count > 3
                 select EventTime, UserId, count""";
@@ -88,7 +88,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
                 from index_view
                 where UserId = 'user5'
                 eval count = count()
-                eval EventTime = floorYear(EventTime)
+                eval EventTime = floor(EventTime, P1Y)
                 eval my_num = min(3)
                 group by EventTime, UserId
                 having count > 3 and my_num = 3
@@ -197,7 +197,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
                 from index_view
                 where UserId = 'user5'
                 eval count = count()
-                eval EventTime = floorYear(EventTime)
+                eval EventTime = floor(EventTime, P1Y)
                 group by EventTime, UserId
                 having count > 3
                 select EventTime, UserId, count""";

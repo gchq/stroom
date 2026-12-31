@@ -401,8 +401,8 @@ class TestTypedFieldKeys {
     // A day's values are split as date terms are, keeping the parts of an expression together.
     @Test
     void dayValuesAreSplitAsDateTerms() {
-        assertThat(TypedFieldKeys.termValues(FieldType.DAY, Condition.BETWEEN, "day() - 1d, day()"))
-                .containsExactly("day() - 1d", "day()");
+        assertThat(TypedFieldKeys.termValues(FieldType.DAY, Condition.BETWEEN, "startOfDay() - 1d, startOfDay()"))
+                .containsExactly("startOfDay() - 1d", "startOfDay()");
         assertThat(TypedFieldKeys.termValues(FieldType.DAY, Condition.IN, "2026-01-01, 2026-01-02"))
                 .containsExactly("2026-01-01", "2026-01-02");
     }
@@ -433,9 +433,9 @@ class TestTypedFieldKeys {
             throw new DateTimeException("Bad expression");
         });
 
-        assertThatThrownBy(() -> TypedFieldKeys.termKeys(days, Condition.EQUALS, List.of("day() +")))
+        assertThatThrownBy(() -> TypedFieldKeys.termKeys(days, Condition.EQUALS, List.of("startOfDay() +")))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("'day() +' can't be read as a day: Bad expression");
+                .hasMessageContaining("'startOfDay() +' can't be read as a day: Bad expression");
     }
 
     private static List<KeyRange<Integer>> dayRanges(final TypedFieldKeys.KeyType<Long> days,

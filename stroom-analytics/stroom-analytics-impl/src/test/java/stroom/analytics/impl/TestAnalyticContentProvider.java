@@ -48,7 +48,7 @@ class TestAnalyticContentProvider {
                 .uuid("r1")
                 .languageVersion(QueryLanguageVersion.STROOM_QL_VERSION_0_1)
                 .query("from a select b")
-                .timeRange(new TimeRange("t", "day()", null))
+                .timeRange(new TimeRange("t", "startOfDay()", null))
                 .build());
         Mockito.when(ruleStore.readDocument(sigmaRule)).thenReturn(AnalyticRuleDoc.builder()
                 .uuid("r2")
@@ -70,7 +70,7 @@ class TestAnalyticContentProvider {
                 .containsExactly(stroomQlRule, stroomQlRule, report, report);
         assertThat(contents).extracting(SavedQueryContent::kind)
                 .containsExactly(Kind.QUERY, Kind.TIME_RANGE, Kind.QUERY, Kind.TIME_RANGE);
-        assertThat(contents.get(1).timeRange().getFrom()).isEqualTo("day()");
+        assertThat(contents.get(1).timeRange().getFrom()).isEqualTo("startOfDay()");
         assertThat(contents.get(2).text()).isEqualTo("from c select d");
         Mockito.verify(ruleStore, Mockito.never()).writeDocument(Mockito.any());
         Mockito.verify(reportStore, Mockito.never()).writeDocument(Mockito.any());

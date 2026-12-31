@@ -29,108 +29,72 @@ import java.math.RoundingMode;
         commonReturnDescription = "The rounded value.",
         signatures = {
                 @FunctionSignature(
-                        description = "Rounds the supplied value down to the next whole number. e.g. floor(1.8) " +
+                        description = "Rounds the supplied number down to the next whole number. e.g. floor(1.8) " +
                                 "returns 1.",
                         args = @FunctionArg(
                                 name = "value",
-                                argType = {ValNumber.class, ValDuration.class, ValDate.class, ValDateTime.class},
-                                description = "The number to round down to the next whole number.")),
+                                argType = ValNumber.class,
+                                description = "The number to round.")),
                 @FunctionSignature(
-                        description = "Rounds the supplied value down to the next digit keeping the specified " +
-                                "number of decimal places. e.g. floor(1.22385, 3) returns 1.223",
+                        description = "Rounds the supplied number down, keeping the specified number of " +
+                                "decimal places, e.g. floor(1.22385, 3) returns 1.223, or, with a size, moves a " +
+                                "date, a datetime or a " +
+                                "duration onto a multiple of the size: the multiple at or before it, towards the " +
+                                "past for a datetime and towards minus infinity for a duration. " +
+                                AbstractRoundingFunction.TIME_HELP,
                         args = {
                                 @FunctionArg(
                                         name = "value",
                                         argType = {ValNumber.class, ValDuration.class, ValDate.class,
                                                 ValDateTime.class},
-                                        description = "The number to round down."),
+                                        description = "The number to round, or " +
+                                                "the date, the datetime or the duration to move onto a multiple."),
                                 @FunctionArg(
-                                        name = "decimalPlaces",
-                                        argType = ValLong.class,
-                                        description = "The maximum number of decimal places to round to.")}
-                ),
+                                        name = "decimalPlacesOrSize",
+                                        argType = {ValLong.class, ValDuration.class, ValPeriod.class},
+                                        description = "For a number, the most decimal places to keep, which is a " +
+                                                "constant. For a time, " + AbstractRoundingFunction.SIZE_HELP)}),
                 @FunctionSignature(
-                        description = "Rounds the supplied date or duration down to a multiple of a duration or " +
-                                "period. " +
-                                "Multiples of a date are counted in the time zone of the query. Weeks start on a " +
-                                "Monday, as does any whole number of weeks, such as 7d.",
+                        description = "Moves a date, a datetime or a duration onto a multiple of a size that is " +
+                                "counted from an origin, or a datetime onto a multiple of a period on the " +
+                                "calendar of a time zone. The third argument is a time zone if it is text, and " +
+                                "an origin if it is a date, a datetime or a duration.",
                         args = {
                                 @FunctionArg(
                                         name = "value",
-                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
-                                                ValDateTime.class},
-                                        description = "The date or duration to round. " + DateReader.DAY_HELP),
+                                        argType = {ValDuration.class, ValDate.class, ValDateTime.class},
+                                        description = AbstractRoundingFunction.VALUE_HELP),
                                 @FunctionArg(
-                                        name = "by",
+                                        name = "size",
                                         argType = {ValDuration.class, ValPeriod.class},
-                                        description = "The duration or period to round to a multiple of, e.g. " +
-                                                "15m, P1D or P3M.")}),
+                                        description = AbstractRoundingFunction.SIZE_HELP),
+                                @FunctionArg(
+                                        name = "originOrTimezone",
+                                        argType = {ValDate.class, ValDateTime.class, ValDuration.class,
+                                                ValString.class},
+                                        description = "An origin: " + AbstractRoundingFunction.ORIGIN_HELP +
+                                                " Or a time zone: " + AbstractRoundingFunction.ZONE_HELP)}),
                 @FunctionSignature(
-                        description = "Rounds the supplied date down to a multiple of a duration or period, " +
-                                "counted from the " +
-                                "origin in the time zone of the query. " + DateReader.ORIGIN_HELP,
+                        description = "Moves a datetime onto a multiple of a period that is counted from an " +
+                                "origin on the calendar of a time zone, as in " +
+                                "floor(Time, P1W, date('2024-01-07'), 'Europe/Paris').",
                         args = {
                                 @FunctionArg(
                                         name = "value",
-                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
-                                                ValDateTime.class},
-                                        description = "The date to round. " + DateReader.DAY_HELP),
+                                        argType = ValDateTime.class,
+                                        description = AbstractRoundingFunction.VALUE_HELP),
                                 @FunctionArg(
-                                        name = "by",
-                                        argType = {ValDuration.class, ValPeriod.class},
-                                        description = "The duration or period to round to a multiple of, e.g. " +
-                                                "15m, P1D or P3M."),
+                                        name = "size",
+                                        argType = ValPeriod.class,
+                                        description = AbstractRoundingFunction.SIZE_HELP),
                                 @FunctionArg(
                                         name = "origin",
                                         argType = {ValDate.class, ValDateTime.class},
-                                        description = "The date to count multiples from, or null() for the " +
-                                                "default.")}),
-                @FunctionSignature(
-                        description = "Rounds the supplied datetime down to a multiple of a period, counted in the " +
-                                "supplied time zone. The third argument is the time zone as it is text, and an " +
-                                "origin is a date or a datetime.",
-                        args = {
-                                @FunctionArg(
-                                        name = "value",
-                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
-                                                ValDateTime.class},
-                                        description = "The datetime to round."),
-                                @FunctionArg(
-                                        name = "by",
-                                        argType = {ValDuration.class, ValPeriod.class},
-                                        description = "The period to round to a multiple of, e.g. P1D or P3M."),
+                                        description = AbstractRoundingFunction.ORIGIN_HELP),
                                 @FunctionArg(
                                         name = "timezone",
                                         argType = ValString.class,
-                                        description = "The time zone to count multiples in: 'UTC', an offset such " +
-                                                "as '+01:00', or a place such as 'Europe/London'. A time zone " +
-                                                "is only taken by a datetime that is rounded by a period.")}),
-                @FunctionSignature(
-                        description = "Rounds the supplied date down to a multiple of a duration or period, " +
-                                "counted from the " +
-                                "origin in the supplied time zone.",
-                        args = {
-                                @FunctionArg(
-                                        name = "value",
-                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
-                                                ValDateTime.class},
-                                        description = "The date to round. " + DateReader.DAY_HELP),
-                                @FunctionArg(
-                                        name = "by",
-                                        argType = {ValDuration.class, ValPeriod.class},
-                                        description = "The duration or period to round to a multiple of, e.g. " +
-                                                "15m, P1D or P3M."),
-                                @FunctionArg(
-                                        name = "origin",
-                                        argType = {ValDate.class, ValDateTime.class},
-                                        description = "The date to count multiples from, or null() for the default. " +
-                                                DateReader.ORIGIN_HELP),
-                                @FunctionArg(
-                                        name = "timezone",
-                                        argType = ValString.class,
-                                        description = "The time zone to count multiples in: 'UTC', an offset such " +
-                                                "as '+01:00', or a place such as 'Europe/London'. A time zone " +
-                                                "is only taken by a datetime that is rounded by a period.")})})
+                                        description = AbstractRoundingFunction.ZONE_HELP)})})
 class Floor extends AbstractRoundingFunction {
 
     static final String NAME = "floor";

@@ -37,14 +37,14 @@ class TestStroomQLCommand {
     @Test
     void testDescribe() {
         final Report report = new Report(
-                List.of(new Fix(DOC, "time range", "from 'day()'", "from day()")),
+                List.of(new Fix(DOC, "time range", "from 'startOfDay()'", "from startOfDay()")),
                 List.of(new Finding(DOC, null, Severity.ERROR, "It doesn't read"),
                         new Finding(null, "ViewContentProvider", Severity.WARNING, "Broken store")),
                 false);
 
         assertThat(StroomQLCommand.describe(report, true)).containsExactly(
                 "Fixes made: 1",
-                "  Dashboard 'Logons' (d1), time range: from 'day()'  ->  from day()",
+                "  Dashboard 'Logons' (d1), time range: from 'startOfDay()'  ->  from startOfDay()",
                 "Found after the fixes: 2",
                 "  ERROR Dashboard 'Logons' (d1): It doesn't read",
                 "  WARNING ViewContentProvider: Broken store");

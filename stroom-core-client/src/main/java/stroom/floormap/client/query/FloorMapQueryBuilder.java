@@ -99,11 +99,12 @@ public final class FloorMapQueryBuilder {
     /// the shape: one row per bucket, so the answer is bounded by the range rather than by how many
     /// events the store holds.
     ///
-    /// The bucket width arrives as [#PARAM_BUCKET_WIDTH]; `floorTime` parses its second
-    /// argument at evaluation, so a parameter works there exactly as a literal would.
+    /// The bucket width arrives as [#PARAM_BUCKET_WIDTH]. A parameter is text, so `parseDuration`
+    /// reads it, and `floor` counts its multiples on the timeline, from Monday 1970-01-05T00:00Z,
+    /// as [stroom.floormap.client.playback.FloorMapHistogramBuckets] does.
     public static String defaultHistogramQuery() {
         return "from param('EventStore')\n"
-               + "eval bucket = floorTime(EffectiveTime, param('" + PARAM_BUCKET_WIDTH + "'))\n"
+               + "eval bucket = floor(EffectiveTime, parseDuration(param('" + PARAM_BUCKET_WIDTH + "')))\n"
                + "group by bucket\n"
                + "sort by bucket\n"
                + "select bucket, count()";

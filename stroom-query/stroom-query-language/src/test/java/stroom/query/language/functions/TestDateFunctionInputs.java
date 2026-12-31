@@ -147,16 +147,14 @@ class TestDateFunctionInputs {
                             "toEpoch({}, 's')"))
             .map(Argument::new)
             .toList();
-    // These gave a null for text that is not a date, but now don't read text, as the others don't.
-    private static final List<Argument> OLDER_DATE_ARGUMENTS = Stream.concat(
-                    Stream.of("isWeekend", "floorDay", "floorHour", "floorMinute", "floorSecond", "floorWeek",
-                                    "floorMonth", "floorYear", "ceilingDay", "ceilingHour", "ceilingMinute",
-                                    "ceilingSecond", "ceilingWeek", "ceilingMonth", "ceilingYear", "roundDay",
-                                    "roundHour", "roundMinute", "roundSecond", "roundWeek", "roundMonth", "roundYear")
-                            .map(name -> name + "({})"),
-                    Stream.of("floorTime({}, 1h)",
-                            "ceilingTime({}, P1M)",
-                            "roundTime({}, 1d)"))
+    // These don't read text, as the others don't.
+    private static final List<Argument> OLDER_DATE_ARGUMENTS = Stream.of(
+                    "isWeekend({})",
+                    "floorClock({}, 1h)",
+                    "ceilingClock({}, 8h, 6h)",
+                    "addPeriod({}, P1M)",
+                    "startOfDay({}, 'Europe/London')",
+                    "startOfMonth({}, 'Europe/London')")
             .map(Argument::new)
             .toList();
     // This reads text, which must be in the pattern if there is one, and not numbers.
@@ -170,7 +168,6 @@ class TestDateFunctionInputs {
                     .map(Argument::new)
                     .toList();
     private static final List<Argument> OTHER_ARGUMENTS = Stream.of(
-                    "ago({})",
                     "parsePeriod({})",
                     "formatPeriod({})",
                     "date({}, 7, 1)",
@@ -197,7 +194,11 @@ class TestDateFunctionInputs {
                     "dateDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
                     "periodBetween(" + DATE + ", " + LATER_DATE + ", {})",
                     "dateTimeDiff('day', " + DATE + ", " + LATER_DATE + ", {})",
-                    "floor(" + DATE + ", P1D, null(), {})",
+                    "floor(" + DATE + ", P1D, date('2024-01-01'), {})",
+                    "startOfDay(" + DATE + ", {})",
+                    "startOfWeek(" + DATE + ", {})",
+                    "floorClock(" + DATE + ", 1h, 0s, {})",
+                    "addPeriod(" + DATE + ", P1D, {})",
                     "floor(" + DATE + ", P1D, {})",
                     "formatDate(" + DATE + ", 'HH', {})",
                     "parseDate('2024-07-03 09', 'yyyy-MM-dd HH', {})")
@@ -210,14 +211,8 @@ class TestDateFunctionInputs {
             .toList();
     // These can't be a field.
     private static final List<Argument> CONSTANT_ARGUMENTS = Stream.of(
-                    "floor(" + DATE + ", {})",
-                    "floor(100m, {})",
-                    "floorTime(" + DATE + ", {})",
-                    "ceilingTime(" + DATE + ", {})",
-                    "roundTime(" + DATE + ", {})",
                     "floor(" + DATE + ", 1d, {})",
-                    "floor(" + DATE + ", P1M, {}, 'America/New_York')",
-                    "ceilingTime(" + DATE + ", 1h, {})")
+                    "floor(" + DATE + ", P1M, {}, 'America/New_York')")
             .map(Argument::new)
             .toList();
     // These give an error in every row for a mistake in a constant, as they always have.
@@ -402,8 +397,11 @@ class TestDateFunctionInputs {
     @ParameterizedTest
     @MethodSource("zoneArguments")
     void aNullZoneGivesNull(final Argument argument) {
-        // In the third place of rounding a null that is written is no origin, as it has been, until stage 15.
-        if (!argument.template().equals("floor(" + DATE + ", P1D, {})")) {
+        // In the third place of rounding a null that is written is not known to be a time zone and not an origin,
+        // so is refused.
+        if (argument.template().equals("floor(" + DATE + ", P1D, {})")) {
+            assertThat(argument.evalSource(LONDON, WRITTEN_NULL).getSummary()).isEqualTo(ERROR);
+        } else {
             assertThat(argument.evalSource(LONDON, WRITTEN_NULL).getSummary()).isEqualTo(NO_VALUE);
         }
         assertThat(argument.evalField(LONDON, WRITTEN_NULL).getSummary()).isEqualTo(NO_VALUE);

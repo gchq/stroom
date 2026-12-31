@@ -103,7 +103,7 @@
       "queryId" : "query-MRGPM",
       "fields" : [ {
         "name" : "EventTime",
-        "expression" : "roundMinute(${EventTime})",
+        "expression" : "round(${EventTime}, 1m)",
         "format" : {
           "type" : "DATE_TIME"
         },

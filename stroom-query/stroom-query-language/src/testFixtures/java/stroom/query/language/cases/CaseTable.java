@@ -50,7 +50,7 @@ import java.util.regex.Pattern;
 public final class CaseTable {
 
     /// The stage of the record's plan that is built. Each stage raises it.
-    public static final int CURRENT_STAGE = 14;
+    public static final int CURRENT_STAGE = 15;
 
     /// The system property that runs the cases of every stage.
     public static final String RUN_ALL_PROPERTY = "testAllCases";

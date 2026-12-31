@@ -18,7 +18,7 @@
         "special" : false
       }, {
         "name" : "timestamp",
-        "expression" : "floorDay(${timestamp})",
+        "expression" : "floor(${timestamp}, P1D)",
         "sort" : {
           "order" : 0,
           "direction" : "ASCENDING"

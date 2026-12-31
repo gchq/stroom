@@ -45,7 +45,7 @@ import java.util.regex.Pattern;
 
 /// Reads date terms and the ends of time ranges, as stroom-query-language/docs/types-and-comparisons.md says: text is
 /// read as a datetime by the one reader of datetimes, and is otherwise an expression of StroomQL that is worked out
-/// once to a datetime, such as `day() - P1W`. A datetime with no offset is in the time zone of the query.
+/// once to a datetime, such as `startOfDay() - P1W`. A datetime with no offset is in the time zone of the query.
 public class DateExpressionParser {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DateExpressionParser.class);
@@ -153,7 +153,7 @@ public class DateExpressionParser {
     }
 
     /// Reads a date term or an end of a time range: a datetime, as the one reader of datetimes reads it, or else an
-    /// expression of StroomQL that is worked out once to a datetime, such as `day() - P1W`.
+    /// expression of StroomQL that is worked out once to a datetime, such as `startOfDay() - P1W`.
     ///
     /// @param expression The date term.
     /// @param dts        The time zone of the query and the time that `now()` is, or null for UTC and now.
@@ -203,10 +203,10 @@ public class DateExpressionParser {
     }
 
     /// Splits the value of a term for between or in into its date terms, at the commas that are not inside
-    /// brackets or quotes, so that a function of more than one argument, as in `floorTime(now(), 1d), now()`, is
+    /// brackets or quotes, so that a function of more than one argument, as in `floor(now(), 1d), now()`, is
     /// kept whole.
     ///
-    /// @param value The value, such as `day() - P1W, day()`.
+    /// @param value The value, such as `startOfDay() - P1W, startOfDay()`.
     /// @return The date terms, each trimmed, as `String.split` gives them: with no empty ones at the end.
     public static String[] splitValues(final String value) {
         final List<String> parts = new ArrayList<>();
@@ -275,34 +275,6 @@ public class DateExpressionParser {
             return UserTimeZoneUtil.getZoneId(dateTimeSettings);
         } catch (final DateTimeException e) {
             return ZoneOffset.UTC;
-        }
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    /// The functions of the current time, such as `day()`, by which a date term in a query is found until the grammar
-    /// reads queries.
-    public enum DatePoint {
-        NOW("now()"),
-        SECOND("second()"),
-        MINUTE("minute()"),
-        HOUR("hour()"),
-        DAY("day()"),
-        WEEK("week()"),
-        MONTH("month()"),
-        YEAR("year()");
-
-        private final String function;
-
-        DatePoint(final String function) {
-            this.function = function;
-        }
-
-        /// @return The function as it is written, such as `day()`.
-        public String getFunction() {
-            return function;
         }
     }
 }

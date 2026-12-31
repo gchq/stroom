@@ -49,20 +49,20 @@ class TestDateTermResolver {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "day()|2024-06-30T23:00:00.000Z",
+            "startOfDay()|2024-06-30T23:00:00.000Z",
             "now()-1d|2024-06-30T09:00:00.000Z",
             "2024-07-01T00:00:00|2024-06-30T23:00:00.000Z",
             "2024-07-01T00:00:00Z|2024-07-01T00:00:00.000Z",
             // No part of a second is lost.
             "2024-07-01T00:00:00.000000500Z|2024-07-01T00:00:00.000000500Z",
             "2024-07-01T00:00:00.000500Z|2024-07-01T00:00:00.000500Z",
-            "'day()-1d,\tday()\n'|2024-06-29T23:00:00.000Z,2024-06-30T23:00:00.000Z",
-            "day()-1d, day()|2024-06-29T23:00:00.000Z,2024-06-30T23:00:00.000Z",
+            "'startOfDay()-1d,\tstartOfDay()\n'|2024-06-29T23:00:00.000Z,2024-06-30T23:00:00.000Z",
+            "startOfDay()-1d, startOfDay()|2024-06-29T23:00:00.000Z,2024-06-30T23:00:00.000Z",
             // A function's commas don't split the value.
-            "floorTime(now(), 1h), now()|2024-07-01T09:00:00.000Z,2024-07-01T09:00:00.000Z",
+            "floor(now(), 1h), now()|2024-07-01T09:00:00.000Z,2024-07-01T09:00:00.000Z",
             // Left for whatever reads the term to report.
             "yesterday|yesterday",
-            "day(), yesterday|day(), yesterday",
+            "startOfDay(), yesterday|startOfDay(), yesterday",
             "now()+9223372036854775807w|now()+9223372036854775807w"})
     void dateValues(final String value, final String expected) {
         final ExpressionOperator expression = ExpressionOperator.builder()
@@ -81,28 +81,28 @@ class TestDateTermResolver {
     void theRestOfTheExpressionIsKept() {
         final ExpressionOperator expression = ExpressionOperator.builder()
                 .op(Op.OR)
-                .addTerm("Name", Condition.EQUALS, "day()")
+                .addTerm("Name", Condition.EQUALS, "startOfDay()")
                 .addTerm("Time", Condition.IS_NOT_NULL, null)
                 .addOperator(ExpressionOperator.builder()
                         .op(Op.NOT)
                         .enabled(false)
-                        .addTerm("Time", Condition.LESS_THAN, "day()")
+                        .addTerm("Time", Condition.LESS_THAN, "startOfDay()")
                         .build())
                 .addOperator(ExpressionOperator.builder()
                         .op(Op.NOT)
-                        .addTerm("Time", Condition.LESS_THAN, "day()")
+                        .addTerm("Time", Condition.LESS_THAN, "startOfDay()")
                         .build())
                 .build();
 
         assertThat(DateTermResolver.resolve(expression, FIELDS, LONDON)).isEqualTo(ExpressionOperator.builder()
                 .op(Op.OR)
-                .addTerm("Name", Condition.EQUALS, "day()")
+                .addTerm("Name", Condition.EQUALS, "startOfDay()")
                 .addTerm("Time", Condition.IS_NOT_NULL, null)
                 .addOperator(ExpressionOperator.builder()
                         .op(Op.NOT)
                         .enabled(false)
                         // Nothing reads it.
-                        .addTerm("Time", Condition.LESS_THAN, "day()")
+                        .addTerm("Time", Condition.LESS_THAN, "startOfDay()")
                         .build())
                 .addOperator(ExpressionOperator.builder()
                         .op(Op.NOT)
@@ -121,8 +121,8 @@ class TestDateTermResolver {
                 .timeZone(UserTimeZone.builder().use(Use.ID).id(zone).build())
                 .build();
 
-        for (final String value : List.of("day()", "now()-1d", "2024-07-01T00:00:00", "2024-07-01T00:00:00Z, day() ",
-                "2024-07-01T00:00:00Z,\nday()", "\tday()\n")) {
+        for (final String value : List.of("startOfDay()", "now()-1d", "2024-07-01T00:00:00",
+                "2024-07-01T00:00:00Z, startOfDay() ", "2024-07-01T00:00:00Z,\nstartOfDay()", "\tstartOfDay()\n")) {
             assertThatThrownBy(() -> resolve("Time", value, unknown))
                     .as(value)
                     .isInstanceOf(DateTimeException.class)
@@ -131,23 +131,23 @@ class TestDateTermResolver {
         // The time zone doesn't matter to these.
         assertThat(resolve("Time", "2024-07-01T00:00:00+01:00", unknown)).isEqualTo("2024-06-30T23:00:00.000Z");
         assertThat(resolve("Time", "My Dictionary", unknown)).isEqualTo("My Dictionary");
-        assertThat(resolve("Name", "day()", unknown)).isEqualTo("day()");
+        assertThat(resolve("Name", "startOfDay()", unknown)).isEqualTo("startOfDay()");
         final ExpressionOperator disabled = ExpressionOperator.builder()
                 .addOperator(ExpressionOperator.builder()
                         .enabled(false)
-                        .addTerm("Time", Condition.LESS_THAN, "day()")
+                        .addTerm("Time", Condition.LESS_THAN, "startOfDay()")
                         .build())
                 .addTerm(ExpressionTerm.builder()
                         .field("Time")
                         .condition(Condition.LESS_THAN)
-                        .value("day()")
+                        .value("startOfDay()")
                         .enabled(false)
                         .build())
                 .build();
         assertThat(DateTermResolver.resolve(disabled, FIELDS, unknown)).isEqualTo(disabled);
         final ExpressionOperator allDisabled = ExpressionOperator.builder()
                 .enabled(false)
-                .addTerm("Time", Condition.LESS_THAN, "day()")
+                .addTerm("Time", Condition.LESS_THAN, "startOfDay()")
                 .build();
         assertThat(DateTermResolver.resolve(allDisabled, FIELDS, unknown)).isEqualTo(allDisabled);
     }
@@ -172,7 +172,7 @@ class TestDateTermResolver {
     @Test
     void nothingToResolve() {
         final ExpressionOperator expression = ExpressionOperator.builder()
-                .addTerm("Time", Condition.GREATER_THAN, "day()")
+                .addTerm("Time", Condition.GREATER_THAN, "startOfDay()")
                 .build();
 
         assertThat(DateTermResolver.resolve(null, FIELDS, LONDON)).isNull();
@@ -187,7 +187,7 @@ class TestDateTermResolver {
                 .addTerm(ExpressionTerm.builder()
                         .field("Time")
                         .condition(Condition.IN)
-                        .literal("(day(), 'a, b')")
+                        .literal("(startOfDay(), 'a, b')")
                         .build())
                 .build();
 

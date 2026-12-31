@@ -16,25 +16,49 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.api.DateTimeSettings;
+import stroom.util.shared.NullSafe;
+
+import java.time.Instant;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Now.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Variable",
         commonReturnType = ValDateTime.class,
-        commonReturnDescription = "The current date and time.",
+        commonReturnDescription = "The datetime now.",
         signatures = @FunctionSignature(
-                description = "Returns the current date and time.",
+                description = "Gives the datetime now. A search works it out once, from the time that it started, " +
+                        "so every use of now() in one query is the same instant. The date now is today(), and " +
+                        "the start of today is startOfDay().",
                 args = {}))
-class Now extends AbstractCurrentDateTimeFunction {
+class Now extends AbstractDateTimeFunction {
 
     static final String NAME = "now";
 
     private final Generator generator;
 
     public Now(final ExpressionContext expressionContext, final String name) {
-        super(expressionContext, name);
+        super(expressionContext, name, 0, 0);
         generator = new StaticValueGen(ValDateTime.create(expressionContext.getDateTimeSettings().getReferenceTime()));
+    }
+
+    /// Gets the time now of an expression, which is the time that its search started.
+    ///
+    /// @param expressionContext The context of the expression.
+    /// @return The time now.
+    /// @throws IllegalArgumentException If there is no such time. The message is fit to show the query's author.
+    static Instant instant(final ExpressionContext expressionContext) {
+        final Long now = NullSafe.get(
+                expressionContext,
+                ExpressionContext::getDateTimeSettings,
+                DateTimeSettings::getReferenceTime);
+        if (now == null) {
+            throw new IllegalArgumentException("There is no time now, as referenceTime is not set in "
+                                               + "searchRequest.dateTimeSettings");
+        }
+        return Instant.ofEpochMilli(now);
     }
 
     @Override

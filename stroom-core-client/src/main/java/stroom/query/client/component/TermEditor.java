@@ -151,7 +151,7 @@ public class TermEditor extends Component {
         date.setMarkInvalid(this::reasonOfOne);
         dateFrom.setMarkInvalid(this::reasonOfOne);
         dateTo.setMarkInvalid(this::reasonOfOne);
-        // A time or an expression such as day(); Enter runs the query, Alt+Down opens the dialog
+        // A time or an expression such as startOfDay(); Enter runs the query, Alt+Down opens the dialog
         AccessibleName.set(date, "Date");
         AccessibleName.set(dateFrom, "From");
         AccessibleName.set(dateTo, "To");

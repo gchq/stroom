@@ -31,7 +31,7 @@ package stroom.floormap.client.playback;
 /// because `setHistogramData` takes the array's length as its bin count.
 ///
 /// **Every width is a uniform duration**, including the largest. A calendar month would be the
-/// natural top of the ladder, but `floorTime` is given an ISO-8601 `Duration`, which has no
+/// natural top of the ladder, but `floor` is given a duration, which has no
 /// month — and a variable-width bucket cannot be indexed by division, which is how counts are placed.
 /// Thirty days reads as "about a month" at a range where the distinction does not signify.
 ///
@@ -50,6 +50,9 @@ public final class FloorMapHistogramBuckets {
             {DAY, HOUR},
             {3L * HOUR, 10L * MINUTE},
     };
+
+    /// Monday 1970-01-05T00:00Z, which the server's `floor` counts the multiples of a duration from.
+    private static final long TIMELINE_ORIGIN = 4L * DAY;
 
     /// The width used below every rung of the ladder.
     private static final long FINEST = 5L * MINUTE;
@@ -71,20 +74,20 @@ public final class FloorMapHistogramBuckets {
         return FINEST;
     }
 
-    /// The same width as an ISO-8601 duration, for `floorTime`'s second argument.
+    /// The same width as the text of a duration in StroomQL's short form, as `30d`, `1h` or `10m`,
+    /// which `parseDuration` reads for the size of `floor`. A day of a duration is 24 hours.
     ///
-    /// Days are expressed as `PnD` and everything else as `PTnM`/`PTnH`, both of
-    /// which `Duration.parse` accepts. A width that is neither a whole number of days nor of
-    /// minutes cannot arise from [#widthFor], so it falls back to minutes rather than failing.
+    /// A width that is neither a whole number of days, of hours nor of minutes cannot arise from
+    /// [#widthFor], so it falls back to minutes rather than failing.
     public static String durationFor(final long rangeMs) {
         final long width = widthFor(rangeMs);
         if (width % DAY == 0) {
-            return "P" + (width / DAY) + "D";
+            return (width / DAY) + "d";
         }
         if (width % HOUR == 0) {
-            return "PT" + (width / HOUR) + "H";
+            return (width / HOUR) + "h";
         }
-        return "PT" + (width / MINUTE) + "M";
+        return (width / MINUTE) + "m";
     }
 
     /// How many buckets span the range from `start` to `end` at the width that range implies.
@@ -122,10 +125,11 @@ public final class FloorMapHistogramBuckets {
         return (int) ((floorTo(time, width) - floorTo(start, width)) / width);
     }
 
-    /// Floors `time` to a multiple of `width`, matching `floorTime`, which floors
-    /// against the epoch rather than against the range — so buckets land on round clock times.
+    /// Floors `time` to a multiple of `width`, matching `floor` by a duration, which counts
+    /// multiples from Monday 1970-01-05T00:00Z rather than from the start of the range — so buckets
+    /// land on round clock times in UTC.
     private static long floorTo(final long time, final long width) {
-        final long remainder = time % width;
+        final long remainder = (time - TIMELINE_ORIGIN) % width;
         return remainder >= 0
                 ? time - remainder
                 : time - remainder - width;

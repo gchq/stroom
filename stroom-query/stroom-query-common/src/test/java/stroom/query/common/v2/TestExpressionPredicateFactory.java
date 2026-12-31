@@ -717,7 +717,7 @@ class TestExpressionPredicateFactory {
                         List.of("2001-01-01T00:00:00.000Z")),
 
                 makeDateMatchTest("Date equals date expression",
-                        "=week()",
+                        "=startOfWeek()",
                         List.of("1999-12-27T00:00:00.000Z"),
                         List.of("2001-01-01T00:00:00.000Z")),
 
@@ -727,7 +727,7 @@ class TestExpressionPredicateFactory {
                         List.of("1999-01-01T00:00:00.000Z")),
 
                 makeDateMatchTest("Date greater than or equal to",
-                        ">=week()",
+                        ">=startOfWeek()",
                         List.of("1999-12-27T00:00:00.000Z",
                                 "2001-01-01T00:00:00.000Z"),
                         List.of("1999-01-01T00:00:00.000Z")),
@@ -738,7 +738,7 @@ class TestExpressionPredicateFactory {
                         List.of("2001-01-01T00:00:00.000Z")),
 
                 makeDateMatchTest("Date less than or equal to",
-                        "<=week()",
+                        "<=startOfWeek()",
                         List.of("1999-12-27T00:00:00.000Z",
                                 "1999-01-01T00:00:00.000Z"),
                         List.of("2001-01-01T00:00:00.000Z"))
@@ -777,10 +777,10 @@ class TestExpressionPredicateFactory {
         assertThat(matches(day, Condition.BETWEEN, "2024-02-01,2024-02-29", plusFive, "2024-02-29")).isTrue();
         assertThat(matches(day, Condition.IN, "2024-02-01, 2024-02-29", plusFive, "2024-02-29")).isTrue();
         // A datetime is compared with each day's midnight in UTC, as a column of datetimes held a day before it
-        // had days. day() is midnight on the 1st of March at +5, 19:00 on the 29th of February in UTC.
-        assertThat(matches(day, Condition.GREATER_THAN, "day()", plusFive, "2024-03-01")).isTrue();
-        assertThat(matches(day, Condition.LESS_THAN, "day()", plusFive, "2024-02-29")).isTrue();
-        assertThat(matches(day, Condition.EQUALS, "day()", plusFive, "2024-03-01")).isFalse();
+        // had days. startOfDay() is midnight on the 1st of March at +5, 19:00 on the 29th of February in UTC.
+        assertThat(matches(day, Condition.GREATER_THAN, "startOfDay()", plusFive, "2024-03-01")).isTrue();
+        assertThat(matches(day, Condition.LESS_THAN, "startOfDay()", plusFive, "2024-02-29")).isTrue();
+        assertThat(matches(day, Condition.EQUALS, "startOfDay()", plusFive, "2024-03-01")).isFalse();
         // So a time range that ends at now takes in today.
         assertThat(matches(day, Condition.LESS_THAN, "now()", plusFive, "2024-02-29")).isTrue();
         assertThat(matches(day, Condition.GREATER_THAN_OR_EQUAL_TO, "now() - 1d", plusFive, "2024-02-29")).isTrue();
@@ -866,10 +866,10 @@ class TestExpressionPredicateFactory {
 
     @Test
     void dayExpressionThatCantBeReadIsRefused() {
-        assertThatThrownBy(() -> matches(QueryField.createDay("Day"), Condition.EQUALS, "day() +",
+        assertThatThrownBy(() -> matches(QueryField.createDay("Day"), Condition.EQUALS, "startOfDay() +",
                 DateTimeSettings.builder().build(), "2024-02-29"))
                 .hasMessageContaining("Field \"Day\"")
-                .hasMessageContaining("'day() +' can't be read as a day");
+                .hasMessageContaining("'startOfDay() +' can't be read as a day");
     }
 
     // Has without a literal, as a parameter gives, finds the words of the text of any field.

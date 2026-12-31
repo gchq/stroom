@@ -41,13 +41,29 @@ class TestHistogramDataModel {
     }
 
     // ------------------------------------------------------------------
-    // floorTo - shared with the server's floorTime, which floors to the epoch.
+    // floorTo - shared with the server's floor() by a duration, which counts from Monday 1970-01-05T00:00Z.
     // ------------------------------------------------------------------
 
     @Test
     void floorsToAMultipleOfTheWidth() {
         assertThat(HistogramDataModel.floorTo(at("2026-01-01T10:44:30.000Z"), 10 * MINUTE))
                 .isEqualTo(at("2026-01-01T10:40:00.000Z"));
+    }
+
+    // Multiples are counted from Monday 1970-01-05T00:00Z, as the server counts them, which shows in a width that
+    // does not divide the four days from 1970-01-01.
+    @Test
+    void floorsToAMultipleCountedFromTheFirstMondayOf1970() {
+        final long day = 24 * 60 * MINUTE;
+        assertThat(HistogramDataModel.floorTo(at("1970-01-20T00:00:00.000Z"), 30 * day))
+                .isEqualTo(at("1970-01-05T00:00:00.000Z"));
+        assertThat(HistogramDataModel.floorTo(at("1970-02-04T00:00:00.000Z"), 30 * day))
+                .isEqualTo(at("1970-02-04T00:00:00.000Z"));
+        assertThat(HistogramDataModel.floorTo(at("1970-01-04T23:59:59.999Z"), 30 * day))
+                .isEqualTo(at("1969-12-06T00:00:00.000Z"));
+        // A week is from a Monday.
+        assertThat(HistogramDataModel.floorTo(at("2026-01-01T10:44:30.000Z"), 7 * day))
+                .isEqualTo(at("2025-12-29T00:00:00.000Z"));
     }
 
     @Test

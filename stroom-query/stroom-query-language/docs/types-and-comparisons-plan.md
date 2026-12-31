@@ -1601,6 +1601,52 @@ The stages:
     - `DateReader.readInstant` goes with the rounders that call it, so that they read text by `TextReader` or not
       at all. The floor map's histogram query comes off the not-due list of the guard test.
     - Stays broken: windows count the old way (18). Saved content with old names is listed as errors.
+    - As built: the engine is the static `F/TimeRounder` (`onTimeline`, `ofDuration`, `onCalendar` for a datetime
+      and for a date, `onClock`, `checkSize`, `checkClock`), in whole nanoseconds. A duration is counted from Monday
+      1970-01-05T00:00Z, months from January 1970, and `round()` goes up at a tie. `QL/types/ClockReading` has
+      `multiple` (a multiple that the clocks skip is the moment of the change, one that happens twice the earlier)
+      and `stepped` (a calendar step keeps the offset of its datetime where the reading happens twice).
+    - As built: the functions of the time now and of the calendar are `F/AbstractStartOf` with `StartOfHour` to
+      `StartOfYear`, `Today`, `AddPeriod`, and `AbstractClockFunction` with `FloorClock` and `CeilingClock`.
+      `startOfHour()` was added to the scope, as the old `hour()` and `floorHour()` need it: it is the hour of the
+      local clock, which differs from `floor(x, 1h)` in a zone of a half hour. The only argument of a `startOf…()`
+      that is text is a time zone, and where that text comes from a row the author is given a hint.
+    - As built: what has a better message than that of the types of the arguments is refused before them, in
+      `setParams`: a period that is rounded, text beside a size, a zone beside a size that is a duration or a value
+      that is a date or a duration, `abs()` of a period, a duration given to `addPeriod()`, and a date given to
+      `startOfHour()`, `floorClock()` or `ceilingClock()`. The hint that `d` and `w` are exact time, outside UTC,
+      is also given where the type of the value isn't known.
+    - As built: arithmetic on constants that fails by value, as `1h / 0`, `P1M * 2.5` or a result outside the
+      range, is still an error for the row and not refused, as stage 4c left the samples of `NumericFunction`. The
+      spec has these refused where they are constants. Stage 17 owns that: the rows of the case table say
+      `refused` with the mark 17, and the stage 3 row of a sum that doesn't fit a long is marked 17 with them.
+    - As built: `RemovedFunctions` is the one table, read by `ExpressionBuilder` where a name is not a function.
+      It also holds likely guesses that never were functions, as `startOfMinute`, `endOfDay` and `dateAdd`. A part
+      of a date with an argument, as `year(x)`, gets the hint of the date point until stage 16 adds the parts.
+    - As built: `DateReader.readInstant` stays, as about twenty calendar functions of stage 16 still call it. Only
+      the rounders' use of it went: rounding refuses text, with the advice to read it first.
+    - As built: the hints name `parseDatetime()`, `atTime()`, `daysBetween()` and `fromEpoch()`, which arrive in
+      stage 16. `TermLiterals` had no old name in its messages, so didn't change.
+    - As built: the floor map sends the width of a bucket in the short form, as `30d`, and the client's
+      `HistogramDataModel.floorTo` and `FloorMapHistogramBuckets` count buckets from Monday 1970-01-05T00:00Z as the
+      server does, or its buckets of 30 days would not be those of the bars. `TestFloorMapQueryBuilder` pins the
+      whole set of widths (`5m`, `10m`, `1h`, `1d`, `30d`) and `TestWhatStroomWritesStroomReads` reads each with
+      `parseDuration()`, as no module sees both. The samples and the query of the Data Connection example pack
+      (`floorDay(created)` to `floor(created, P1D)`) were converted by script.
+    - As built: `DateTimeSettings.copy()` lost the time now of what it copied, which every caller then set again.
+      It is copied now, as the case table copies the settings to change the zone alone.
+    - As built: the cases of the deleted tests of the unit rounders are the section "The cases of the old rounding
+      functions" of `expressions.md`, in their new forms, and `TestTimeRounder` holds the engine up against the
+      old arithmetic of the oracle where the two agree: floors and ceilings by a duration that divides an hour and
+      by a day, a month and a year. The old `round…()` went up after the middle and down at it, and for a week, a
+      month and a year after a fixed point of the calendar, so those don't agree, which the upgrade stage handles.
+    - As built, after the review: `TextInputValidator` takes an absolute date-time, with durations and periods
+      after it, or anything that starts with a call of a function, and leaves the rest to the server, so that it
+      refuses nothing that the language takes. `bin` is in `RemovedFunctions`, with `floor(x, size)` as its hint.
+      The only value of a row given to a `startOf…()` is a time zone where it is text. A third argument of
+      rounding that is read as a time zone only because it is worked out for each row says, where it can't be
+      one, that an origin must be a constant. A date or a datetime that is negated has one message, refused and for
+      a row.
 
 16. **Calendar functions, casts, tests of type (16a); patterns (16b).**
     - 16a: the parts `year()` to `nanosecond()` and `weekYear()`, `timeOfDay()`, `atTime()`, `sinceEpoch()`,
@@ -1634,6 +1680,11 @@ The stages:
       read by its type, or a constant expression, to the nanosecond. A bare number is refused for a datetime and a
       duration. A matcher that outlives a search works `today()`, `now()` and `startOf…()` out again when it is
       used.
+    - Arithmetic of constants that fails is refused here, when the query is compiled, with the message that the
+      row would have had: `1 / 0`, `1h / 0`, `1h % 0s`, `P1M * 2.5` and a result that is out of range. Stages 3, 4c
+      and 15 left it an error for the row, as `NumericFunction` only works samples out. This stage owns it, as it
+      is the one that brings types and constants to the compile. Its rows in `expressions.md` are marked 17 and
+      say `refused`.
     - `TermLiterals` and `FieldParamLiterals` write a typed term of a datetime or a date as constant text, as
       `'2024-01-01T00:00:00Z'`, with `Z` added to a datetime typed with no offset, in place of the
       `datetime('…')` and `date('…')` of stage 12. `TermLiterals.constructed()` keeps reading that interim form,

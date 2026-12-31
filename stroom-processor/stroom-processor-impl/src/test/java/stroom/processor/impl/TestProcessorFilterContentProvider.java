@@ -47,7 +47,7 @@ class TestProcessorFilterContentProvider {
     void testFilters() {
         final ExpressionOperator expression = ExpressionOperator.builder().build();
         final DocRef index = new DocRef("Index", "i1", "Events");
-        final TimeRange timeRange = new TimeRange("t", "day()", null);
+        final TimeRange timeRange = new TimeRange("t", "startOfDay()", null);
         final ProcessorFilter streamFilter = ProcessorFilter.builder()
                 .id(7)
                 .uuid("f7")

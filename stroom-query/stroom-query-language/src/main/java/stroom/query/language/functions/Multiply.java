@@ -27,7 +27,9 @@ import java.math.BigDecimal;
         commonReturnDescription = "The value of arg1 multiplied by arg2.",
         commonDescription = "The value of arg1 multiplied by arg2. If more than two arguments are supplied then " +
                 "it will multiply by each argument in turn, e.g. multiply(10, 5, 2) returns 100. Can be expressed as " +
-                "'${field1}*${field2}'. A duration can be multiplied by a number and a period by a whole number." +
+                "'${field1}*${field2}'. A duration can be multiplied by a number, and is rounded to the " +
+                "nanosecond. A period is multiplied by a whole number only, each of its parts, so 3 * P1M3D is " +
+                "P3M9D. The duration or the period can be on either side." +
                 " " + NumericFunction.TYPES_HELP,
         signatures = @FunctionSignature(
                 args = @FunctionArg(

@@ -38,7 +38,7 @@
       "queryId" : "query-MRGPM",
       "fields" : [ {
         "name" : "EventTime",
-        "expression" : "floorMinute(${EventTime})",
+        "expression" : "floor(${EventTime}, 1m)",
         "format" : {
           "type" : "DATE_TIME"
         },

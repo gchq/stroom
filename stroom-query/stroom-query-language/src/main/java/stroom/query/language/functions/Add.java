@@ -37,9 +37,12 @@ import java.util.function.Supplier;
                 "'${field1}+${field2}'. Text is joined to text, and to nothing else: 'a' + 5 is refused, as text " +
                 "is only read as a number by a cast such as toLong(x), and concat() joins values of any type. " +
                 "Returns null if any argument is null, or an error if any argument is not a number, date, " +
-                "datetime, duration or period. A duration, e.g. 2h, or a period, e.g. P1D or P1M, can be added to " +
-                "a date. A period is added on the calendar in the time zone of the query, so adding 1d keeps the " +
-                "local time when the clocks change, and adding 24h does not. Lists are joined, as in " +
+                "datetime, duration or period. A duration, e.g. 2h or 1d, is exact time, and is added to a " +
+                "datetime with no time zone, so Time + 1d is 24 hours later. A period, e.g. P1D or P1M, is a step " +
+                "of the calendar: it is added to a datetime on the clock of the time zone of the query, as " +
+                "addPeriod() does, so Time + P1D keeps the local time when the clocks change, and to a date on " +
+                "its own days. The duration or the period can be on either side. A date and a duration are " +
+                "refused, as are a number with any of them, and a period with a duration. Lists are joined, as in " +
                 "['a'] + ['b'], and their values must be of one type." +
                 " " + NumericFunction.TYPES_HELP,
         signatures = @FunctionSignature(

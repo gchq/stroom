@@ -40,10 +40,13 @@ class TestToDateTime {
             "2024-04-31T24:00:00Z", "2024-02-30"})
     void dayThatTheMonthDoesNotHave(final String text) throws ParseException {
         // Text is only read as a date by a cast.
-        for (final String function : new String[]{"getDayOfMonth", "formatDate", "floorDay"}) {
-            assertThat(eval(function + "(${field})", ValString.create(text)))
+        for (final String function : new String[]{"getDayOfMonth(${field})", "formatDate(${field})"}) {
+            assertThat(eval(function, ValString.create(text)))
                     .isEqualTo(ValErr.create("Text is not a date. Cast it, as in toDateTime(x)"));
         }
+        assertThat(eval("floor(${field}, P1D)", ValString.create(text)))
+                .isEqualTo(ValErr.create("'floor' doesn't read text. Read it first, as in "
+                                         + "floor(parseDatetime(x), 1h)"));
         // A cast of text that can't be read is null.
         assertThat(eval("toDateTime(${field})", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("getDayOfMonth(toDateTime(${field}))", ValString.create(text))).isEqualTo(ValNull.INSTANCE);
@@ -99,7 +102,7 @@ class TestToDateTime {
             "getHour(toDateTime(${field}, 'UTC'), 'UTC')|9",
             "formatDate(toDateTime(${field}), 'HH')|10",
             "formatDate(toDateTime(${field}, 'Europe/London'), 'HH', 'Europe/London')|09",
-            "formatDate(floorDay(toDateTime(${field})), 'yyyy-MM-dd HH')|2024-07-01 00",
+            "formatDate(floor(toDateTime(${field}), P1D), 'yyyy-MM-dd HH')|2024-07-01 00",
             "dateDiff('hour', toDateTime(${field}), datetime('2024-07-01T10:00:00Z'))|1",
             "dateDiff('hour', toDateTime(${field}, 'Europe/London'), datetime('2024-07-01T10:00:00Z'), "
                 + "'Europe/London')|2"})
@@ -124,7 +127,7 @@ class TestToDateTime {
             "parseDate(toDate(${field}), 'yyyy-MM-dd', 'UTC')|2024-07-01T00:00:00.000Z",
             "toDate(${field})|2024-07-01",
             "parseDate('2024-07-01')|2024-07-01T04:00:00.000Z",
-            "formatDate(floorDay(toDate('2024-07-01')), 'yyyy-MM-dd')|2024-07-01",
+            "formatDate(floor(toDate('2024-07-01'), P1D), 'yyyy-MM-dd')|2024-07-01",
             "parseDate(${field})|2024-07-01T00:00:00.000Z",
             "parseDate(${field}, 'yyyy-MM-dd')|2024-07-01T00:00:00.000Z",
             "parseDate(${field}, 'yyyy-MM-dd', 'America/New_York')|2024-07-01T04:00:00.000Z"})

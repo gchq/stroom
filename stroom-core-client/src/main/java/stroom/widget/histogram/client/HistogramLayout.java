@@ -53,8 +53,8 @@ public final class HistogramLayout {
         return new HistogramLayout(0, 1.0 / Math.max(1, binCount), 0);
     }
 
-    /// Bars for counts grouped into buckets of `bucketWidthMs`, floored to the epoch as
-    /// `floorTime` and [HistogramDataModel#floorTo] floor them.
+    /// Bars for counts grouped into buckets of `bucketWidthMs`, floored as the server's `floor`
+    /// by a duration and [HistogramDataModel#floorTo] floor them.
     ///
     /// A range or width that is zero or negative has no meaningful placement, so the result is an
     /// [#even] layout of one bar rather than a division by zero.

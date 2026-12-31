@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/// Turns the values of an expression's date terms, such as `day() - P1D`, into absolute UTC dates.
+/// Turns the values of an expression's date terms, such as `startOfDay() - P1D`, into absolute UTC dates.
 ///
 /// This is for data sources whose queries are built by code that isn't given the date time settings of the
 /// search. It lets them follow the time zone and reference time of the search as every other data source
@@ -55,7 +55,8 @@ public final class DateTermResolver {
     /// @return A copy of the expression with its date terms resolved. A value that can't be read is left as
     /// it is, for whatever reads it next to report, and so are disabled terms, as nothing reads them.
     /// @throws DateTimeException If the time zone of the search is unknown and there is a date with no offset or one
-    ///                           that is relative, such as `day()`. What reads it next would take it to be UTC. This
+    ///                           that is relative, such as `startOfDay()`. What reads it next would take it to be
+    ///                           UTC. This
     ///                           includes `now()`, as it does in the searches of other data sources.
     public static ExpressionOperator resolve(final ExpressionOperator expression,
                                              final Collection<QueryField> fields,

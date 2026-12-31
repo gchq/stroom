@@ -79,7 +79,7 @@ class TestConditionReader {
 
     @Test
     void dateTermIsKeptAsWritten() {
-        assertThat(where("EventTime > day() - P1D")).isEqualTo("AND {EventTime > day() - P1D}");
+        assertThat(where("EventTime > startOfDay() - P1D")).isEqualTo("AND {EventTime > startOfDay() - P1D}");
     }
 
     @ParameterizedTest

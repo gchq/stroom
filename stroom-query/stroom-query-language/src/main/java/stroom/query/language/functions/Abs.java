@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import java.text.ParseException;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Abs.NAME,
@@ -45,6 +47,15 @@ class Abs extends NumericFunction {
     }
 
     @Override
+    public void setParams(final Param[] params) throws ParseException {
+        // A period is refused with what to write, and not only with the types that are taken.
+        if (params.length == 1 && StaticTypes.valueOf(params[0]) == Type.PERIOD) {
+            throw new ParseException(Calc.PERIOD_REFUSED, 0);
+        }
+        super.setParams(params);
+    }
+
+    @Override
     protected Calculator getCalculator() {
         return CALC;
     }
@@ -52,6 +63,10 @@ class Abs extends NumericFunction {
     // --------------------------------------------------------------------------------
 
     private static final class Calc extends Calculator {
+
+        private static final String PERIOD_REFUSED =
+                "abs() of a period is refused, as a period of mixed signs has no size. The days between two dates "
+                + "without their sign are abs(daysBetween(a, b))";
 
         @Override
         Val calc(final Val current, final Val value) {
@@ -83,7 +98,7 @@ class Abs extends NumericFunction {
 
         private static Val refuse(final Val value) {
             return ValErr.create(value instanceof ValPeriod
-                    ? "abs() of a period is refused, as its months and days can have different signs"
+                    ? PERIOD_REFUSED
                     : "abs() is of a number or a duration, and not " + Casts.lowerArticle(value.type()));
         }
     }

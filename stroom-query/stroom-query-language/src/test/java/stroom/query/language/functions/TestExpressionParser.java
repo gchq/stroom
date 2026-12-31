@@ -77,11 +77,11 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         "max(${val1})",
                         "sum(${val1})",
                         "min(round(${val1}, 4))",
-                        "min(roundDay(${val1}))",
-                        "min(roundMinute(${val1}))",
+                        "min(round(${val1}, P1D))",
+                        "min(round(${val1}, 1m))",
                         "ceiling(${val1})",
                         "floor(${val1})",
-                        "ceiling(floor(min(roundMinute(${val1}))))",
+                        "ceiling(floor(min(round(${val1}, 2))))",
                         "ceiling(floor(min(round(${val1}))))",
                         "max(${val1})-min(${val1})",
                         "max(${val1})/count()",
@@ -1739,33 +1739,33 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     }
 
     @ParameterizedTest
-    @CsvSource(useHeadersInDisplayName = true, textBlock = """
-            expr, input, expectedResult
-            floorSecond, 2014-02-22T12:12:12.888Z, 2014-02-22T12:12:12.000Z
-            floorMinute, 2014-02-22T12:12:12.888Z, 2014-02-22T12:12:00.000Z
-            floorHour, 2014-02-22T12:12:12.888Z, 2014-02-22T12:00:00.000Z
-            floorDay, 2014-02-22T12:12:12.888Z, 2014-02-22T00:00:00.000Z
-            floorMonth, 2014-02-22T12:12:12.888Z, 2014-02-01T00:00:00.000Z
-            floorYear, 2014-02-22T12:12:12.888Z, 2014-01-01T00:00:00.000Z
+    // The forms that the functions that rounded to a unit are written as now, which give what they gave.
+    @CsvSource(useHeadersInDisplayName = true, delimiter = '|', textBlock = """
+            expr | input | expectedResult
+            floor(${val1}, 1s) | 2014-02-22T12:12:12.888Z | 2014-02-22T12:12:12.000Z
+            floor(${val1}, 1m) | 2014-02-22T12:12:12.888Z | 2014-02-22T12:12:00.000Z
+            startOfHour(${val1}) | 2014-02-22T12:12:12.888Z | 2014-02-22T12:00:00.000Z
+            floor(${val1}, P1D) | 2014-02-22T12:12:12.888Z | 2014-02-22T00:00:00.000Z
+            floor(${val1}, P1M) | 2014-02-22T12:12:12.888Z | 2014-02-01T00:00:00.000Z
+            floor(${val1}, P1Y) | 2014-02-22T12:12:12.888Z | 2014-01-01T00:00:00.000Z
 
-            ceilingSecond, 2014-02-22T12:12:12.888Z, 2014-02-22T12:12:13.000Z
-            ceilingMinute, 2014-02-22T12:12:12.888Z, 2014-02-22T12:13:00.000Z
-            ceilingHour, 2014-02-22T12:12:12.888Z, 2014-02-22T13:00:00.000Z
-            ceilingDay, 2014-02-22T12:12:12.888Z, 2014-02-23T00:00:00.000Z
-            ceilingMonth, 2014-02-22T12:12:12.888Z, 2014-03-01T00:00:00.000Z
-            ceilingYear, 2014-02-22T12:12:12.888Z, 2015-01-01T00:00:00.000Z
+            ceiling(${val1}, 1s) | 2014-02-22T12:12:12.888Z | 2014-02-22T12:12:13.000Z
+            ceiling(${val1}, 1m) | 2014-02-22T12:12:12.888Z | 2014-02-22T12:13:00.000Z
+            ceilingClock(${val1}, 1h) | 2014-02-22T12:12:12.888Z | 2014-02-22T13:00:00.000Z
+            ceiling(${val1}, P1D) | 2014-02-22T12:12:12.888Z | 2014-02-23T00:00:00.000Z
+            ceiling(${val1}, P1M) | 2014-02-22T12:12:12.888Z | 2014-03-01T00:00:00.000Z
+            ceiling(${val1}, P1Y) | 2014-02-22T12:12:12.888Z | 2015-01-01T00:00:00.000Z
 
-            roundSecond, 2014-02-22T12:12:12.888Z, 2014-02-22T12:12:13.000Z
-            roundMinute, 2014-02-22T12:12:12.888Z, 2014-02-22T12:12:00.000Z
-            roundHour, 2014-02-22T12:12:12.888Z, 2014-02-22T12:00:00.000Z
-            roundDay, 2014-02-22T12:12:12.888Z, 2014-02-23T00:00:00.000Z
-            roundMonth, 2014-02-22T12:12:12.888Z, 2014-03-01T00:00:00.000Z
-            roundYear, 2014-02-22T12:12:12.888Z, 2014-01-01T00:00:00.000Z
+            round(${val1}, 1s) | 2014-02-22T12:12:12.888Z | 2014-02-22T12:12:13.000Z
+            round(${val1}, 1m) | 2014-02-22T12:12:12.888Z | 2014-02-22T12:12:00.000Z
+            round(${val1}, 1h) | 2014-02-22T12:12:12.888Z | 2014-02-22T12:00:00.000Z
+            round(${val1}, P1D) | 2014-02-22T12:12:12.888Z | 2014-02-23T00:00:00.000Z
+            round(${val1}, P1M) | 2014-02-22T12:12:12.888Z | 2014-03-01T00:00:00.000Z
+            round(${val1}, P1Y) | 2014-02-22T12:12:12.888Z | 2014-01-01T00:00:00.000Z
             """)
     void testTime(final String expr, final String input, final String expectedResult) {
         final long expectedMs = DateUtil.parseNormalDateTimeString(expectedResult);
-        final String expression = expr + "(${val1})";
-        compute(expression,
+        compute(expr,
                 Val.of(ValDateTime.create(DateUtil.parseNormalDateTimeString(input))),
                 ValAssertions.valDate(expectedMs));
     }
@@ -2254,7 +2254,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
 
     @Test
     void testUnknownTimeZoneIsReportedWithAPosition() {
-        for (final String expression : new String[]{"floorDay(${field})", "isWeekend(${field})", "day()"}) {
+        for (final String expression : new String[]{"floor(${field}, P1D)", "isWeekend(${field})", "startOfDay()"}) {
             Assertions.assertThatThrownBy(() -> DateFunctionTestUtil.eval(
                     DateFunctionTestUtil.UNKNOWN_ZONE, expression, ValNull.INSTANCE))
                     .as(expression)
@@ -2268,7 +2268,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testFaultInMakingAFunctionIsNotShownAsAMistake() {
         // There are no date time settings, which is not the fault of the query's author.
         Assertions.assertThatThrownBy(() -> DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.NO_SETTINGS.copy().dateTimeSettings(null).build(), "day()", ValNull.INSTANCE))
+                DateFunctionTestUtil.NO_SETTINGS.copy().dateTimeSettings(null).build(), "now()", ValNull.INSTANCE))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("dateTimeSettings not set");
     }

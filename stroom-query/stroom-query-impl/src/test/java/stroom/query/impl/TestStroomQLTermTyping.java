@@ -88,7 +88,7 @@ class TestStroomQLTermTyping {
             Count | BETWEEN                  | 5,5                      | -
             Int   | EQUALS                   | 3000000000               | -
             Int   | EQUALS                   | 30                       | 30
-            Time  | BETWEEN                  | day(), day() - 1d        | -
+            Time  | BETWEEN                  | startOfDay(), startOfDay() - 1d        | -
             Day   | EQUALS                   | 2024-01-01               | -
             User  | EQUALS                   | 123                      | -
             Nope  | EQUALS                   | 123                      | -
@@ -121,7 +121,7 @@ class TestStroomQLTermTyping {
                 .addTerm(ExpressionTerm.builder()
                         .field("Time")
                         .condition(Condition.BETWEEN)
-                        .value("day() - 1w, day()")
+                        .value("startOfDay() - 1w, startOfDay()")
                         .build())
                 .build();
 

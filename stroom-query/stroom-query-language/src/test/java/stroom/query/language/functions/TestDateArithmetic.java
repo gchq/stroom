@@ -171,7 +171,7 @@ class TestDateArithmetic {
             "P1M % 5|'%' takes a number or a duration as its 1st argument, but is given a period",
             "P1M % 1h|'%' takes a number or a duration as its 1st argument, but is given a period",
             "1h % P1M|'%' takes a number or a duration as its 2nd argument, but is given a period",
-            "round(P1D)|round() takes a number, a duration, a date or a datetime, but is given a period",
+            "round(P1D)|A period is not rounded, as it has no fixed length",
             "formatDuration(P1M)|formatDuration() takes a duration, but is given a period",
             "formatISODuration(P1Y)|formatISODuration() takes a duration, but is given a period",
             "parseISODuration(P1M)|parseISODuration() takes a string, but is given a period. Cast it, as in "
@@ -270,9 +270,10 @@ class TestDateArithmetic {
             "P1W - 1h|Can't mix a duration and a period",
             "1h - P1D|Can't mix a duration and a period",
             "average(P1D, 2h)|Can't mix a duration and a period",
-            "5000 % 3s|Both must be durations",
-            "100m % 60000|Both must be durations",
-            "10ms % 2.5|Both must be durations",
+            "5000 % 3s|Can't take the remainder of a long divided by a duration. Both must be durations",
+            "100m % 60000|Can't take the remainder of a duration divided by a long, as a number has no unit. Give "
+            + "it one, as in Elapsed % (n * 1ms)",
+            "10ms % 2.5|Can't take the remainder of a duration divided by a double, as a number has no unit",
             "average(datetime('2024-01-01T00:00:00Z'), 1h)|Can't average a datetime and a duration",
             "average(1h, datetime('2024-01-01T00:00:00Z'))|Can't average a datetime and a duration"})
     void mixedTypesAreRefused(final String expression, final String message) throws ParseException {
@@ -294,7 +295,7 @@ class TestDateArithmetic {
         assertThat(eval("variance(1s, 3s)")).isEqualTo(ValDouble.create(1_000_000));
         assertThat(eval("variance(1d, 3d)")).isEqualTo(ValDouble.create(86_400_000.0 * 86_400_000.0));
         assertThat(eval("sum(datetime('1970-01-01T00:00:01Z'), datetime('1970-01-01T00:00:02Z'))").toString())
-                .contains("Can't add a date to a date");
+                .contains("Can't add a datetime to a datetime");
     }
 
     @ParameterizedTest
@@ -325,23 +326,28 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "datetime('2024-01-01T00:00:00Z') + datetime('2024-01-01T00:00:00Z')|Can't add a date to a date",
-            "1h - datetime('2024-01-01T00:00:00Z')|Can't subtract a date from a duration",
-            "P1M - datetime('2024-01-01T00:00:00Z')|Can't subtract a date from a period",
+            "datetime('2024-01-01T00:00:00Z') + datetime('2024-01-01T00:00:00Z')|Can't add a datetime to a " +
+            "datetime. The "
+            + "time between two of them is one less the other, as in End - Start",
+            "1h - datetime('2024-01-01T00:00:00Z')|Can't subtract a datetime from a duration. Turn it round, as in "
+            + "Time - 1h",
+            "P1M - datetime('2024-01-01T00:00:00Z')|Can't subtract a datetime from a period. Turn it round, as in "
+            + "Time - P1D",
             "P1M + 1h|Can't mix a duration and a period",
             "1h - P1Y|Can't mix a duration and a period",
             "P1M + 5|as a number has no unit",
             "1h * 1h|Can't multiply a duration by a duration",
             "1h * P1D|Can't multiply a duration by a period",
-            "P1M * 1.5|only be multiplied by a whole number",
-            "P1M * 3000000000|too long",
-            "1h / 0|is not a number",
+            "P1M * 1.5|A period is multiplied by a whole number only, which 1.5 is not",
+            "P1M * 3000000000|The period is out of range, as a period holds at most 2147483647 months and as many "
+            + "days",
+            "1h / 0|Can't divide by zero",
             "1h * 10000000000000000|The duration is out of range",
             "9223372036854775807s + 1s|The duration is out of range",
             "-9223372036854775807s - 1s|The duration is out of range",
-            "1h % 0|Both must be durations",
-            "1h % 0h|Result of 1h % 0s is not a number",
-            "1h / 0|Result of 1h / 0 is not a number",
+            "1h % 0|as a number has no unit",
+            "1h % 0h|Can't divide by zero",
+            "1h / 0h|Can't divide by zero",
             "5 % 0|Can't divide by zero",
             "P1D > 'P1M'|A period has no order",
             "1h = P1M|A period has no fixed length",
@@ -494,9 +500,10 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "round(datetime('2024-01-01T00:00:00.123Z'))|datetime",
-            "floor(datetime('2024-01-01T00:00:00.123Z'))|datetime",
-            "ceiling(1h)|duration",
+            "round(datetime('2024-01-01T00:00:00.123Z'), 1s)|datetime",
+            "floor(datetime('2024-01-01T00:00:00.123Z'), P1D)|datetime",
+            "floor(date('2024-01-01'), P1M)|date",
+            "ceiling(1h, 1m)|duration",
             "round(1.5)|double",
             "P1D|period",
             "negate(1h)|duration",

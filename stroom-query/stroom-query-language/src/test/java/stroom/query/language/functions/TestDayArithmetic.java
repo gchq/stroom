@@ -35,23 +35,33 @@ class TestDayArithmetic {
             "${a} - ${b}|date:2024-03-31|period:P1M|date 2024-02-29",
             "${a} + ${b}|date:2024-07-01|period:P1Y2M3D|date 2025-09-04",
             "${a} + ${b}|date:9999-12-31|period:P1D|error The date +10000-01-01 is not in the years 1 to 9999",
-            // A date and a duration give a datetime, from midnight in the time zone of the query.
-            "${a} + ${b}|date:2024-07-01|duration:PT2H|datetime 2024-07-01T01:00:00.000Z",
-            "${b} + ${a}|date:2024-07-01|duration:PT2H|datetime 2024-07-01T01:00:00.000Z",
-            "${a} - ${b}|date:2024-07-01|duration:PT2H|datetime 2024-06-30T21:00:00.000Z",
-            // Dates are a period of days apart, and a date and a datetime a duration.
+            // A date has no time of day, so a duration is not added to one, and what could have been meant is
+            // offered.
+            "${a} + ${b}|date:2024-07-01|duration:PT2H|error Can't add a date and a duration, as a date has no "
+            + "time of day. The next day is Day + P1D, a time on that day is atTime(Day, 9h), and time that has "
+            + "passed since the start of the day is startOfDay(Day) + 9h",
+            "${b} + ${a}|date:2024-07-01|duration:PT2H|error Can't add a date and a duration, as a date has no "
+            + "time of day",
+            "${a} - ${b}|date:2024-07-01|duration:PT2H|error Can't subtract a duration from a date, as a date has "
+            + "no time of day",
+            // Dates are a period of days apart.
             "${a} - ${b}|date:2024-07-03|date:2024-07-01|period P2D",
             "${a} - ${b}|date:2024-01-01|date:2024-07-01|period -P182D",
-            "${a} - ${b}|date:2024-07-01|datetime:2024-06-30T22:00:00Z|duration 1h",
-            "${a} - ${b}|datetime:2024-07-01T00:00:00Z|date:2024-07-01|duration 1h",
+            // A date and a datetime are not subtracted, and the two things that could have been meant are offered.
+            "${a} - ${b}|date:2024-07-01|datetime:2024-06-30T22:00:00Z|error Can't subtract a datetime from a "
+            + "date. The time since the start of the day is Time - startOfDay(Day), which is a duration, and the "
+            + "days between them are date(Time) - Day, which is a period",
+            "${a} - ${b}|datetime:2024-07-01T00:00:00Z|date:2024-07-01|error Can't subtract a date from a "
+            + "datetime. The time since the start of the day is Time - startOfDay(Day), which is a duration, and "
+            + "the days between them are date(Time) - Day, which is a period",
             // Anything else is refused.
             "${a} + ${b}|date:2024-07-01|date:2024-07-01|error Can't add a date to a date",
-            "${a} + ${b}|date:2024-07-01|datetime:2024-07-01T00:00:00Z|error Can't add a datetime to a date",
+            "${a} + ${b}|date:2024-07-01|datetime:2024-07-01T00:00:00Z|error Can't add a date to a datetime",
             "${a} + ${b}|date:2024-07-01|long:1|error Can't add a date and a long, as a number has no unit. "
-            + "Give it one, as in 5d",
+            + "Add a period, as in P5D",
             "${a} - ${b}|date:2024-07-01|long:1|error Can't subtract a long from a date, as a number has no unit",
             // A date is not a number.
-            "-${a}|date:2024-07-01|long:0|error A date is not a number",
+            "-${a}|date:2024-07-01|long:0|error A date can't be negated",
             "${a} ^ ${b}|date:2024-07-01|long:2|error A date is not a number",
             "${b} ^ ${a}|date:2024-07-01|long:2|error A date is not a number",
             "power(${b}, ${a})|date:2024-07-01|long:2|error A date is not a number",
@@ -60,7 +70,7 @@ class TestDayArithmetic {
             "${b} - ${a}|date:2024-07-01|long:1|error Can't subtract a date from a long",
             "${a} * ${b}|date:2024-07-01|long:2|error Can't multiply a date",
             "${b} * ${a}|date:2024-07-01|long:2|error Can't multiply a date",
-            "${a} / ${b}|date:2024-07-01|long:2|error Can't divide a date. Use toEpoch()",
+            "${a} / ${b}|date:2024-07-01|long:2|error Can't divide a date",
             "${b} / ${a}|date:2024-07-01|long:2|error Can't divide by a date",
             "${a} % ${b}|date:2024-07-01|duration:PT1H|error Can't take the remainder of a date divided by a "
             + "duration"})

@@ -32,6 +32,9 @@ import java.util.function.BiConsumer;
  */
 public class HistogramDataModel {
 
+    // Monday 1970-01-05T00:00Z, which the server's floor() counts the multiples of a duration from.
+    private static final long TIMELINE_ORIGIN_MS = 4L * 24L * 60L * 60L * 1000L;
+
     private final int binCount;
     private long rangeStart;
     private long rangeEnd;
@@ -229,9 +232,12 @@ public class HistogramDataModel {
                 : values.subList(values.size() - 2, values.size());
     }
 
-    /** Floors to a multiple of {@code width}, matching {@code floorTime}, which floors to the epoch. */
+    /**
+     * Floors to a multiple of {@code width}, matching the server's {@code floor} by a duration, which
+     * counts multiples from Monday 1970-01-05T00:00Z.
+     */
     static long floorTo(final long time, final long width) {
-        final long remainder = time % width;
+        final long remainder = (time - TIMELINE_ORIGIN_MS) % width;
         return remainder >= 0
                 ? time - remainder
                 : time - remainder - width;

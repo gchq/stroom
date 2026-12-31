@@ -101,7 +101,7 @@ class TestSavedQueryProblemsService {
     @Test
     void testRefreshKeepsWhatIsFound() {
         final Report report = new Report(
-                List.of(new Fix(QUERY, null, "'day()'", "day()")),
+                List.of(new Fix(QUERY, null, "'startOfDay()'", "startOfDay()")),
                 List.of(new Finding(DASHBOARD, "expression", Severity.WARNING, "May mean something else"),
                         new Finding(QUERY, null, Severity.ERROR, "Doesn't read")),
                 true);
@@ -114,7 +114,7 @@ class TestSavedQueryProblemsService {
 
         final SavedQueryProblems problems = service.get();
         assertThat(problems.getProblems()).containsExactly(
-                new SavedQueryProblem(Kind.FIX, QUERY, null, "'day()' becomes day()"),
+                new SavedQueryProblem(Kind.FIX, QUERY, null, "'startOfDay()' becomes startOfDay()"),
                 new SavedQueryProblem(Kind.ERROR, QUERY, null, "Doesn't read"),
                 new SavedQueryProblem(Kind.WARNING, DASHBOARD, "expression", "May mean something else"));
         assertThat(problems.getCheckedBy()).isEqualTo("admin");
