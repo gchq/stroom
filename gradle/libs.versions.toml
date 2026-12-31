@@ -208,7 +208,7 @@ unboundid-ldapsdk = { module = "com.unboundid:unboundid-ldapsdk", version = "7.0
 vavr = { module = "io.vavr:vavr", version = "1.1.0" }
 # Wiremock 3.13.2 works with jetty 11 by default, but DW 5.0.1 is using Jetty 12, so we have to use
 # wiremock-jetty12
-wiremock = { module = "org.wiremock:wiremock-jetty12", version = "3.13.2" }
+wiremock = { module = "org.wiremock:wiremock-jetty12", version = "3.13.3" }
 ws-rs-api = { module = "jakarta.ws.rs:jakarta.ws.rs-api" } # version controlled by dropwizard-dependencies
 ws-rs-api-gwt = { module = "javax.ws.rs:javax.ws.rs-api", version = "2.1.1" } # For GWT compilation
 xerces = { module = "xerces:xercesImpl", version = "2.12.2" }
