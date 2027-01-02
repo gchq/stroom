@@ -25,12 +25,16 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.search.elastic.ElasticEndToEndTestHelper.SearchResult;
 import stroom.search.elastic.search.ElasticSearchProvider;
+import stroom.search.elastic.shared.ElasticIndexField;
 import stroom.test.AbstractCoreIntegrationTest;
+import stroom.util.json.JsonUtil;
 
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -396,6 +400,65 @@ class TestElasticSearch_EndToEnd extends AbstractCoreIntegrationTest {
         assertField(fields, USER_NAME, FieldType.KEYWORD, true);
         assertField(fields, USER_SESSIONS, FieldType.NESTED, false);
         assertField(fields, USER_DEVICE, FieldType.KEYWORD, true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testAFieldNestedInOneIndexAndAnObjectInAnother(final boolean nestedNamedFirst) {
+        // A template changed between rollovers can leave a field nested in one index behind a pattern and an
+        // object in another. The index names are swapped between runs, to vary the order Elasticsearch lists
+        // them in.
+        final String baseName = ElasticTestNode.createIndexName("mixed");
+        final String nestedIndex = baseName + (nestedNamedFirst
+                ? "-a"
+                : "-b");
+        final String objectIndex = baseName + (nestedNamedFirst
+                ? "-b"
+                : "-a");
+        indexPatternsToDelete.add(baseName + "-*");
+        node.createIndex(nestedIndex, mixedIndexBody("\"type\": \"nested\", "));
+        node.createIndex(objectIndex, mixedIndexBody(""));
+        // Stroom only returns the hits of streams that exist, so the documents must belong to a real stream
+        final long streamId = helper.addEventsStream(
+                "ELASTIC_MIXED_NESTING", ElasticEndToEndTestHelper.CONDITIONS_EVENTS);
+        node.bulkIndex(nestedIndex, JsonUtil.getMapper().readTree("""
+                [{"_id": "1", "StreamId": %d, "EventId": 1, "Host": "nested-host", "Roles": [{"Name": "admin"}]}]"""
+                .formatted(streamId)));
+        node.bulkIndex(objectIndex, JsonUtil.getMapper().readTree("""
+                [{"_id": "1", "StreamId": %d, "EventId": 2, "Host": "object-host", "Roles": [{"Name": "admin"}]}]"""
+                .formatted(streamId)));
+        final DocRef indexRef = helper.createIndexDoc(clusterRef, baseName + "-*", "Time", SCROLL_SIZE);
+
+        // The nested definition wins, whichever index comes first. The indices disagree on its type, so it isn't
+        // offered as a field to query, though the fields within it are.
+        final Map<String, ElasticIndexField> fields = elasticSearchProvider.getFieldsMap(
+                elasticIndexStore.readDocument(indexRef));
+        assertThat(fields.get("Roles").getFldType()).isEqualTo(FieldType.NESTED);
+        assertThat(fields.get("Roles").getConflictingTypes())
+                .containsOnly(Map.entry(nestedIndex, "nested"), Map.entry(objectIndex, "object"));
+
+        final SearchResult result = search(indexRef, ExpressionOperator.builder()
+                .addTerm("Roles.Name", Condition.EQUALS, "admin"), "Host");
+
+        // The nested query fails on the index mapping the field as an object, which is said, and the other
+        // index's hits are still returned
+        assertThat(result.column(0)).containsExactly("nested-host");
+        assertThat(result.errors())
+                .singleElement()
+                .asString()
+                .startsWith("Elasticsearch couldn't search 1 of 2 shards, so the results leave out their documents: "
+                            + "index '" + objectIndex + "': ")
+                .contains("failed to find nested object under path [Roles]");
+    }
+
+    private static String mixedIndexBody(final String rolesType) {
+        return """
+                {"settings": {"number_of_shards": 1, "number_of_replicas": 0},
+                 "mappings": {"dynamic": "strict", "properties": {
+                   "StreamId": {"type": "long"}, "EventId": {"type": "long"}, "Time": {"type": "date"},
+                   "Host": {"type": "keyword"},
+                   "Roles": {%s"properties": {"Name": {"type": "keyword"}}}}}}"""
+                .formatted(rolesType);
     }
 
     private DocRef indexNetworkEvents() {
