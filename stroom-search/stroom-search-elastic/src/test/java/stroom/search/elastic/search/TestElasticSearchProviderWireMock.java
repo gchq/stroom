@@ -45,6 +45,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -346,6 +347,37 @@ class TestElasticSearchProviderWireMock {
 
         assertThat(elasticSearchProvider.getDataSourceFields(createIndex())).isEmpty();
         assertThat(elasticSearchProvider.getFieldsMap(createIndex())).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testAFieldNestedInOneIndexAndAnObjectInAnotherIsNestedInEitherOrder(final boolean nestedFirst) {
+        // Elasticsearch lists the indices behind a pattern in no set order. Were the first definition kept, an
+        // object one first would drop the container, so its fields wouldn't be taken as nested and a condition on
+        // them would match nothing in the nested index. (The client may not keep the response's order: the merge is
+        // itself tested in either order in TestElasticSearchProvider.)
+        final String nested = """
+                "logs-nested" : {"mappings" : {"properties" : {"User" : {"properties" : {
+                  "Roles" : {"type" : "nested", "properties" : {"Name" : {"type" : "keyword"}}}}}}}}""";
+        final String object = """
+                "logs-object" : {"mappings" : {"properties" : {"User" : {"properties" : {
+                  "Roles" : {"properties" : {"Name" : {"type" : "keyword"}}}}}}}}""";
+        stubMapping(ElasticWireMock.elasticResponse(200, "{" + (nestedFirst
+                ? nested + "," + object
+                : object + "," + nested) + "}"));
+
+        final Map<String, ElasticIndexField> fields = elasticSearchProvider.getFieldsMap(createIndex());
+
+        assertThat(fields.get("User.Roles"))
+                .extracting(ElasticIndexField::getFldType, ElasticIndexField::getNativeType)
+                .containsExactly(FieldType.NESTED, "nested");
+        // The indices disagree on it, which is said.
+        assertThat(fields.get("User.Roles").getConflictingTypes())
+                .containsEntry("logs-nested", "nested")
+                .containsEntry("logs-object", "object");
+        assertThat(fields.get("User.Roles.Name"))
+                .extracting(ElasticIndexField::getFldType, ElasticIndexField::getSourceIndices)
+                .containsExactly(FieldType.KEYWORD, List.of("logs-nested", "logs-object"));
     }
 
     @ParameterizedTest

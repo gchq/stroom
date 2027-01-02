@@ -244,6 +244,8 @@ public class ElasticSuggestionsQueryHandlerImpl implements ElasticSuggestionsQue
             final SearchRequest searchRequest = SearchRequest.of(s -> {
                 s.index(index.getIndexName())
                         .size(0)
+                        // A failed shard fails the request rather than going uncounted.
+                        .allowPartialSearchResults(false)
                         .trackTotalHits(t -> t.enabled(true))
                         .query(scopeQuery.query());
                 if (!groupQueries.isEmpty()) {
@@ -418,6 +420,8 @@ public class ElasticSuggestionsQueryHandlerImpl implements ElasticSuggestionsQue
         final SearchRequest searchRequest = SearchRequest.of(s -> s
                 .index(index.getIndexName())
                 .size(0)
+                // A failed shard fails the request rather than going uncounted.
+                .allowPartialSearchResults(false)
                 .trackTotalHits(t -> t.enabled(true))
                 .query(scopeQuery.query())
                 .aggregations(AGGREGATION_NAME,

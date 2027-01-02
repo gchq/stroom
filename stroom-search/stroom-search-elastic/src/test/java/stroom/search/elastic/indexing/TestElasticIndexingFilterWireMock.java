@@ -33,11 +33,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -289,6 +293,91 @@ class TestElasticIndexingFilterWireMock {
     }
 
     @Test
+    void testPurgeSearchAllowsNoPartialResults() {
+        harness.setReprocess(true);
+        ELASTIC.stubFor(search().willReturn(searchResponse()));
+        ELASTIC.stubFor(createBulk().willReturn(bulkSuccess(1)));
+        final ElasticIndexingFilter filter = createFilter("events-{_year}");
+
+        harness.process(filter, jsonXml("""
+                <map><string key="_year">2026</string><string key="a">b</string></map>"""));
+
+        // A failed shard fails the search, rather than its index being left out of the indices to purge
+        assertThat(ELASTIC.findAll(WireMock.postRequestedFor(WireMock.urlPathMatching(SEARCH_PATH_REGEX))))
+                .singleElement()
+                .satisfies(request -> assertThat(
+                        request.queryParameter("allow_partial_search_results").firstValue())
+                        .isEqualTo("false"));
+    }
+
+    @Test
+    void testPurgeSearchShardFailure() {
+        harness.setReprocess(true);
+        // What Elasticsearch answers a search that doesn't allow partial results when a shard fails
+        ELASTIC.stubFor(search().willReturn(ElasticWireMock.elasticResponse(400, """
+                {"error":{"root_cause":[{"type":"query_shard_exception","reason":"shard failed",
+                  "index":"events-2023"}],
+                 "type":"search_phase_execution_exception","reason":"Partial shards failure","phase":"query",
+                 "grouped":true,"failed_shards":[{"shard":0,"index":"events-2023","node":"n1",
+                  "reason":{"type":"query_shard_exception","reason":"shard failed","index":"events-2023"}}]},
+                 "status":400}""")));
+        final ElasticIndexingFilter filter = createFilter("events-{_year}");
+
+        assertThatThrownBy(filter::startProcessing)
+                .isInstanceOf(LoggedException.class);
+
+        assertThat(harness.getMessages(Severity.FATAL_ERROR))
+                .singleElement()
+                .isEqualTo("Failed to list indices for reindex purge. StreamId: " + STREAM_ID
+                           + ". Base name: 'events-{_year}'");
+        ELASTIC.verify(0, WireMock.postRequestedFor(WireMock.urlPathMatching(".*/_delete_by_query")));
+        ELASTIC.verify(0, createBulkRequests());
+    }
+
+    @ParameterizedTest
+    @MethodSource("incompleteDeletes")
+    void testPurgeIncompleteDelete(final String deleteResponse, final String expectedMessage) {
+        harness.setReprocess(true);
+        stubOneIndexToPurge("events-2023");
+        ELASTIC.stubFor(deleteByQuery().willReturn(ElasticWireMock.elasticResponse(200, deleteResponse)));
+        ELASTIC.stubFor(createBulk().willReturn(bulkSuccess(1)));
+        final ElasticIndexingFilter filter = createFilter("events-{_year}");
+
+        assertThatThrownBy(filter::startProcessing)
+                .isInstanceOf(LoggedException.class);
+
+        assertThat(harness.getMessages(Severity.FATAL_ERROR))
+                .singleElement()
+                .isEqualTo("Failed to purge all documents for StreamId: " + STREAM_ID + " from index: "
+                           + "'events-2023'. Deleted 2 documents. " + expectedMessage);
+        // No new documents are written beside the ones left undeleted
+        ELASTIC.verify(0, createBulkRequests());
+    }
+
+    static Stream<Arguments> incompleteDeletes() {
+        return Stream.of(
+                Arguments.of("""
+                        {"took":5,"timed_out":false,"total":3,"deleted":2,"batches":1,"version_conflicts":0,
+                         "noops":0,"retries":{"bulk":0,"search":0},"throttled_millis":0,"requests_per_second":-1.0,
+                         "throttled_until_millis":0,"failures":[
+                          {"index":"events-2023","id":"3","status":503,
+                           "cause":{"type":"unavailable_shards_exception",
+                            "reason":"[events-2023][0] primary shard is not active","index":"events-2023"}}]}""",
+                        "Elasticsearch reported failures (1), the first: [events-2023][0] primary shard is not "
+                        + "active"),
+                Arguments.of("""
+                        {"took":5,"timed_out":false,"total":3,"deleted":2,"batches":1,"version_conflicts":1,
+                         "noops":0,"retries":{"bulk":0,"search":0},"throttled_millis":0,"requests_per_second":-1.0,
+                         "throttled_until_millis":0,"failures":[]}""",
+                        "1 documents were changed by another request during the delete (version conflicts)"),
+                Arguments.of("""
+                        {"took":5,"timed_out":true,"total":3,"deleted":2,"batches":1,"version_conflicts":0,
+                         "noops":0,"retries":{"bulk":0,"search":0},"throttled_millis":0,"requests_per_second":-1.0,
+                         "throttled_until_millis":0,"failures":[]}""",
+                        "The delete timed out"));
+    }
+
+    @Test
     void testPurgeIndexNameWithoutBaseName() {
         harness.setReprocess(true);
         final ElasticIndexingFilter filter = createFilter("{_year}");
@@ -505,6 +594,18 @@ class TestElasticIndexingFilterWireMock {
         assertThat(harness.getErrors()).isEmpty();
         ELASTIC.verify(1, deleteBulkRequests());
         ELASTIC.verify(2, createBulkRequests());
+    }
+
+    private static void stubOneIndexToPurge(final String indexName) {
+        ELASTIC.stubFor(search()
+                .inScenario("pages")
+                .whenScenarioStateIs(Scenario.STARTED)
+                .willSetStateTo("done")
+                .willReturn(searchResponse(indexName)));
+        ELASTIC.stubFor(search()
+                .inScenario("pages")
+                .whenScenarioStateIs("done")
+                .willReturn(searchResponse()));
     }
 
     private ElasticIndexingFilter createFilter(final String indexName) {

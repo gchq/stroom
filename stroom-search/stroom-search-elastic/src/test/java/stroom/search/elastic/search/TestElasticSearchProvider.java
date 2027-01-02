@@ -152,6 +152,34 @@ class TestElasticSearchProvider {
         assertThat(getKind(out, "User.Name.raw")).isEqualTo(Kind.Keyword);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testMergeIndexMappings_aNestedDefinitionWinsInEitherOrder(final boolean nestedFirst) {
+        final NavigableMap<String, FieldMapping> nested = new TreeMap<>();
+        ElasticSearchProvider.registerField("Roles", Property.of(p -> p.nested(n -> n
+                .properties("Name", Property.of(k -> k.keyword(kw -> kw))))), nested);
+        final NavigableMap<String, FieldMapping> object = new TreeMap<>();
+        ElasticSearchProvider.registerField("Roles", Property.of(p -> p.object(o -> o
+                .properties("Name", Property.of(k -> k.keyword(kw -> kw)))
+                .properties("Level", Property.of(l -> l.long_(lg -> lg))))), object);
+
+        final NavigableMap<String, FieldMapping> merged = new TreeMap<>();
+        ElasticSearchProvider.mergeIndexMappings(merged, nestedFirst
+                ? nested
+                : object);
+        ElasticSearchProvider.mergeIndexMappings(merged, nestedFirst
+                ? object
+                : nested);
+
+        assertThat(merged).containsOnlyKeys("Roles", "Roles.Name", "Roles.Level");
+        assertThat(getKind(merged, "Roles")).isEqualTo(Kind.Nested);
+        assertThat(getKind(merged, "Roles.Name")).isEqualTo(Kind.Keyword);
+        // Otherwise the first definition is kept.
+        assertThat(merged.get("Roles.Name")).isSameAs(nestedFirst
+                ? nested.get("Roles.Name")
+                : object.get("Roles.Name"));
+    }
+
     @Test
     void testRegisterField_matchOnlyTextMultiField() {
         final Property message = Property.of(p -> p.matchOnlyText(t -> t

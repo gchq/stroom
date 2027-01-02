@@ -792,9 +792,9 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
             final GetMappingResponse response = elasticClient.indices().getMapping(request);
 
             // The response is keyed by concrete index name (a wildcard or alias may resolve to several).
-            // Flatten across all matched indices, keeping the first definition seen for any given field name.
-            // Each index's own definitions are also kept, to find which indices hold a field and whether they
-            // disagree on its type.
+            // Flatten across all matched indices, keeping the first definition seen for any given field name,
+            // unless a later one is `nested` (see mergeIndexMappings). Each index's own definitions are also kept, to
+            // find which indices hold a field and whether they disagree on its type.
             response.mappings().forEach((concreteIndexName, indexMapping) -> {
                 final NavigableMap<String, FieldMapping> indexMappings = createFieldMappingMap();
                 final TypeMapping typeMapping = indexMapping.mappings();
@@ -803,13 +803,34 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                             registerField(fieldName, property, indexMappings, multiFieldParents));
                 }
                 mappingsByIndex.put(concreteIndexName, indexMappings);
-                indexMappings.forEach(mappings::putIfAbsent);
+                mergeIndexMappings(mappings, indexMappings);
             });
         } catch (final IOException e) {
             LOGGER.error(e::getMessage, e);
         }
 
         return new MappingDetails(mappings, mappingsByIndex, multiFieldParents);
+    }
+
+    /// Adds one concrete index's field definitions to those merged across the indices behind an index doc. A field's
+    /// first definition is kept, except that a `nested` one replaces any other: a field inside a nested field in any
+    /// of the indices is then taken as nested whichever order Elasticsearch lists the indices in, so a condition on it
+    /// is sent as a `nested` query rather than one that matches nothing in the indices where it is nested.
+    ///
+    /// @param merged        the definitions merged so far, keyed by full field name, added to
+    /// @param indexMappings one index's definitions, keyed by full field name
+    static void mergeIndexMappings(final NavigableMap<String, FieldMapping> merged,
+                                   final NavigableMap<String, FieldMapping> indexMappings) {
+        indexMappings.forEach((fieldName, fieldMapping) -> {
+            final FieldMapping existing = merged.get(fieldName);
+            if (existing == null || (isNested(fieldMapping) && !isNested(existing))) {
+                merged.put(fieldName, fieldMapping);
+            }
+        });
+    }
+
+    private static boolean isNested(final FieldMapping fieldMapping) {
+        return fieldMapping.mapping().values().stream().findFirst().map(Property::isNested).orElse(false);
     }
 
     private static NavigableMap<String, FieldMapping> createFieldMappingMap() {
@@ -930,7 +951,8 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
 
     /// The flattened mappings of every concrete index behind an index doc's index name.
     ///
-    /// @param mappings          the first definition seen of each field, keyed by full field name
+    /// @param mappings          the first definition seen of each field (a `nested` one before any other), keyed by
+    ///                          full field name
     /// @param mappingsByIndex   each concrete index's own definitions, keyed by index name then field name
     /// @param multiFieldParents the name of the field each multi-field belongs to, keyed by multi-field name
     private record MappingDetails(NavigableMap<String, FieldMapping> mappings,
