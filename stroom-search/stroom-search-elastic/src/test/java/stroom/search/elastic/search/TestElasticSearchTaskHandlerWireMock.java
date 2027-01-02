@@ -30,6 +30,7 @@ import stroom.search.elastic.search.ElasticSearchTaskHandler.RerankTarget;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.task.api.TaskContext;
 import stroom.util.concurrent.UncheckedInterruptedException;
+import stroom.util.shared.Severity;
 import stroom.util.time.StroomDuration;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
@@ -63,10 +64,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -222,6 +225,65 @@ class TestElasticSearchTaskHandlerWireMock {
         }
         assertScrollCleared();
         verify(errorConsumer, never()).add(any(Throwable.class));
+    }
+
+    @Test
+    void testFailedShardsAreAnErrorOnceEachWithTheOtherShardsHitsKept() {
+        // One index's shard fails a nested query (the path is an object there); the other index's shards answer.
+        final String failedShards = """
+                {"total": 3, "successful": 2, "skipped": 0, "failed": 1, "failures": [
+                  {"shard": 0, "index": "logs-b", "node": "n1", "reason": {"type": "query_shard_exception",
+                   "reason": "[nested] failed to find nested object under path [user.roles]", "index": "logs-b"}}]}""";
+        stubSearch(ElasticWireMock.elasticResponse(200, searchResponse("""
+                {"_index": "logs-a", "_id": "1", "fields": {"host": ["web01"]}}""", failedShards)));
+        // A later page saying the same failure again is not said twice.
+        stubScrollPages(searchResponse("""
+                {"_index": "logs-a", "_id": "2", "fields": {"host": ["web02"]}}""", failedShards), searchResponse(""));
+
+        final AtomicLong hitCount = searchSlice(index(1, 10), 0);
+
+        assertThat(hitCount)
+                .hasValue(2);
+        final ArgumentCaptor<Supplier<String>> captor = ArgumentCaptor.captor();
+        verify(errorConsumer, times(1)).add(eq(Severity.ERROR), captor.capture());
+        assertThat(captor.getValue().get())
+                .isEqualTo("Elasticsearch couldn't search 1 of 3 shards, so the results leave out their documents: "
+                           + "index 'logs-b': [nested] failed to find nested object under path [user.roles]");
+        verify(errorConsumer, never()).add(any(Throwable.class));
+        assertScrollCleared();
+    }
+
+    @Test
+    void testShardFailureOnAScrollPageIsAnError() {
+        stubSearch(ElasticWireMock.elasticResponse(200, searchResponse("""
+                {"_index": "logs-a", "_id": "1", "fields": {"host": ["web01"]}}""")));
+        stubScrollPages(searchResponse("""
+                {"_index": "logs-a", "_id": "2", "fields": {"host": ["web02"]}}""", """
+                {"total": 2, "successful": 1, "skipped": 0, "failed": 1, "failures": [
+                  {"shard": 1, "index": "logs-a", "node": "n1",
+                   "reason": {"type": "circuit_breaking_exception", "reason": "[parent] Data too large"}}]}"""),
+                searchResponse(""));
+
+        final AtomicLong hitCount = searchSlice(index(1, 10), 0);
+
+        assertThat(hitCount)
+                .hasValue(2);
+        final ArgumentCaptor<Supplier<String>> captor = ArgumentCaptor.captor();
+        verify(errorConsumer, times(1)).add(eq(Severity.ERROR), captor.capture());
+        assertThat(captor.getValue().get())
+                .isEqualTo("Elasticsearch couldn't search 1 of 2 shards, so the results leave out their documents: "
+                           + "index 'logs-a': [parent] Data too large");
+    }
+
+    @Test
+    void testNoErrorWhenNoShardFailed() {
+        stubSearch(ElasticWireMock.elasticResponse(200, searchResponse("""
+                {"_index": "test-index", "_id": "1", "fields": {"host": ["web01"]}}""")));
+        stubScrollPages(searchResponse(""));
+
+        searchSlice(index(1, 10), 0);
+
+        verify(errorConsumer, never()).add(eq(Severity.ERROR), any());
     }
 
     @Test
@@ -481,18 +543,23 @@ class TestElasticSearchTaskHandlerWireMock {
     }
 
     private static String searchResponse(final String hits) {
+        return searchResponse(hits, """
+                {"total": 1, "successful": 1, "skipped": 0, "failed": 0}""");
+    }
+
+    private static String searchResponse(final String hits, final String shards) {
         return """
                 {
                   "_scroll_id": "%s",
                   "took": 1,
                   "timed_out": false,
-                  "_shards": {"total": 1, "successful": 1, "skipped": 0, "failed": 0},
+                  "_shards": %s,
                   "hits": {
                     "total": {"value": 0, "relation": "eq"},
                     "max_score": 1.0,
                     "hits": [%s]
                   }
-                }""".formatted(SCROLL_ID, hits);
+                }""".formatted(SCROLL_ID, shards, hits);
     }
 
     private static List<LoggedRequest> requests(final RequestMethod method, final String path) {

@@ -52,6 +52,7 @@ import co.elastic.clients.elasticsearch._types.mapping.Property.Kind;
 import co.elastic.clients.elasticsearch._types.query_dsl.MatchAllQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch._types.query_dsl.QueryBuilders;
+import co.elastic.clients.elasticsearch.core.CountResponse;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.JsonpMapper;
@@ -679,9 +680,15 @@ public class ElasticFieldStatsService {
                                     final int sampleSize) {
         final Query query = getTimeRangeQuery(indexDoc, request);
         try {
-            final long totalDocs = elasticClient.count(c -> c
+            final CountResponse counted = elasticClient.count(c -> c
                     .index(indexDoc.getIndexName())
-                    .query(query)).count();
+                    .query(query));
+            // A count with failed shards leaves their documents out, so the stats would be of part of the index.
+            final List<String> shardFailures = ShardFailures.messages(counted.shards());
+            if (!shardFailures.isEmpty()) {
+                throw new IllegalStateException(String.join("; ", shardFailures));
+            }
+            final long totalDocs = counted.count();
             final Double probability = getSampleProbability(
                     Boolean.TRUE.equals(request.getExact()), sampleSize, totalDocs);
             return new Sampling(query, totalDocs, sampleSize, probability);
@@ -745,6 +752,8 @@ public class ElasticFieldStatsService {
                 final SearchResponse<Void> response = elasticClient.search(s -> s
                                 .index(indexDoc.getIndexName())
                                 .size(0)
+                                // A failed shard fails the request rather than going uncounted.
+                                .allowPartialSearchResults(false)
                                 .query(sampling.query())
                                 .aggregations(aggregations),
                         Void.class);
@@ -753,6 +762,8 @@ public class ElasticFieldStatsService {
             final SearchResponse<Void> response = elasticClient.search(s -> s
                             .index(indexDoc.getIndexName())
                             .size(0)
+                            // A failed shard fails the request rather than going uncounted.
+                            .allowPartialSearchResults(false)
                             .query(sampling.query())
                             .aggregations(SAMPLE_AGG, a -> a
                                     .randomSampler(r -> r.probability(sampling.probability()))

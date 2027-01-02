@@ -537,6 +537,24 @@ class TestElasticSuggestionsQueryHandlerImpl {
     }
 
     @Test
+    void testValuesAndGroupsSearchesFailOnAFailedShard() {
+        // Elasticsearch fails the search when a shard fails, rather than counting the other shards' documents only
+        stubSearch(10, """
+                "sterms#values": {"doc_count_error_upper_bound": 0, "sum_other_doc_count": 0, "buckets": []}""");
+        createHandler().getFieldValues(request("user", null, null));
+        ELASTIC.verify(WireMock.postRequestedFor(WireMock.urlPathEqualTo(SEARCH_PATH))
+                .withQueryParam("allow_partial_search_results", WireMock.equalTo("false")));
+
+        ELASTIC.resetAll();
+        givenVirtualField();
+        stubSearch(10, """
+                "filters#values": {"buckets": {"web": {"doc_count": 2}}}""");
+        createHandler().getFieldValues(request("Category", null, null));
+        ELASTIC.verify(WireMock.postRequestedFor(WireMock.urlPathEqualTo(SEARCH_PATH))
+                .withQueryParam("allow_partial_search_results", WireMock.equalTo("false")));
+    }
+
+    @Test
     void testVirtualField_filterMatchesGroupNamesIgnoringCase() {
         givenVirtualField();
         stubSearch(10, """

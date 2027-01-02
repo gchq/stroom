@@ -600,6 +600,33 @@ class TestElasticFieldStatsService {
     }
 
     @Test
+    void testCountWithFailedShardsIsRefused() {
+        ELASTIC.stubFor(WireMock.post(WireMock.urlPathEqualTo(COUNT_PATH))
+                .willReturn(ElasticWireMock.elasticResponse(200, """
+                        {"count": 40, "_shards": {"total": 2, "successful": 1, "skipped": 0, "failed": 1,
+                         "failures": [{"shard": 0, "index": "test-index",
+                                       "reason": {"type": "x", "reason": "shard not available"}}]}}""")));
+
+        assertThatThrownBy(() -> service.getFieldStats(request("host", null, null, null, null)))
+                .hasMessage("Elasticsearch couldn't search 1 of 2 shards, so the results leave out their documents: "
+                            + "index 'test-index': shard not available");
+        assertThat(ELASTIC.findAll(WireMock.postRequestedFor(WireMock.urlPathEqualTo(SEARCH_PATH)))).isEmpty();
+    }
+
+    @Test
+    void testSampleSearchFailsOnAFailedShard() {
+        stubCount(100_000);
+        stubSearch(null, randomSample(5_000, """
+                "filter#has_value": {"doc_count": 90000}"""));
+
+        service.getFieldStats(request("host", null, null, null, null));
+
+        // Elasticsearch fails the search when a shard fails, rather than counting the other shards' documents only
+        assertThat(onlySearchRequest().queryParameter("allow_partial_search_results").firstValue())
+                .isEqualTo("false");
+    }
+
+    @Test
     void testNoPermission() {
         when(securityContext.hasDocumentPermission(INDEX_REF, DocumentPermission.USE)).thenReturn(false);
 

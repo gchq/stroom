@@ -439,6 +439,11 @@ public class ElasticSearchTaskHandler {
             // Elasticsearch may give a new scroll id with each response, and only the latest is valid.
             String scrollId = searchResponse.scrollId();
             try {
+                // Shards that failed leave their documents out of the hits: each failure is said once, and the other
+                // shards' hits are still returned.
+                final Set<String> shardFailures = new HashSet<>();
+                addShardFailures(errorConsumer, ShardFailures.messages(searchResponse.shards()), shardFailures);
+
                 // Retrieve the initial result batch
                 List<Hit<ObjectNode>> searchHits = searchResponse.hits().hits();
                 long totalHitCount = 0L;
@@ -463,6 +468,7 @@ public class ElasticSearchTaskHandler {
                     if (scrollResponse.scrollId() != null) {
                         scrollId = scrollResponse.scrollId();
                     }
+                    addShardFailures(errorConsumer, ShardFailures.messages(scrollResponse.shards()), shardFailures);
                     searchHits = scrollResponse.hits().hits();
                 }
 
@@ -1071,6 +1077,22 @@ public class ElasticSearchTaskHandler {
                     "Value {} is outside the range of a long ({} to {}). Elasticsearch unsigned_long values " +
                     "above {} are not supported.",
                     jsonNumber, Long.MIN_VALUE, Long.MAX_VALUE, Long.MAX_VALUE));
+        }
+    }
+
+    // Adds each message not already added (to said) to the search's errors, or logs it where there is no error
+    // consumer.
+    private static void addShardFailures(final ErrorConsumer errorConsumer,
+                                         final List<String> messages,
+                                         final Set<String> said) {
+        for (final String message : messages) {
+            if (said.add(message)) {
+                if (errorConsumer == null) {
+                    LOGGER.error(message);
+                } else {
+                    errorConsumer.add(Severity.ERROR, () -> message);
+                }
+            }
         }
     }
 
