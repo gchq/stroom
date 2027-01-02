@@ -42,10 +42,13 @@ import stroom.svg.shared.SvgImage;
 import stroom.util.CharBuffer;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.Severity;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.BulkIndexByScrollFailure;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.ErrorCause;
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.Refresh;
 import co.elastic.clients.elasticsearch._types.aggregations.AggregationBuilders;
@@ -83,6 +86,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
@@ -561,6 +565,16 @@ class ElasticIndexingFilter extends AbstractXMLFilter {
 
                     LOGGER.info("Deleted {} documents matching StreamId: {} from index: {}, took {} seconds",
                             deleteResponse.deleted(), streamId, indexName, tookSeconds);
+
+                    // Elasticsearch doesn't roll back a delete that partly failed, so any document it didn't delete
+                    // would be left beside its reindexed copy as a duplicate.
+                    final String incompleteReason = getIncompleteDeleteReason(deleteResponse);
+                    if (incompleteReason != null) {
+                        final long deleted = Objects.requireNonNullElse(deleteResponse.deleted(), 0L);
+                        fatalError("Failed to purge all documents for StreamId: " + streamId + " from index: '" +
+                                   indexName + "'. Deleted " + deleted + " documents. " + incompleteReason, null);
+                        return false;
+                    }
                 }
             } catch (final IOException e) {
                 fatalError("Failed to purge documents for StreamId: " + streamId, e);
@@ -568,6 +582,29 @@ class ElasticIndexingFilter extends AbstractXMLFilter {
             }
         }
         return true;
+    }
+
+    /// @param deleteResponse The response to a delete by query.
+    /// @return Why the delete didn't delete every matching document, or null if it did.
+    private static String getIncompleteDeleteReason(final DeleteByQueryResponse deleteResponse) {
+        final List<BulkIndexByScrollFailure> failures = NullSafe.list(deleteResponse.failures());
+        if (!failures.isEmpty()) {
+            final ErrorCause cause = failures.getFirst().cause();
+            final String reason = cause == null
+                    ? null
+                    : NullSafe.nonBlankStringElse(cause.reason(), cause.type());
+            return "Elasticsearch reported failures (" + failures.size() + "), the first: " +
+                   Objects.requireNonNullElse(reason, "no reason given");
+        }
+        final long versionConflicts = Objects.requireNonNullElse(deleteResponse.versionConflicts(), 0L);
+        if (versionConflicts > 0) {
+            return versionConflicts + " documents were changed by another request during the delete " +
+                   "(version conflicts)";
+        }
+        if (Boolean.TRUE.equals(deleteResponse.timedOut())) {
+            return "The delete timed out";
+        }
+        return null;
     }
 
     /**
@@ -605,6 +642,8 @@ class ElasticIndexingFilter extends AbstractXMLFilter {
 
                 final SearchResponse<Void> response = elasticClient.search(s -> s
                                 .index(getIndexBaseName() + "*")
+                                // A failed shard fails the request, rather than its indices going unpurged.
+                                .allowPartialSearchResults(false)
                                 .size(ES_COMPOSITE_BATCH_SIZE)
                                 .query(query._toQuery())
                                 .aggregations(indicesAggregationKey, compositeAggBuilder.build()._toAggregation()),
@@ -628,7 +667,7 @@ class ElasticIndexingFilter extends AbstractXMLFilter {
                 }
             }
             return allIndexNames;
-        } catch (final IOException e) {
+        } catch (final IOException | ElasticsearchException e) {
             fatalError("Failed to list indices for reindex purge. StreamId: " + streamId + ". " +
                        "Base name: '" + indexName + "'", e);
             return null;
